@@ -1492,7 +1492,7 @@
       return { cls: "done", html: `<span class="dot"></span><span class="uv" title="${esc(vtxt(a.installed))}${j.finished ? " · " + esc(agoTs(j.finished)) : ""}">Updated to <b>${esc(vtxt(vshort(a.installed)))}</b></span><button class="ghost" type="button" data-upd="log">Log</button>${a.rollback ? `<button class="ghost" type="button" data-upd="rollback" ${busy ? "disabled" : ""} title="Go back to ${esc(vtxt(a.rollback.previous))}">Roll back</button>` : ""}` };
     if (!a.installed && a.error) return { cls: "err", html: `<span class="dot"></span><span class="uv" title="${esc(a.error)}">Couldn't check for updates</span>${more}` };
     if (a.held) {
-      const newer = a.available ? ` · ${esc(vtxt(vshort(a.latest)))} available` : "";
+      const newer = a.available ? `<span class="hn"> · ${esc(vtxt(vshort(a.latest)))} available</span>` : "";
       return { cls: "held", html: `<span class="pin" aria-hidden="true">📌</span><span class="uv" title="Held at ${esc(vtxt(a.held.version || a.installed))}${a.held.by ? " by " + esc(a.held.by) : ""}${a.held.since ? " · " + esc(agoTs(a.held.since)) : ""}${a.available ? " · " + esc(vtxt(a.latest)) + " available" : ""}">Held · <b>${esc(vtxt(vshort(a.held.version || a.installed)))}</b>${newer}</span><button class="ghost" type="button" data-upd="release" ${busy === name ? "disabled" : ""}>Release</button>${a.rollback ? more : ""}` };
     }
     if (a.hidden)
@@ -1508,12 +1508,15 @@
   }
   // narrow cards: "v1.41.5 → v1.41.6" becomes "v1.41.6 available" rather than being cut off
   function fitUpdRows() {
+    // step 1 drops the old version ("v4.0.20 →"), step 2 the words after the new one ("available")
+    const over = (uv) => { const r = document.createRange(); r.selectNodeContents(uv);   // buttons don't report scrollWidth
+      return r.getBoundingClientRect().width > uv.getBoundingClientRect().width + 1; };
     document.querySelectorAll("#apps .upd .uv").forEach((uv) => {
       const row = uv.closest(".upd");
-      row.classList.remove("tight");
-      if (!uv.querySelector(".vi")) return;
-      const r = document.createRange(); r.selectNodeContents(uv);         // buttons don't report scrollWidth
-      if (r.getBoundingClientRect().width > uv.getBoundingClientRect().width + 1) row.classList.add("tight");
+      row.classList.remove("tight", "tighter");
+      if (!uv.querySelector(".vi, .vn, .hn")) return;
+      if (uv.querySelector(".vi") && over(uv)) row.classList.add("tight");
+      if (uv.querySelector(".vn, .hn") && over(uv)) row.classList.add("tighter");
     });
   }
   if (window.ResizeObserver) {

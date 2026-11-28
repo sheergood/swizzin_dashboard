@@ -8,6 +8,9 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 ### Docs
 - README rewritten for the fork: what the panel shows, how it's installed and updated with swizzin,
   where settings and logs are, and credits to the original dashboard (GPL v3 kept).
+- README: swizzin logo, CI / test / Python / licence badges, screenshots (sample data, dark and
+  light) and a "Code quality" section.
+- Narrow update strips drop "available" (and a held app's newer version) before cutting text off.
 
 ### Added (needs swizzin sheergood-23 on the server, which adds swizzin-disk.timer)
 - **Memory & storage: Disk over 30 days.** A chart of used space, with a hover line showing the
