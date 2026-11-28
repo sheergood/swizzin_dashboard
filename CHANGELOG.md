@@ -3,6 +3,26 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-26] — Nov 28 2026
+
+### Added (needs swizzin sheergood-22 on the server; older servers keep the previous behaviour)
+- **History** button next to Check now. It shows, newest first, every update, rollback and hold
+  made from the panel, and every change made outside it.
+  - Filter by app or show only failures.
+  - Open an entry to see who did it, how long it took, why it failed, and its log.
+- **Roll back** on an app's card (after an update, or from the ⋯ button). It puts back the
+  previous version and its data. The confirmation says that anything changed since then is lost
+  and that the app will be held afterwards.
+- **Hold / Release** from the ⋯ button. A held app's card shows "Held · v…" with Release, its update
+  isn't counted, and Update all skips it.
+- **Hide this update** for torrent apps (qBittorrent and the others you update yourself). The
+  notice stays hidden until a newer version comes out.
+- The update dialog says when a copy is kept so you can roll back.
+
+### Changed
+- Sonarr, Radarr, Prowlarr and Lidarr updates go through the server's root job (`panel-upgrade`)
+  when the server supports it. The panel shows progress and the log the same way as for the other apps.
+
 ## [sheergood-25] — Nov 28 2026
 
 ### Changed
