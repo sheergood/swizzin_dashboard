@@ -1,4 +1,7 @@
-<p align="center"><img src=".github/assets/swizzin-logo.png" alt="swizzin" width="220"></p>
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/swizzin-logo-light.png">
+  <img src=".github/assets/swizzin-logo.png" alt="swizzin" width="220">
+</picture></p>
 
 <h1 align="center">swizzin panel · sheergood fork</h1>
 
