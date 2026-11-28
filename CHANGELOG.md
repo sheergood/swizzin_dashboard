@@ -10,6 +10,8 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
   where settings and logs are, and credits to the original dashboard (GPL v3 kept).
 - README: swizzin logo, CI / test / Python / licence badges, screenshots (sample data, dark and
   light) and a "Code quality" section.
+- README: lighter logo on GitHub's dark theme; testing claims corrected (full test installs run weekly,
+  before upstream updates and for each release, not on every push).
 - Narrow update strips drop "available" (and a held app's newer version) before cutting text off.
 
 ### Added (needs swizzin sheergood-23 on the server, which adds swizzin-disk.timer)
