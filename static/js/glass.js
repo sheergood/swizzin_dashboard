@@ -1302,6 +1302,7 @@
      their own updater, qBittorrent only says a newer version exists. One upgrade at a time, always
      after a confirmation; "Update all" works down the list one by one. */
   const upd = { data: null, timer: null, queue: [], dlg: null, prevJobs: {} };
+  const hist = { open: false, filter: "all", app: "", entries: [], expanded: null, back: null };
   updReady = true;
   const UPD_HOW = {
     autobrr: "The server runs swizzin's autobrr upgrade: it downloads the official release and restarts autobrr for each user (a few seconds). If autobrr doesn't come back up, the previous version is put back.",
@@ -1336,28 +1337,43 @@
   const prettyApp2 = (n) => (apps.find((a) => a.name === n) || {}).pretty_name || n;
   const upgradable = (a) => a && a.available && a.action === "upgrade" && !(a.job && a.job.state === "running");
   const inUpdateAll = (a) => upgradable(a) && !a.major;     // major versions are confirmed one by one
+  const RB_APPS = ["autobrr", "filebrowser", "fbquantum", "navidrome", "netronome", "plex", "jellyfin", "sonarr", "radarr", "prowlarr", "lidarr"];
+  const hasF = (f) => !!(upd.data && (upd.data.features || []).includes(f));
+  const canManage = (a) => !!(a && (a.can_hold || a.rollback) && a.action !== "notify");
+  const moreBtn = (a, P) => canManage(a) ? `<button class="more" type="button" data-upd="manage" aria-label="Roll back, hold or history for ${P}" title="Roll back, hold, history">⋯</button>` : "";
   function updRow(name) {
     const a = upd.data && upd.data.apps[name];
     if (!a || (!a.installed && !a.latest && !a.job)) return null;
-    const busy = upd.data.busy, j = a.job, P = esc(prettyApp2(name));
+    const busy = upd.data.busy, j = a.job, P = esc(prettyApp2(name)), more = moreBtn(a, P);
     const [vi, vl] = vpair(a.installed, a.latest);
     const vers = `<span class="vi">${esc(vtxt(vi))}<span class="arrow">→</span></span><b>${esc(vtxt(vl))}</b>`;
     const notesBtn = (inner, title) => `<button class="uv" type="button" data-upd="notes" title="${esc(title)}">${inner}</button>`;
-    if (j && j.state === "running")
-      return { cls: "run", html: `<span class="spin" aria-hidden="true"></span><span class="uv" role="status" title="${esc(j.message || "")}">Updating to <b>${esc(vtxt(vpair(a.installed, a.latest)[1]))}</b>…</span><button class="ghost" type="button" data-upd="log">Log</button><span class="bar" aria-hidden="true"><i></i></span>` };
+    const rb = j && j.kind === "rollback";
+    if (j && j.state === "running") {
+      const what = rb ? `Rolling back to <b>${esc(vtxt(vshort(a.rollback ? a.rollback.previous : "")))}</b>…` : `Updating to <b>${esc(vtxt(vpair(a.installed, a.latest)[1]))}</b>…`;
+      return { cls: "run", html: `<span class="spin" aria-hidden="true"></span><span class="uv" role="status" title="${esc(j.message || "")}">${what}</span><button class="ghost" type="button" data-upd="log">Log</button><span class="bar" aria-hidden="true"><i></i></span>` };
+    }
     if (j && j.state === "failed")
-      return { cls: "fail", html: `<span class="dot"></span><span class="uv" title="${esc(j.message || "")}">Update failed</span><button class="ghost" type="button" data-upd="log">Log</button>${upgradable(a) ? `<button class="go" type="button" data-upd="go" ${busy ? "disabled" : ""}>Retry</button>` : ""}` };
+      return { cls: "fail", html: `<span class="dot"></span><span class="uv" title="${esc(j.message || "")}">${rb ? "Rollback failed" : "Update failed"}</span><button class="ghost" type="button" data-upd="log">Log</button>${!rb && upgradable(a) ? `<button class="go" type="button" data-upd="go" ${busy ? "disabled" : ""}>Retry</button>` : ""}` };
+    if (j && j.state === "done" && rb)
+      return { cls: "held", html: `<span class="pin" aria-hidden="true">↶</span><span class="uv" title="${esc(j.message || "")}">Rolled back to <b>${esc(vtxt(vshort(a.installed)))}</b> · held</span><button class="ghost" type="button" data-upd="log">Log</button>${more}` };
     if (j && j.state === "done")
-      return { cls: "done", html: `<span class="dot"></span><span class="uv" title="${esc(vtxt(a.installed))}${j.finished ? " · " + esc(agoTs(j.finished)) : ""}">Updated to <b>${esc(vtxt(vshort(a.installed)))}</b></span><button class="ghost" type="button" data-upd="log">Log</button>` };
-    if (!a.installed && a.error) return { cls: "err", html: `<span class="dot"></span><span class="uv" title="${esc(a.error)}">Couldn't check for updates</span>` };
-    if (!a.available) return { cls: "ok", html: `<span class="dot"></span><span class="uv"${a.error ? ` title="Last check failed: ${esc(a.error)}"` : ""}>Up to date · <b title="${esc(vtxt(a.installed))}">${esc(vtxt(vshort(a.installed)))}</b></span>` };
+      return { cls: "done", html: `<span class="dot"></span><span class="uv" title="${esc(vtxt(a.installed))}${j.finished ? " · " + esc(agoTs(j.finished)) : ""}">Updated to <b>${esc(vtxt(vshort(a.installed)))}</b></span><button class="ghost" type="button" data-upd="log">Log</button>${a.rollback ? `<button class="ghost" type="button" data-upd="rollback" ${busy ? "disabled" : ""} title="Go back to ${esc(vtxt(a.rollback.previous))}">Roll back</button>` : ""}` };
+    if (!a.installed && a.error) return { cls: "err", html: `<span class="dot"></span><span class="uv" title="${esc(a.error)}">Couldn't check for updates</span>${more}` };
+    if (a.held) {
+      const newer = a.available ? ` · ${esc(vtxt(vshort(a.latest)))} available` : "";
+      return { cls: "held", html: `<span class="pin" aria-hidden="true">📌</span><span class="uv" title="Held at ${esc(vtxt(a.held.version || a.installed))}${a.held.by ? " by " + esc(a.held.by) : ""}${a.held.since ? " · " + esc(agoTs(a.held.since)) : ""}${a.available ? " · " + esc(vtxt(a.latest)) + " available" : ""}">Held · <b>${esc(vtxt(vshort(a.held.version || a.installed)))}</b>${newer}</span><button class="ghost" type="button" data-upd="release" ${busy === name ? "disabled" : ""}>Release</button>${a.rollback ? more : ""}` };
+    }
+    if (a.hidden)
+      return { cls: "ok", html: `<span class="dot"></span>${notesBtn(`<b>${esc(vtxt(vshort(a.installed)))}</b> · ${esc(vtxt(vshort(a.latest)))} hidden`, "You hid this update; it shows again when a newer version comes out")}` };
+    if (!a.available) return { cls: "ok", html: `<span class="dot"></span><span class="uv"${a.error ? ` title="Last check failed: ${esc(a.error)}"` : ""}>Up to date · <b title="${esc(vtxt(a.installed))}">${esc(vtxt(vshort(a.installed)))}</b></span>${more}` };
     if (a.action === "notify")
       return { cls: "avail", html: `<span class="dot"></span>${notesBtn(`${vers} available`, `Torrent apps are updated by you, not from the panel`)}` };
     if (a.action === "needs-update")
       return { cls: "avail", html: `<span class="dot"></span>${notesBtn(vers, "Run box update on the server once to enable upgrades from the panel")}` };
     if (a.action === "blocked")
-      return { cls: "avail", html: `<span class="dot"></span>${notesBtn(vers, `Install this update from ${P} itself`)}` };
-    return { cls: "avail" + (a.major ? " major" : ""), html: `<span class="dot"></span>${notesBtn(vers + `<span class="vn"> available</span>`, `${vtxt(a.installed)} → ${vtxt(a.latest)}${a.major ? " · new major version" : ""} · release notes`)}<button class="go" type="button" data-upd="go" ${busy ? `disabled title="${esc(prettyApp2(busy))} is updating"` : ""} aria-label="Update ${P} to ${esc(vtxt(a.latest))}">Update</button>` };
+      return { cls: "avail", html: `<span class="dot"></span>${notesBtn(vers, `Install this update from ${P} itself`)}${more}` };
+    return { cls: "avail" + (a.major ? " major" : ""), html: `<span class="dot"></span>${notesBtn(vers + `<span class="vn"> available</span>`, `${vtxt(a.installed)} → ${vtxt(a.latest)}${a.major ? " · new major version" : ""} · release notes`)}<button class="go" type="button" data-upd="go" ${busy ? `disabled title="${esc(prettyApp2(busy))} is updating"` : ""} aria-label="Update ${P} to ${esc(vtxt(a.latest))}">Update</button>${more}` };
   }
   // narrow cards: "v1.41.5 → v1.41.6" becomes "v1.41.6 available" rather than being cut off
   function fitUpdRows() {
@@ -1394,10 +1410,11 @@
     });
     fitUpdRows();
     const d = upd.data, list = Object.entries(d.apps);
-    const avail = list.filter(([, a]) => a.available).length;
+    const avail = list.filter(([, a]) => a.available && !a.held && !a.hidden).length;
     const ready = list.filter(([, a]) => inUpdateAll(a)).map(([n]) => n);
     $("updHead").hidden = !list.length && !d.supported;
     $("updPill").hidden = !avail; $("updPill").textContent = `${avail} update${avail === 1 ? "" : "s"}`;
+    $("updHist").hidden = !hasF("history");
     const chk = $("updCheck");
     chk.disabled = d.checking || !d.supported; chk.textContent = d.checking ? "Checking…" : "Check now";
     chk.title = !d.supported ? "Run box update on the server to enable update checks" : d.cooldown && !d.checking ? `Checked recently; available again in ${Math.ceil(d.cooldown / 60)} min` : "Check every app for updates now";
@@ -1412,8 +1429,10 @@
   function noteJobChanges() {
     Object.entries(upd.data.apps).forEach(([n, a]) => {
       const st = a.job && a.job.state, was = upd.prevJobs[n];
-      if (was === "running" && st === "done") toast(`${prettyApp2(n)} updated to ${vtxt(a.installed)}`);
-      if (was === "running" && st === "failed") toast(`${prettyApp2(n)} update failed`);
+      const rbk = a.job && a.job.kind === "rollback";
+      if (was === "running" && st === "done") toast(rbk ? `${prettyApp2(n)} rolled back and held` : `${prettyApp2(n)} updated to ${vtxt(a.installed)}`);
+      if (was === "running" && st === "failed") toast(`${prettyApp2(n)} ${rbk ? "rollback" : "update"} failed`);
+      if (was === "running" && st !== "running" && hist.open) loadHistory();
       upd.prevJobs[n] = st;
     });
   }
@@ -1454,37 +1473,86 @@
     }
     paintUpdates();
   }
-  function openUpd(mode, name) {
+  // small action buttons inside the dialog (Hold / Release / History / Hide)
+  function dlgActs(list) {
+    const box = $("updActs"); box.textContent = "";
+    list.forEach(([label, act, title]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ghost"; b.textContent = label; b.dataset.dact = act;
+      if (title) b.title = title;
+      box.appendChild(b);
+    });
+  }
+  const whenTs = (t) => {
+    if (!t) return "";
+    const d = new Date(t * 1000), n = new Date(), y = new Date(n); y.setDate(n.getDate() - 1);
+    const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    if (d.toDateString() === n.toDateString()) return `Today ${hm}`;
+    if (d.toDateString() === y.toDateString()) return `Yesterday ${hm}`;
+    const opt = { day: "numeric", month: "short" };
+    if (d.getFullYear() !== n.getFullYear()) opt.year = "numeric";
+    return `${d.toLocaleDateString([], opt)} ${hm}`;
+  };
+  function openUpd(mode, name, extra) {
     const a = upd.data && upd.data.apps[name], dlg = $("updDlg"), P = prettyApp2(name);
-    if (!a && mode !== "all") return;
+    if (!a && mode !== "all" && mode !== "hlog") return;
     const go = $("updGo"), link = $("updLink"), notes = $("updNotes");
     upd.dlg = { mode, name, back: document.activeElement };
-    notes.classList.toggle("log", mode === "log"); notes.textContent = "";
+    notes.classList.toggle("log", mode === "log" || mode === "hlog"); notes.textContent = "";
     link.hidden = true; go.hidden = false; go.disabled = !!(upd.data && upd.data.busy);
     $("updCancel").textContent = "Cancel";
+    dlgActs([]);
     if (mode === "all") {
       const ready = Object.entries(upd.data.apps).filter(([, x]) => inUpdateAll(x));
       $("updTitle").textContent = `Update ${ready.length} apps?`;
-      $("updWhat").textContent = "They're updated one after another, each with its own backup and check. Keep this page open until the list is done; an update that's already running always finishes.";
+      $("updWhat").textContent = "They're updated one after another, each with its own backup and check. Keep this page open until the list is done; an update that's already running always finishes. Held apps are left alone.";
       notes.textContent = ready.map(([n, x]) => `${prettyApp2(n)}  ${vtxt(x.installed)} → ${vtxt(x.latest)}`).join("\n");
       go.textContent = "Update all";
-    } else if (mode === "log") {
-      $("updTitle").textContent = `${P} · update log`;
-      $("updWhat").textContent = a.job && a.job.message ? a.job.message : "";
+    } else if (mode === "log" || mode === "hlog") {
+      const e = extra || {};
+      $("updTitle").textContent = mode === "hlog" ? `${P} · ${histLabel(e)[0].toLowerCase()} log` : `${P} · ${a.job && a.job.kind === "rollback" ? "rollback" : "update"} log`;
+      $("updWhat").textContent = mode === "hlog" ? [whenTs(e.finished), e.message].filter(Boolean).join(" · ") : a.job && a.job.message ? a.job.message : "";
       notes.textContent = "Loading…"; go.hidden = true; $("updCancel").textContent = "Close";
-      getJSON(S.api.updates + "?log=" + encodeURIComponent(name))
-        .then((d) => { if (upd.dlg && upd.dlg.name === name) { notes.textContent = d.log || "No log yet."; notes.scrollTop = notes.scrollHeight; } })
+      const url = mode === "hlog" ? S.api.updates + "?hlog=" + encodeURIComponent(e.id) : S.api.updates + "?log=" + encodeURIComponent(name);
+      getJSON(url)
+        .then((d) => { if (upd.dlg && upd.dlg.name === name) { notes.textContent = d.log || "No log was kept."; notes.scrollTop = notes.scrollHeight; } })
         .catch(() => { notes.textContent = "Couldn't load the log."; });
+    } else if (mode === "manage") {
+      const prev = a.rollback && a.rollback.previous;
+      $("updTitle").textContent = `${P} ${vtxt(vshort(a.installed))}`;
+      const lines = [];
+      if (a.held) lines.push(`Held at ${vtxt(a.held.version || a.installed)}${a.held.by ? ` by ${a.held.by}` : ""}${a.held.since ? `, ${agoTs(a.held.since)}` : ""}. Its updates aren't offered and Update all skips it.`);
+      if (prev) lines.push(`Roll back puts back ${P} ${vtxt(prev)} and its data exactly as they were before the last update${a.rollback.at ? ` (${whenTs(a.rollback.at)})` : ""}. Anything changed in ${P} since then is lost, and ${P} is held at ${vtxt(prev)} afterwards so it doesn't update straight back.`);
+      else lines.push(`There's no earlier version to go back to. One is kept after each update made from the panel${a.action === "upgrade" || a.action === "held" ? "" : " (this app can't be rolled back here)"}.`);
+      if (!a.held && a.can_hold) lines.push(`Hold keeps ${P} at ${vtxt(a.installed)}: the panel stops offering its updates${["plex", "jellyfin", "ombi", "emby"].includes(name) ? " and apt won't upgrade it either" : ""}.`);
+      $("updWhat").textContent = lines.join(" ");
+      const acts = [];
+      if (hasF("history")) acts.push(["History", "history", `Everything that happened to ${P}`]);
+      if (a.can_hold) acts.push(a.held ? ["Release", "release", "Offer its updates again"] : ["Hold", "hold", `Keep ${P} at this version`]);
+      dlgActs(acts);
+      go.hidden = !prev; go.textContent = prev ? `Roll back to ${vtxt(vshort(prev))}` : ""; $("updCancel").textContent = "Close";
+      upd.dlg.go = "rollback";
+    } else if (mode === "rollback") {
+      const prev = a.rollback && a.rollback.previous;
+      if (!prev) return;
+      $("updTitle").textContent = `Roll ${P} back to ${vtxt(vshort(prev))}?`;
+      $("updWhat").textContent = `This puts back ${P} ${vtxt(prev)} and its data exactly as they were before the update${a.rollback.at ? ` (${whenTs(a.rollback.at)})` : ""}. `
+        + `Anything changed in ${P} since then (settings, history, new items) is lost. ${P} restarts, and is held at ${vtxt(vshort(prev))} afterwards so it doesn't update straight back; release it any time. `
+        + `A copy of the current version is taken first, so if ${P} doesn't start, it's put back.`;
+      go.textContent = "Roll back"; upd.dlg.go = "rollback";
     } else {
       const can = upgradable(a);
       $("updTitle").textContent = can ? `Update ${P} to ${vtxt(a.latest)}?` : `${P} ${vtxt(a.latest)}`;
-      $("updWhat").textContent = can ? (UPD_HOW[name] || "") : a.action === "notify"
+      const keeps = can && hasF("rollback") && RB_APPS.includes(name) ? " A copy of the current version and its data is kept, so you can roll back afterwards." : "";
+      $("updWhat").textContent = can ? (UPD_HOW[name] || "") + keeps : a.action === "notify"
         ? `You're on ${vtxt(a.installed)}. Torrent apps are updated by you (for example with box upgrade over SSH, at a quiet moment), not from the panel.`
         : a.action === "needs-update" ? "Run box update on the server once to enable upgrades from the panel."
+        : a.action === "held" ? `${P} is held at ${vtxt(a.held && a.held.version || a.installed)}. Release it to install this update.`
         : a.action === "blocked" ? `${P} says its built-in updater can't install this one; update it from ${P} itself.` : "";
       if (a.notes) notes.innerHTML = notesHTML(a.notes);
       else notes.textContent = a.url ? "" : "No release notes were published with this version.";
       go.hidden = !can; go.textContent = "Update now"; $("updCancel").textContent = can ? "Cancel" : "Close";
+      if (a.action === "notify" && a.available) dlgActs([a.hidden ? ["Show again", "unhide", "Show this update on the card again"] : ["Hide this update", "hide", "Stop showing it until a newer version comes out"]]);
       if (can && a.major) {
         const from = String(a.installed || "").split(".")[0], to = String(a.latest || "").split(".")[0];
         $("updTitle").textContent = `Install ${P} ${vtxt(a.latest)}? (major version)`;
@@ -1495,9 +1563,96 @@
         upd.dlg.major = true;
       }
     }
-    if (mode !== "all" && a && a.url) { link.href = a.url; link.hidden = false; }
+    if (mode !== "all" && mode !== "hlog" && mode !== "manage" && mode !== "rollback" && a && a.url) { link.href = a.url; link.hidden = false; }
     dlg.hidden = false;
     (go.hidden ? $("updCancel") : go).focus();
+  }
+  async function updAction(action, name) {
+    try {
+      const d = await updPost({ action, app: name });
+      upd.data = d;
+      if (d.ok && action === "rollback") upd.prevJobs[name] = "running";
+      toast(d.message || (d.ok ? "Done" : "Didn't work"));
+      paintUpdates();
+      if (hist.open) loadHistory();
+    } catch (e) { toast(`Couldn't do that: ${e.message}`); }
+    loadUpdates();
+  }
+  /* ---------------------------------------------------------- update history (the History button)
+     Every update, rollback, hold and change made outside the panel, newest first, from the server's
+     own record. Shown in place of the app grid; a row opens to say who, how long, why, and its log. */
+  function histLabel(e) {
+    const r = e.result, act = e.action;
+    if (act === "rollback") return r === "done" ? ["Rolled back", "held"] : ["Rollback failed", "bad"];
+    if (act === "hold") return ["Held", "held"];
+    if (act === "release") return ["Released", "info"];
+    if (act === "detected") return [e.message && /Changed/.test(e.message) ? "Changed outside the panel" : "Updated outside the panel", "info"];
+    if (r === "done") return ["Updated", "ok"];
+    if (r === "restored") return ["Failed · restored", "bad"];
+    if (r === "unchanged") return ["Not installed", "warn"];
+    return ["Failed", "bad"];
+  }
+  function histVers(e) {
+    const f = e.from ? vtxt(vshort(e.from)) : "", t = e.to ? vtxt(vshort(e.to)) : "";
+    if (e.action === "hold" || e.action === "release") return t ? `at ${t}` : "";
+    if (f && t && f !== t) return `${f} → ${t}`;
+    return t || f;
+  }
+  function renderHistory() {
+    const list = $("uhList"); if (!list) return;
+    const shown = hist.entries.filter((e) => (!hist.app || e.app === hist.app) && (hist.filter !== "failed" || ["failed", "restored"].includes(e.result) || (e.action === "rollback" && e.result !== "done")));
+    $("uhNote").textContent = hist.entries.length ? `${shown.length} of ${hist.entries.length} · last 200 kept` : "";
+    if (!shown.length) {
+      list.innerHTML = `<p class="uh-empty">${hist.entries.length ? "Nothing matches." : "No updates yet. Updates, rollbacks and holds from the panel show up here, and so do updates made some other way."}</p>`;
+      return;
+    }
+    list.innerHTML = shown.map((e) => {
+      const [label, cls] = histLabel(e), open = hist.expanded === e.id;
+      const dur = e.finished && e.started && ["upgrade", "rollback"].includes(e.action) && e.finished - e.started >= 1
+        ? ` · ${e.finished - e.started < 60 ? `${e.finished - e.started} s` : `${Math.floor((e.finished - e.started) / 60)} min ${(e.finished - e.started) % 60} s`}` : "";
+      const how = e.action === "detected" ? "Found by the update check (box, apt or the app itself)" : `${e.by ? `By ${esc(e.by)}` : "From the panel"}`;
+      return `<div class="uh-row${open ? " open" : ""}" role="listitem"><button class="uh-main" type="button" data-hid="${esc(e.id)}" aria-expanded="${open}">`
+        + `<span class="uh-app">${esc(prettyApp2(e.app))}</span><span class="uh-v">${esc(histVers(e))}</span>`
+        + `<span class="uh-when">${esc(whenTs(e.finished || e.started))}${esc(dur)}</span><span class="hp ${cls}">${esc(label)}</span></button>`
+        + (open ? `<div class="uh-det"><p>${how}${e.message ? ` · ${esc(e.message)}` : ""}</p>${e.log ? `<button class="ghost" type="button" data-hlog="${esc(e.id)}">Log</button>` : ""}</div>` : "")
+        + `</div>`;
+    }).join("");
+  }
+  async function loadHistory() {
+    try {
+      const d = await getJSON(S.api.updates + "?history=1");
+      hist.entries = Array.isArray(d.entries) ? d.entries : [];
+      const sel = $("uhApp"), keep = hist.app;
+      const names = [...new Set(hist.entries.map((e) => e.app))].sort((x, y) => prettyApp2(x).localeCompare(prettyApp2(y)));
+      if (keep && !names.includes(keep)) names.unshift(keep);
+      sel.innerHTML = `<option value="">All apps</option>` + names.map((n) => `<option value="${esc(n)}">${esc(prettyApp2(n))}</option>`).join("");
+      sel.value = keep;
+      renderHistory();
+    } catch (e) { $("uhList").innerHTML = `<p class="uh-empty">Couldn't load the history (${esc(e.message)}).</p>`; }
+  }
+  function showHistory(on, app) {
+    const panel = $("updHistory"); if (!panel) return;
+    hist.open = on;
+    if (on && app !== undefined) hist.app = app || "";
+    panel.hidden = !on; $("apps").hidden = on; $("svcSearch").hidden = on;
+    const b = $("updHist"); b.textContent = on ? "← Apps" : "History"; b.setAttribute("aria-pressed", String(on));
+    if (on) loadHistory();
+  }
+  if (S.admin && S.api.updates && $("updHistory")) {
+    $("updHistory").addEventListener("click", (e) => {
+      const f = e.target.closest("[data-uhf]");
+      if (f) {
+        hist.filter = f.dataset.uhf;
+        $("updHistory").querySelectorAll("[data-uhf]").forEach((x) => { x.classList.toggle("on", x === f); x.setAttribute("aria-pressed", String(x === f)); });
+        renderHistory(); return;
+      }
+      const l = e.target.closest("[data-hlog]");
+      if (l) { const en = hist.entries.find((x) => x.id === l.dataset.hlog); if (en) openUpd("hlog", en.app, en); return; }
+      const m = e.target.closest("[data-hid]");
+      if (m) { hist.expanded = hist.expanded === m.dataset.hid ? null : m.dataset.hid; renderHistory(); const again = $("uhList").querySelector(`[data-hid="${CSS.escape(m.dataset.hid)}"]`); if (again) again.focus(); }
+    });
+    $("uhApp").addEventListener("change", (e) => { hist.app = e.target.value; renderHistory(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && hist.open && $("updDlg").hidden) showHistory(false); });
   }
   function closeUpd() {
     const dlg = $("updDlg"); if (dlg.hidden) return;
@@ -1509,8 +1664,17 @@
     $("apps").addEventListener("click", (e) => {
       const b = e.target.closest("[data-upd]"); if (!b) return;
       const name = b.closest(".app").dataset.app, act = b.dataset.upd;
-      openUpd(act === "log" ? "log" : "notes", name);
+      if (act === "release") { updAction("release", name); return; }
+      openUpd({ log: "log", manage: "manage", rollback: "rollback" }[act] || "notes", name);
     });
+    $("updActs").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-dact]"); if (!b || !upd.dlg) return;
+      const name = upd.dlg.name, act = b.dataset.dact;
+      closeUpd();
+      if (act === "history") { showHistory(true, name); return; }
+      updAction(act, name);
+    });
+    $("updHist").addEventListener("click", () => showHistory(!hist.open));
     $("updCheck").addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = "Checking…";
       try { const d = await updPost({ action: "check" }); upd.data = d; if (!d.ok) toast(d.message); paintUpdates(); }
@@ -1521,6 +1685,11 @@
     $("updGo").addEventListener("click", () => {
       const st = upd.dlg; if (!st) return;
       closeUpd();
+      if (st.go === "rollback") {
+        if (st.mode === "manage") openUpd("rollback", st.name);     // always the full warning first
+        else updAction("rollback", st.name);
+        return;
+      }
       if (st.mode === "all") {
         upd.queue = Object.entries(upd.data.apps).filter(([, x]) => inUpdateAll(x)).map(([n]) => n);
         nextInQueue();

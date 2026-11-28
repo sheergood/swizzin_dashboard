@@ -322,11 +322,16 @@
       <div class="card-head">
         <div><h2>Applications</h2><p class="muted" id="svcSummary">–</p></div>
         <div class="card-tools">
-          {% if admin %}<span class="upd-head" id="updHead" hidden><span class="upd-pill" id="updPill" hidden></span><button class="ghost" id="updCheck" type="button">Check now</button><button class="go" id="updAll" type="button" hidden></button></span>{% endif %}
+          {% if admin %}<span class="upd-head" id="updHead" hidden><span class="upd-pill" id="updPill" hidden></span><button class="ghost" id="updHist" type="button" aria-pressed="false" hidden>History</button><button class="ghost" id="updCheck" type="button">Check now</button><button class="go" id="updAll" type="button" hidden></button></span>{% endif %}
           <input class="search" id="svcSearch" type="search" placeholder="Filter apps…" aria-label="Filter applications">
         </div>
       </div>
       <div class="apps" id="apps"></div>
+      {% if admin %}<div class="upd-hist" id="updHistory" hidden>
+        <div class="uh-bar"><div class="uh-seg" role="group" aria-label="Show"><button type="button" class="on" data-uhf="all" aria-pressed="true">All</button><button type="button" data-uhf="failed" aria-pressed="false">Failed</button></div>
+          <select id="uhApp" aria-label="App"><option value="">All apps</option></select><span class="grow"></span><span class="muted" id="uhNote"></span></div>
+        <div class="uh-list" id="uhList" role="list"></div>
+      </div>{% endif %}
     </section>
 
     {% if admin %}
@@ -347,7 +352,7 @@
       <h3 id="updTitle"></h3>
       <p id="updWhat"></p>
       <pre class="upd-notes" id="updNotes" tabindex="0"></pre>
-      <div class="row"><a class="ghost" id="updLink" target="_blank" rel="noopener noreferrer" hidden>Release notes ↗</a><span class="grow"></span>
+      <div class="row"><a class="ghost" id="updLink" target="_blank" rel="noopener noreferrer" hidden>Release notes ↗</a><span id="updActs" class="acts"></span><span class="grow"></span>
         <button class="ghost" id="updCancel" type="button">Cancel</button><button class="go" id="updGo" type="button">Update now</button></div>
     </div>
   </div>

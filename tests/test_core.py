@@ -1020,3 +1020,160 @@ class AuthLog(unittest.TestCase):
         self.al.failed("203.0.113.8", "u", "p", self.path)
         self.assertTrue(os.path.exists(self.path + ".1"))
         self.assertEqual(len(self.lines()), 1)
+
+
+class TestUpdateHistoryRollbackHold(unittest.TestCase):
+    """Servers with panel-upgrade's newer commands: history, rollback, hold/release, hide, *arr as root jobs."""
+
+    def setUp(self):
+        import core.updates as up
+        self.up = up
+        self.d = tempfile.mkdtemp()
+        up._mem.update(check_at=0.0, pending={}, kind={})
+        up._feat.update(checked=0.0, set=frozenset())
+        self.saved_dir = up.UPGRADES_DIR
+        up.UPGRADES_DIR = os.path.join(self.d, "upgrades")
+        os.makedirs(os.path.join(up.UPGRADES_DIR, "history"))
+        self.calls = os.path.join(self.d, "calls")
+        self.rc = os.path.join(self.d, "rc")
+        fake = os.path.join(self.d, "fake-upgrade")
+        with open(fake, "w") as f:
+            f.write('#!/bin/sh\nif [ "$1" = features ]; then echo "history rollback hold arr"; exit 0; fi\n'
+                    'echo "$*" >> "{}"\nrc=$(cat "{}" 2>/dev/null || echo 0)\n'
+                    '[ "$rc" = 6 ] && echo "panel-upgrade: autobrr was changed after that update" >&2\nexit "$rc"\n'.format(self.calls, self.rc))
+        os.chmod(fake, 0o755)
+        self.cfg = {"UPDATES_FILE": os.path.join(self.d, "updates.json"), "ARR_FILE": os.path.join(self.d, "arr.json"),
+                    "UPDATE_JOBS_FILE": os.path.join(self.d, "jobs.json"), "UPDATE_PREFS_FILE": os.path.join(self.d, "prefs.json"),
+                    "UPGRADE_CMD": [fake]}
+        now = int(time.time()) - 60
+        self.write("updates.json", {"checked": now, "apps": {
+            "autobrr": {"installed": "1.50.0", "latest": "1.51.0", "available": True, "checked": now},
+            "radarr": {"installed": "6.0.1.1", "latest": "6.1.0.1", "available": True, "method": "self", "checked": now},
+            "prowlarr": {"installed": "2.6.5.1", "latest": "3.1.0.1", "available": True, "method": "self", "checked": now},
+            "jellyfin": {"installed": "10.11.0", "latest": "10.11.0", "available": False, "checked": now},
+            "qbittorrent": {"installed": "5.1.2", "latest": "5.1.4", "available": True, "checked": now}}})
+
+    def tearDown(self):
+        self.up.UPGRADES_DIR = self.saved_dir
+        self.up._feat.update(checked=0.0, set=frozenset())
+
+    def write(self, name, obj, root=False):
+        path = os.path.join(self.up.UPGRADES_DIR if root else self.d, name)
+        with open(path, "w") as f:
+            json.dump(obj, f)
+
+    def calls_made(self):
+        try:
+            with open(self.calls) as f:
+                return [l.strip() for l in f]
+        except OSError:
+            return []
+
+    def test_features_and_hold_blocks_updates(self):
+        self.write("holds.json", {"radarr": {"version": "6.0.1.1", "since": 1, "by": "admin"}}, root=True)
+        st = self.up.status(self.cfg)
+        self.assertEqual(st["features"], ["arr", "history", "hold", "rollback"])
+        r = st["apps"]["radarr"]
+        self.assertEqual(r["action"], "held")
+        self.assertEqual(r["held"]["version"], "6.0.1.1")
+        self.assertTrue(r["can_hold"])
+        self.assertFalse(st["apps"]["qbittorrent"]["can_hold"])
+        ok, msg = self.up.upgrade(self.cfg, "radarr", user="admin")
+        self.assertFalse(ok)
+        self.assertIn("held", msg)
+        self.assertEqual(self.calls_made(), [])
+
+    def test_arr_upgrade_runs_as_root_job_with_user(self):
+        ok, msg = self.up.upgrade(self.cfg, "radarr", user="admin")
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.calls_made(), ["radarr --by admin"])
+        st = self.up.status(self.cfg)
+        self.assertEqual(st["busy"], "radarr")
+        self.assertEqual(st["apps"]["radarr"]["job"]["state"], "running")
+
+    def test_major_needs_confirmation_then_passes_flag(self):
+        ok, msg = self.up.upgrade(self.cfg, "prowlarr", user="admin")
+        self.assertFalse(ok)
+        self.assertIn("major", msg)
+        ok, msg = self.up.upgrade(self.cfg, "prowlarr", major=True, user="admin")
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.calls_made(), ["prowlarr --major --by admin"])
+
+    def test_bad_user_name_is_not_passed(self):
+        ok, _ = self.up.upgrade(self.cfg, "autobrr", user="x;rm -rf /")
+        self.assertTrue(ok)
+        self.assertEqual(self.calls_made(), ["autobrr"])
+
+    def test_rollback_offered_only_when_it_fits(self):
+        self.write("rollback.json", {"autobrr": {"previous": "1.49.0", "current": "1.50.0", "at": 5},
+                                     "jellyfin": {"previous": "10.10.7", "current": "10.10.9", "at": 5}}, root=True)
+        st = self.up.status(self.cfg)
+        self.assertEqual(st["apps"]["autobrr"]["rollback"]["previous"], "1.49.0")
+        self.assertIsNone(st["apps"]["jellyfin"]["rollback"])          # installed since: copy doesn't fit
+        ok, msg = self.up.rollback(self.cfg, "autobrr", user="admin")
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.calls_made(), ["rollback autobrr --by admin"])
+        st = self.up.status(self.cfg)
+        self.assertEqual(st["apps"]["autobrr"]["job"]["kind"], "rollback")
+        ok, msg = self.up.rollback(self.cfg, "radarr")
+        self.assertFalse(ok)
+        self.assertIn("no earlier version", msg)
+
+    def test_rollback_refusal_reason_from_server(self):
+        self.write("rollback.json", {"autobrr": {"previous": "1.49.0", "current": "1.50.0"}}, root=True)
+        with open(self.rc, "w") as f:
+            f.write("6")
+        ok, msg = self.up.rollback(self.cfg, "autobrr")
+        self.assertFalse(ok)
+        self.assertEqual(msg, "Autobrr was changed after that update")
+
+    def test_hold_and_release(self):
+        ok, msg = self.up.hold(self.cfg, "jellyfin", True, user="admin")
+        self.assertTrue(ok, msg)
+        ok, msg = self.up.hold(self.cfg, "jellyfin", False, user="admin")
+        self.assertTrue(ok, msg)
+        self.assertEqual(self.calls_made(), ["hold jellyfin --by admin", "release jellyfin --by admin"])
+        ok, msg = self.up.hold(self.cfg, "qbittorrent", True)
+        self.assertFalse(ok)
+
+    def test_hide_torrent_notice_until_newer(self):
+        ok, msg = self.up.hide(self.cfg, "qbittorrent", True)
+        self.assertTrue(ok, msg)
+        self.assertTrue(self.up.status(self.cfg)["apps"]["qbittorrent"]["hidden"])
+        with open(self.cfg["UPDATES_FILE"]) as f:
+            apps = json.load(f)
+        apps["apps"]["qbittorrent"]["latest"] = "5.1.5"
+        self.write("updates.json", apps)
+        self.assertFalse(self.up.status(self.cfg)["apps"]["qbittorrent"]["hidden"])
+        self.assertFalse(self.up.hide(self.cfg, "autobrr", True)[0])
+        self.assertTrue(self.up.hide(self.cfg, "qbittorrent", False)[0])
+
+    def test_history_filters_and_log_paths(self):
+        ents = [
+            {"id": "1795870111-990374", "app": "autobrr", "action": "upgrade", "result": "done", "from": "1", "to": "2", "log": True},
+            {"id": "1795870112-aaaaaa", "app": "radarr", "action": "upgrade", "result": "failed", "message": "x", "log": False},
+            {"id": "../../etc/passwd", "app": "radarr", "action": "upgrade", "result": "failed"},
+            {"id": "1795870113-bbbbbb", "app": "evil", "action": "upgrade", "result": "done"},
+            "junk"]
+        self.write("history.json", {"entries": ents}, root=True)
+        with open(os.path.join(self.up.UPGRADES_DIR, "history", "1795870111-990374.log"), "w") as f:
+            f.write("job log")
+        h = self.up.history(self.cfg)
+        self.assertEqual([e["id"] for e in h["entries"]], ["1795870111-990374", "1795870112-aaaaaa"])
+        self.assertEqual([e["app"] for e in self.up.history(self.cfg, failed=True)["entries"]], ["radarr"])
+        self.assertEqual([e["app"] for e in self.up.history(self.cfg, app="autobrr")["entries"]], ["autobrr"])
+        self.assertEqual(self.up.history_log(self.cfg, "1795870111-990374"), "job log")
+        self.assertEqual(self.up.history_log(self.cfg, "../history"), "")
+        self.assertEqual(self.up.history_log(self.cfg, "1795870111-990374/../../x"), "")
+
+    def test_old_server_keeps_working_without_features(self):
+        with open(self.cfg["UPGRADE_CMD"][0], "w") as f:
+            f.write('#!/bin/sh\nif [ "$1" = features ]; then exit 2; fi\necho "$*" >> "{}"\nexit 0\n'.format(self.calls))
+        self.up._feat.update(checked=0.0, set=frozenset())
+        st = self.up.status(self.cfg)
+        self.assertEqual(st["features"], [])
+        self.assertFalse(self.up.history(self.cfg)["supported"])
+        self.assertFalse(self.up.rollback(self.cfg, "autobrr")[0])
+        ok, _ = self.up.upgrade(self.cfg, "autobrr", user="admin")
+        self.assertTrue(ok)
+        self.assertEqual(self.calls_made(), ["autobrr"])            # no --by for an old panel-upgrade

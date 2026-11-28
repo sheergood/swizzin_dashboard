@@ -17,6 +17,13 @@ How each app is upgraded
   qBittorrent, rTorrent, ruTorrent, Flood, Transmission, qui (torrent apps)
       never: you update them yourself; the card only says a newer version exists
 
+With a server that has panel-upgrade's newer commands (`panel-upgrade features`), the Sonarr/Radarr/
+Prowlarr/Lidarr updates also run as a root job (a copy is kept first), and the panel offers:
+  History    every update, rollback, hold and outside change (/var/lib/swizzin/upgrades/history.json)
+  Roll back  the version before the last update, program and data (rollback.json says which apps can)
+  Hold       keep an app at its version (holds.json); Release offers its updates again
+  Hide       torrent apps: stop showing one version's update notice (the panel's own file)
+
 Only one upgrade runs at a time, nothing starts without the admin pressing a button and confirming,
 and every failure comes back as a message rather than an exception.
 """
@@ -48,8 +55,13 @@ ARR_TIMEOUT = 15 * 60
 START_GRACE = 45            # after starting a root job, before its progress file appears
 LOG_MAX = 64 * 1024
 
+HISTORY_SHOW = 200
+ID_RE = re.compile(r"^\d{9,11}-[0-9a-f]{6}$")
+USER_RE = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
+
 _lock = threading.Lock()
 _sudo = {"checked": 0.0, "ok": False}
+_feat = {"checked": 0.0, "set": frozenset()}
 _mem = {"check_at": 0.0, "pending": {}}      # pending: app -> time we asked panel-upgrade to start it
 
 
@@ -101,12 +113,53 @@ def supported(cfg=None):
     return _sudo["ok"]
 
 
-def _run_upgrade_cmd(cfg, arg):
+def _run_upgrade_cmd(cfg, arg, timeout=30):
+    args = list(arg) if isinstance(arg, (list, tuple)) else [arg]
     try:
-        p = sp.run(_upgrade_cmd(cfg) + [arg], stdout=sp.PIPE, stderr=sp.PIPE, timeout=30, universal_newlines=True)
+        p = sp.run(_upgrade_cmd(cfg) + args, stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout, universal_newlines=True)
         return p.returncode, (p.stderr or p.stdout or "").strip()
     except (OSError, sp.SubprocessError) as e:
         return 127, str(e)
+
+
+def features(cfg=None):
+    """What the server's panel-upgrade can do: {'history', 'rollback', 'hold', 'arr'} on servers that
+    have run box update since these arrived, else empty (the panel then works as before)."""
+    if not supported(cfg):
+        return frozenset()
+    now = time.time()
+    if now - _feat["checked"] > (300 if _feat["set"] else 60):
+        _feat["checked"] = now
+        try:
+            p = sp.run(_upgrade_cmd(cfg) + ["features"], stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=15, universal_newlines=True)
+            words = set((p.stdout or "").split()) if p.returncode == 0 else set()
+        except (OSError, sp.SubprocessError):
+            words = set()
+        _feat["set"] = frozenset(words & {"history", "rollback", "hold", "arr"})
+    return _feat["set"]
+
+
+def _root_arr(cfg):
+    return "arr" in features(cfg)
+
+
+def _root_apps(cfg):
+    """Apps upgraded by a root job (with progress in /var/lib/swizzin/upgrades/<app>.json)."""
+    return ROOT_APPS + (tuple(ARR_APPS) if _root_arr(cfg) else ())
+
+
+def _prefs_path(cfg):
+    return (cfg or {}).get("UPDATE_PREFS_FILE") or os.path.join(os.path.dirname(HERE), "update-prefs.json")
+
+
+def _hidden(cfg):
+    h = (_read_json(_prefs_path(cfg), {}) or {}).get("hidden")
+    return h if isinstance(h, dict) else {}
+
+
+def _shared(name):
+    v = _read_json(os.path.join(UPGRADES_DIR, name), {})
+    return v if isinstance(v, dict) else {}
 
 
 def _arr_conf(cfg):
@@ -137,6 +190,7 @@ def _root_job(app):
     if not isinstance(st, dict) or st.get("state") not in ("running", "done", "failed"):
         return None
     job = {k: st.get(k) for k in ("state", "message", "started", "finished")}
+    job["kind"] = "rollback" if st.get("kind") == "rollback" else "upgrade"
     if job["state"] == "running" and time.time() - (job["started"] or 0) > ROOT_STALE:
         job.update(state="failed", message="The upgrade was interrupted; see the log",
                    finished=(job["started"] or 0) + ROOT_STALE)
@@ -220,7 +274,7 @@ def _pending(app, job):
 
 
 def _busy(cfg, jobs):
-    for app in ROOT_APPS:
+    for app in _root_apps(cfg):
         j = _root_job(app)
         if j and j["state"] == "running" or _pending(app, j):
             return app
@@ -259,6 +313,12 @@ def status(cfg):
         checking = bool(_mem["check_at"]) and time.time() - _mem["check_at"] < CHECK_WAIT and \
             (checked or 0) < _mem["check_at"] - 2
         sup = supported(cfg)
+        feats = features(cfg)
+        root_arr = "arr" in feats
+        rapps = _root_apps(cfg)
+        held_all = _shared("holds.json") if "hold" in feats else {}
+        rb_all = _shared("rollback.json") if "rollback" in feats else {}
+        hidden = _hidden(cfg)
         arr = _arr_conf(cfg)
         apps = {}
         raw = data.get("apps") if isinstance(data.get("apps"), dict) else {}
@@ -275,18 +335,33 @@ def status(cfg):
             a["major"] = app in ARR_APPS and a["available"] and _vtuple(a["latest"])[0] > _vtuple(a["installed"])[0]
             if app in NOTIFY_ONLY:
                 a["action"] = "notify"
+            elif app in ARR_APPS and root_arr:
+                a["action"] = "upgrade" if d.get("method") != "self-blocked" else "blocked"
             elif app in ARR_APPS:
                 a["action"] = "upgrade" if app in arr and d.get("method") != "self-blocked" else "blocked"
             else:
                 a["action"] = "upgrade" if sup else "needs-update"
-            job = _root_job(app) if app in ROOT_APPS else None
-            if app in ARR_APPS and isinstance(jobs.get(app), dict):
+            h = held_all.get(app) if app not in NOTIFY_ONLY else None
+            a["held"] = {k: h.get(k) for k in ("version", "since", "by")} if isinstance(h, dict) else None
+            if a["held"] and a["action"] == "upgrade":
+                a["action"] = "held"
+            a["can_hold"] = "hold" in feats and app not in NOTIFY_ONLY
+            r = rb_all.get(app)
+            a["rollback"] = None
+            if isinstance(r, dict) and r.get("previous") and (not a["installed"] or not r.get("current")
+                                                              or str(r.get("current")) == str(a["installed"])):
+                a["rollback"] = {"previous": str(r["previous"])[:64], "current": str(r.get("current") or "")[:64] or None,
+                                 "at": r.get("at") if isinstance(r.get("at"), (int, float)) else None}
+            a["hidden"] = app in NOTIFY_ONLY and a["available"] and bool(hidden.get(app)) and hidden.get(app) == a["latest"]
+            job = _root_job(app) if app in rapps else None
+            if app in ARR_APPS and not root_arr and isinstance(jobs.get(app), dict):
                 jj = jobs[app]
                 job = {k: jj.get(k) for k in ("state", "message", "started", "finished")}
                 if jj.get("state") == "done" and jj.get("installed") and (a["checked"] or 0) < (jj.get("finished") or 0):
                     a["installed"], a["available"] = jj["installed"], _vtuple(a["latest"]) > _vtuple(jj["installed"])
-            if app in ROOT_APPS and _pending(app, job):
-                job = {"state": "running", "message": "Starting…", "started": int(_mem["pending"][app]), "finished": None}
+            if app in rapps and _pending(app, job):
+                job = {"state": "running", "message": "Starting…", "started": int(_mem["pending"][app]), "finished": None,
+                       "kind": _mem.setdefault("kind", {}).get(app, "upgrade")}
             # a finished upgrade stays on the card for 10 minutes once a later check confirms it (done),
             # or for a day (failed)
             if job and job["state"] == "done" and (a["checked"] or 0) > (job.get("finished") or 0) + 5 \
@@ -296,11 +371,26 @@ def status(cfg):
                 job = None
             a["job"] = job
             apps[app] = a
-        return {"checked": checked, "checking": checking, "supported": sup, "apps": apps,
+        return {"checked": checked, "checking": checking, "supported": sup, "apps": apps, "features": sorted(feats),
                 "busy": _busy(cfg, jobs), "cooldown": max(0, int(CHECK_COOLDOWN - (time.time() - _mem["check_at"])))}
 
 
-def upgrade(cfg, app, major=False):
+def _by(feats, user):
+    return ["--by", user] if feats and user and USER_RE.match(str(user)) else []
+
+
+def _root_msg(rc, msg, what):
+    msg = (msg or "").replace("panel-upgrade: ", "").strip()
+    if rc in (4, 5, 6) and msg:
+        return msg[:1].upper() + msg[1:200]
+    if rc == 4:
+        return "Something else is running on the server"
+    if rc == 3:
+        return "That app isn't installed"
+    return "Couldn't start the {} ({})".format(what, msg[:160] or rc)
+
+
+def upgrade(cfg, app, major=False, user=None):
     """Start upgrading one app. Returns (ok, message). A new major version of Sonarr/Radarr/Prowlarr
     is installed only with major=True (the admin confirmed that version in the dialog)."""
     if app in NOTIFY_ONLY:
@@ -316,18 +406,27 @@ def upgrade(cfg, app, major=False):
         busy = _busy(cfg, jobs)
         if busy:
             return False, "{} is upgrading; one at a time".format(busy.capitalize())
-        if app in ROOT_APPS:
+        feats = features(cfg)
+        if "hold" in feats and isinstance(_shared("holds.json").get(app), dict):
+            return False, "{} is held at {}; release it first".format(app.capitalize(), _shared("holds.json")[app].get("version") or "its version")
+        if app in ROOT_APPS or (app in ARR_APPS and "arr" in feats):
             if not supported(cfg):
                 return False, "Run box update on the server to enable upgrades from the panel"
-            rc, msg = _run_upgrade_cmd(cfg, app)
+            args = [app]
+            if app in ARR_APPS:
+                if info.get("method") == "self-blocked":
+                    return False, "{} says this update can't be installed by its updater".format(app.capitalize())
+                if _vtuple(info.get("latest"))[0] > _vtuple(info.get("installed"))[0]:
+                    if not major:
+                        return False, "{} {} is a new major version; confirm it in its own Update dialog".format(
+                            app.capitalize(), info.get("latest"))
+                    args.append("--major")
+            rc, msg = _run_upgrade_cmd(cfg, args + _by(feats, user))
             if rc == 0:
                 _mem["pending"][app] = time.time()
+                _mem.setdefault("kind", {})[app] = "upgrade"
                 return True, "Upgrade started"
-            if rc == 4:
-                return False, msg.replace("panel-upgrade: ", "").capitalize() or "Something else is running on the server"
-            if rc == 3:
-                return False, "That app isn't installed"
-            return False, "Couldn't start the upgrade ({})".format(msg[:160] or rc)
+            return False, _root_msg(rc, msg, "upgrade")
         a = _arr_conf(cfg).get(app)
         if not a:
             return False, "The panel can't reach {}'s API yet".format(app.capitalize())
@@ -364,9 +463,99 @@ def upgrade(cfg, app, major=False):
         return True, "Upgrade started"
 
 
+def rollback(cfg, app, user=None):
+    """Start going back to the version before the app's last upgrade. Returns (ok, message)."""
+    if "rollback" not in features(cfg):
+        return False, "Run box update on the server to enable rollbacks"
+    if app not in ROOT_APPS and app not in ARR_APPS:
+        return False, "This app can't be rolled back from the panel"
+    with _lock:
+        if not isinstance(_shared("rollback.json").get(app), dict):
+            return False, "There's no earlier version kept for this app"
+        busy = _busy(cfg, _progress(cfg))
+        if busy:
+            return False, "{} is upgrading; one at a time".format(busy.capitalize())
+        rc, msg = _run_upgrade_cmd(cfg, ["rollback", app] + _by(True, user))
+        if rc == 0:
+            _mem["pending"][app] = time.time()
+            _mem.setdefault("kind", {})[app] = "rollback"
+            return True, "Rollback started"
+        return False, _root_msg(rc, msg, "rollback")
+
+
+def hold(cfg, app, on, user=None):
+    """Hold an app at its version (on=True) or release it. Returns (ok, message)."""
+    if "hold" not in features(cfg):
+        return False, "Run box update on the server to enable holding versions"
+    if app not in ROOT_APPS and app not in ARR_APPS:
+        return False, "This app can't be held from the panel"
+    with _lock:
+        busy = _busy(cfg, _progress(cfg))
+        if busy == app:
+            return False, "{} is upgrading; wait until it's done".format(app.capitalize())
+        rc, msg = _run_upgrade_cmd(cfg, ["hold" if on else "release", app] + _by(True, user), timeout=120)
+        if rc == 0:
+            return True, "{} is held at its current version".format(app.capitalize()) if on else \
+                "{} is released; its updates are offered again".format(app.capitalize())
+        return False, _root_msg(rc, msg, "hold" if on else "release")
+
+
+def hide(cfg, app, on):
+    """Torrent apps: stop showing the update notice for the version on offer now (or show it again)."""
+    if app not in NOTIFY_ONLY:
+        return False, "Only torrent apps' notices can be hidden"
+    with _lock:
+        data = _read_json((cfg or {}).get("UPDATES_FILE") or UPDATES_FILE, {})
+        info = ((data or {}).get("apps") or {}).get(app) if isinstance(data, dict) else None
+        prefs = _read_json(_prefs_path(cfg), {})
+        prefs = prefs if isinstance(prefs, dict) else {}
+        h = prefs.get("hidden") if isinstance(prefs.get("hidden"), dict) else {}
+        if on:
+            if not isinstance(info, dict) or not info.get("latest"):
+                return False, "No update is waiting for this app"
+            h[app] = str(info["latest"])[:64]
+        else:
+            h.pop(app, None)
+        prefs["hidden"] = h
+        try:
+            _write_json(_prefs_path(cfg), prefs)
+        except OSError as e:
+            return False, "Couldn't save that ({})".format(e.strerror or e)
+        return True, "Hidden until a newer version comes out" if on else "Shown again"
+
+
+def history(cfg, app=None, failed=False):
+    """The update history (newest first), from the server's root-written file."""
+    if "history" not in features(cfg):
+        return {"supported": False, "entries": []}
+    raw = _read_json(os.path.join(UPGRADES_DIR, "history.json"), {})
+    out = []
+    for e in (raw.get("entries") if isinstance(raw, dict) and isinstance(raw.get("entries"), list) else []):
+        if not isinstance(e, dict) or e.get("app") not in KNOWN + ("deluge",) or not ID_RE.match(str(e.get("id", ""))):
+            continue
+        if app and e.get("app") != app:
+            continue
+        if failed and e.get("result") not in ("failed", "restored"):
+            continue
+        out.append({k: e.get(k) for k in ("id", "app", "action", "result", "from", "to", "by", "started", "finished", "message", "log")})
+        if len(out) >= HISTORY_SHOW:
+            break
+    return {"supported": True, "entries": out}
+
+
+def history_log(cfg, entry_id):
+    if "history" not in features(cfg) or not ID_RE.match(str(entry_id or "")):
+        return ""
+    try:
+        with open(os.path.join(UPGRADES_DIR, "history", entry_id + ".log"), "rb") as f:
+            return f.read(LOG_MAX).decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
 def log(cfg, app):
     """The last part of an upgrade's output (already cut to 400 lines by the runner)."""
-    if app in ROOT_APPS:
+    if app in _root_apps(cfg):
         path = os.path.join(UPGRADES_DIR, app + ".log")
         try:
             with open(path, "rb") as f:

@@ -1022,6 +1022,56 @@ html[data-theme="light"] .upd-notes.log { background: rgba(15, 23, 42, .04); }
 .upd-dlg .ghost, .upd-dlg .go { font-size: 13px; padding: 8px 16px; }
 .upd-dlg .ghost[hidden], .upd-dlg .go[hidden] { display: none; }
 .upd-notes .nh { color: var(--ink); font-weight: 650; }
+/* held / rolled-back strip, the ⋯ button, dialog actions */
+.upd.held { background: rgba(var(--hl), .06); box-shadow: inset 0 0 0 1px var(--line); }
+.upd .pin { flex: none; font-size: 12px; line-height: 1; width: 14px; text-align: center; color: var(--ink-2); }
+.upd .more { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer; font: 700 15px/1 inherit; letter-spacing: 1px;
+  color: var(--ink-2); background: rgba(var(--hl), .06); }
+.upd .more:hover { background: rgba(var(--hl), .12); color: var(--ink); }
+.upd .more:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.upd.ok .more, .upd.err .more { margin-left: auto; }
+.upd-dlg .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.upd-dlg .acts:empty { display: none; }
+
+/* update history (shown in place of the app grid) */
+.apps[hidden], .upd-hist[hidden], .card-tools .search[hidden] { display: none; }
+.upd-hist { display: flex; flex-direction: column; gap: 10px; }
+.uh-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.uh-bar .grow { flex: 1; }
+.uh-bar .muted { font-size: 12px; }
+.uh-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(var(--hl), .06); border: 1px solid var(--line); }
+.uh-seg button { font: inherit; font-size: 12.5px; border: 0; background: none; color: var(--ink-2); padding: 5px 14px; border-radius: 999px; cursor: pointer; }
+.uh-seg button.on { background: rgba(var(--hl), .14); color: var(--ink); font-weight: 650; }
+.uh-bar select { font: inherit; font-size: 12.5px; color: var(--ink); background: rgba(var(--hl), .06); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 12px; }
+.uh-bar select option { color: #111; }
+.uh-list { display: flex; flex-direction: column; border-radius: 14px; border: 1px solid var(--line); overflow: hidden; }
+.uh-row + .uh-row { border-top: 1px solid var(--line); }
+.uh-main { width: 100%; display: grid; grid-template-columns: minmax(120px, 210px) minmax(110px, 230px) minmax(0, 1fr) auto; align-items: center;
+  gap: 12px; padding: 11px 14px; font: inherit; font-size: 13px; text-align: left; color: var(--ink-2); background: none; border: 0; cursor: pointer; }
+.uh-main:hover, .uh-row.open .uh-main { background: rgba(var(--hl), .05); }
+.uh-main:focus-visible, .uh-det .ghost:focus-visible, .uh-seg button:focus-visible, .uh-bar select:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.uh-app { color: var(--ink); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uh-v { font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.uh-when { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.hp { justify-self: end; font-size: 11.5px; font-weight: 650; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.hp.ok { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--ink); }
+.hp.bad { background: color-mix(in srgb, var(--crit) 18%, transparent); color: var(--ink); }
+.hp.warn { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--ink); }
+.hp.held { background: var(--accent-soft); color: var(--ink); }
+.hp.info { background: rgba(var(--hl), .08); color: var(--ink-2); }
+.uh-det { display: flex; align-items: center; gap: 12px; padding: 2px 14px 12px; }
+.uh-det p { flex: 1; margin: 0; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; overflow-wrap: anywhere; }
+.uh-det .ghost { font: inherit; font-size: 12px; padding: 5px 12px; border-radius: 999px; cursor: pointer; background: rgba(var(--hl), .06);
+  border: 1px solid var(--line); color: var(--ink); }
+.uh-empty { margin: 0; padding: 18px 14px; font-size: 13px; color: var(--ink-2); }
+@media (max-width: 640px) {
+  .uh-main { grid-template-columns: 1fr auto; row-gap: 2px; }
+  .uh-v { grid-column: 1; grid-row: 2; }
+  .uh-when { grid-column: 2; grid-row: 2; justify-self: end; }
+  .hp { grid-column: 2; grid-row: 1; }
+}
+
 .upd-notes code { font: inherit; padding: 0 4px; border-radius: 4px; background: rgba(var(--hl), .08); color: var(--ink); }
 
 /* frosted-glass highlight for hovered / selected sidebar items and app cards. A backdrop blur inside

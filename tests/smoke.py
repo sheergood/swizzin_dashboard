@@ -74,6 +74,12 @@ checks.append(("POST /api/updates qBittorrent refused", (r.status_code, r.get_js
 r = client.post("/api/updates", headers=xhr, json={"action": "upgrade", "app": "../../x"})
 checks.append(("POST /api/updates bad app refused", r.get_json().get("ok"), False))
 checks.append(("GET /api/updates log of a bad name", client.get("/api/updates?log=../../etc/passwd", headers=auth).get_json().get("log"), ""))
+checks.append(("GET /api/updates history", client.get("/api/updates?history=1", headers=auth).status_code, 200))
+checks.append(("GET /api/updates history log of a bad id", client.get("/api/updates?hlog=../../etc/passwd", headers=auth).get_json().get("log"), ""))
+for act in ("rollback", "hold", "release", "hide", "unhide"):
+    checks.append(("POST /api/updates {} without XHR".format(act), client.post("/api/updates", headers=auth, json={"action": act, "app": "autobrr"}).status_code, 403))
+    r = client.post("/api/updates", headers=xhr, json={"action": act, "app": "../../x"})
+    checks.append(("POST /api/updates {} bad app refused".format(act), (r.status_code, r.get_json().get("ok")), (200, False)))
 r = client.get("/", headers=auth)
 checks.append(("X-Frame-Options", r.headers.get("X-Frame-Options"), "SAMEORIGIN"))
 checks.append(("nosniff", r.headers.get("X-Content-Type-Options"), "nosniff"))

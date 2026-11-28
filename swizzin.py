@@ -426,23 +426,37 @@ def api_media(user):
 @htpasswd.required
 @_api
 def api_updates(user):
-    """App updates: GET status (or ?log=<app>); POST {"action": "check"} or {"action": "upgrade", "app": name}."""
+    """App updates.
+    GET: status; ?log=<app> (current job's log); ?history=1[&app=<app>][&failed=1]; ?hlog=<history id>
+    POST {"action": ...}: check | upgrade (app, major) | rollback (app) | hold / release (app) | hide / unhide (app)"""
     if flask.request.method == 'POST':
         if not _same_site_xhr():
             return {"error": "forbidden"}, 403
         data = flask.request.get_json(silent=True)
         data = data if isinstance(data, dict) else {}
         action = data.get('action')
+        name = str(data.get('app') or '')[:40]
         if action == 'check':
             ok, msg = updates.check(app.config)
         elif action == 'upgrade':
-            ok, msg = updates.upgrade(app.config, str(data.get('app') or '')[:40], major=data.get('major') is True)
+            ok, msg = updates.upgrade(app.config, name, major=data.get('major') is True, user=user)
+        elif action == 'rollback':
+            ok, msg = updates.rollback(app.config, name, user=user)
+        elif action in ('hold', 'release'):
+            ok, msg = updates.hold(app.config, name, action == 'hold', user=user)
+        elif action in ('hide', 'unhide'):
+            ok, msg = updates.hide(app.config, name, action == 'hide')
         else:
             return {"error": "unknown action"}, 400
         st = updates.status(app.config)
         st["ok"], st["message"] = ok, msg
         return st
-    name = flask.request.args.get('log')
+    args = flask.request.args
+    if args.get('history') is not None:
+        return updates.history(app.config, app=(args.get('app') or '')[:40] or None, failed=args.get('failed') == '1')
+    if args.get('hlog') is not None:
+        return {"id": args.get('hlog')[:40], "log": updates.history_log(app.config, args.get('hlog')[:40])}
+    name = args.get('log')
     if name is not None:
         return {"app": name[:40], "log": updates.log(app.config, name[:40])}
     return updates.status(app.config)
