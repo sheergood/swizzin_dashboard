@@ -5,6 +5,10 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 
 ## [sheergood-27] — Nov 28 2026
 
+### Docs
+- README rewritten for the fork: what the panel shows, how it's installed and updated with swizzin,
+  where settings and logs are, and credits to the original dashboard (GPL v3 kept).
+
 ### Added (needs swizzin sheergood-23 on the server, which adds swizzin-disk.timer)
 - **Memory & storage: Disk over 30 days.** A chart of used space, with a hover line showing the
   reading at any point, and three tiles:

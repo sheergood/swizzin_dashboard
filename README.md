@@ -1,45 +1,47 @@
-![swizzin](http://i.imgur.com/JZlDKP1.png)
+# swizzin panel · sheergood fork
 
+The web panel for [sheergood/swizzin](https://github.com/sheergood/swizzin). It's a rebuilt fork of
+[liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), written in Python
+(Flask) with plain JavaScript and no build step. It has light, dark and auto themes; Auto follows the sun.
 
-# swizzin dashboard v0.1
+## What it shows
 
-[website](https://swizzin.ltd) | [docs](https://docs.swizzin.ltd) | [discord](https://discord.gg/bDFqAUF)
+- **Server:** CPU, memory, network throughput, Plex now playing, and the media queue.
+- **Drives and storage:** SMART health, wear and live I/O, and disk use over 30 days with a "full in
+  about" forecast and a breakdown of what's using the disk.
+- **Traffic:** today, the last 7 days, the month and all time, from vnstat.
+- **Security:** fail2ban bans by country, addresses failing right now, and recent bans.
+- **Applications:** start, stop and restart. Updates (one at a time or all) come with release
+  notes, a history of every change, one-step rollback, and holding an app at its version.
+- **Processes** and per-user **quota**.
 
+The classic panel is still at `/classic`.
 
-### What is this?
-This panel offers a quick overview of installed applications, information about their status and information about the server in general. It is written in Python 3 and based on the Flask web server. Its main goals are to be performant, quick and easier to customize than the previous incarnation which was based on the quickbox_dashboard and based on PHP.
+## Install
 
-### Quick Start:
+The panel comes with the swizzin fork:
 
-This package is included in the swizzin repository of applications. To easily install it, you simply need to use box:
-
+```bash
+sudo box install panel    # new install
+sudo box update           # existing install: brings the panel up to date
 ```
-sudo box install panel
-```
 
-If you are adapting this package to work outside of a swizzin environment, the steps necessary for install are outlined in [setup.sh](https://raw.githubusercontent.com/liaralabs/swizzin_dashboard/master/setup.sh)
+Things only root can read (SMART, fail2ban, disk scans, updates) are collected by small timers
+that swizzin installs; the panel itself runs as the unprivileged `swizzin` user.
 
-#### Dependencies
+Settings live in `/opt/swizzin/swizzin.cfg`; run `systemctl restart panel` after changing them.
+Errors are in `journalctl -u panel`.
 
-- Python 3.6+
-- Flask
-- Flask-htpasswd
-- Flask-SocketIO
-- eventlet
+## More
 
-### Support and Help
+- [CHANGELOG.md](CHANGELOG.md): every change, newest first.
+- [sheergood/swizzin FORK.md](https://github.com/sheergood/swizzin/blob/master/FORK.md): how the fork
+  works and how upstream updates are taken in.
 
-If you have any questions, please read the [documentation](https://docs.swizzin.ltd/applications/panel) first. If you still have questions or would like to bounce some ideas off other humans, feel free to join us in [discord](https://discord.gg/bDFqAUF).
+Problems go to [this repository's issues](https://github.com/sheergood/swizzin_dashboard/issues).
 
-Do not use GitHub issues for technical support or feature requests. GitHub issues are only to be used to report bugs and other issues with the project.
+## Credits and licence
 
-
-### Donations
-
-I accept donations on the [project website](https://swizzin.ltd/#donate) and also through [Liberapay](https://liberapay.com/liara/). Please consider a donation if you enjoy the project.
-
-If you don't have spare funds, then you might consider donating the idle cycles on your CPU to my mining pool. Setting it up is easy and will cost you nothing. Simply issue the command:
-```
-box install xmrig
-```
-The amount you choose to donate to me is up to you, though the minimum is 1.0. If you need help in setting up your own wallet, check out the [Monero Project](https://getmonero.org).
+The original dashboard is by [liara](https://github.com/liaralabs) and its contributors. This fork is
+maintained by [sheergood](https://github.com/sheergood). Both are free software under the
+[GNU GPL v3](LICENSE); the fork's changes are under the same licence.
