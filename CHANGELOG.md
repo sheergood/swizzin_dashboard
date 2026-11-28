@@ -3,6 +3,27 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-27] — Nov 28 2026
+
+### Added (needs swizzin sheergood-23 on the server, which adds swizzin-disk.timer)
+- **Memory & storage: Disk over 30 days.** A chart of used space, with a hover line showing the
+  reading at any point, and three tiles:
+  - **Growing:** growth per day over the last 14 days (least-squares fit, needs 2 days of readings).
+  - **Full in about:** free space divided by that growth, with the date. Turns amber under 60 days
+    and red under 14. Says "Not filling" when the disk grows less than 50 MiB a day.
+  - **Added this week:** used now minus 7 days ago, or since the first reading.
+- **Memory & storage: What's using the disk.** A bar and a list of downloads, media libraries,
+  Plex/Jellyfin data, apps and their settings, other home files, logs, system, and other (filesystem
+  overhead, the swap file and files elsewhere). Each row shows its size and share of the used space,
+  and a click shows its biggest folders. The categories never overlap, and with "other" they add up to
+  the used space exactly. A file hard-linked into a library is counted once, as a download.
+- With several filesystems, a picker chooses which one the chart and breakdown show.
+- Colours come from a palette checked for colour blindness, with light steps on the light theme and
+  dark steps on the dark and Auto themes. Every row also shows its name and size, so colour is never
+  the only cue.
+- Clear notes while there's no data yet (readings every 3 hours, scan every 6 hours), and on
+  servers without the collector.
+
 ## [sheergood-26] — Nov 28 2026
 
 ### Added (needs swizzin sheergood-22 on the server; older servers keep the previous behaviour)

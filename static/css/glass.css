@@ -1108,3 +1108,73 @@ html[data-theme="dark"] .side-item.active, html[data-auto="obsidian"][data-theme
 .upd.tight .vn { display: inline; }
 .upd.major .dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 25%, transparent); }
 .f2b-fail { max-height: 160px; margin-bottom: 6px; }
+
+/* ------------------------------------------------------------ Memory & storage: disk history + usage
+   Category colours: the validated eight-hue palette, light steps on the light theme and dark steps on
+   the dark and sky themes; every row also carries its name and size, so colour is never the only cue. */
+:root, html[data-theme="dark"] {
+  --du-downloads: #338ced; --du-media: #e76624; --du-mediadata: #00a888; --du-apps: #d28e05;
+  --du-homes: #e24d8b; --du-logs: #0aac23; --du-system: #9887ef; --du-other: rgba(var(--hl), .26);
+}
+html[data-theme="light"] {
+  --du-downloads: #257de0; --du-media: #f47230; --du-mediadata: #00b894; --du-apps: #f2a600;
+  --du-homes: #ee7fac; --du-logs: #008a17; --du-system: #6a4ce2; --du-other: rgba(var(--hl), .22);
+}
+.dk[hidden] { display: none; }
+.dk { margin-top: 14px; }
+.dk .sub-head { margin: 6px 0 8px; flex-wrap: wrap; }
+.dk-pick { font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--ink); max-width: 60%;
+  background: rgba(var(--hl), .06); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+.dk-pick option { color: #111; }
+.dk-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dk-note { margin: 4px 0 12px; font-size: 12.5px; color: var(--ink-2); line-height: 1.5; }
+.dk-note code { font-family: var(--mono); font-size: 12px; }
+.dk-when { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--ink-3); font-size: 11.5px; }
+.dk-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(var(--hl), .06); text-transform: none; letter-spacing: 0; }
+.dk-seg button { font: inherit; font-size: 11.5px; font-weight: 500; color: var(--ink-2); background: none; border: 0; border-radius: 999px; padding: 3px 10px; cursor: pointer; }
+.dk-seg button.on { background: rgba(var(--hl), .14); color: var(--ink); font-weight: 650; }
+.dk-chart { position: relative; height: 132px; margin: 0 0 4px; }
+.dk-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.dk-line { fill: none; stroke: var(--s1); stroke-width: 2; stroke-linejoin: round; }
+.dk-area { fill: var(--s1); opacity: .10; }
+.dk-full { stroke: var(--crit); stroke-width: 1; stroke-dasharray: 4 4; opacity: .8; }
+.dk-y { position: absolute; left: 0; font-size: 11px; color: var(--ink-3); pointer-events: none; padding: 0 4px; }
+.dk-y.top { top: 2px; } .dk-y.bot { bottom: 2px; }
+.dk-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); margin-bottom: 10px; }
+.dk-hit { position: absolute; inset: 0; cursor: crosshair; touch-action: pan-y; }
+.dk-x { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(var(--hl), .35); pointer-events: none; }
+.dk-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--s1);
+  box-shadow: 0 0 0 2px var(--surface-solid, #111); pointer-events: none; }
+.dk-tip { position: absolute; top: 4px; white-space: nowrap; font-size: 12px; color: var(--ink);
+  padding: 4px 9px; border-radius: 8px; background: var(--surface-solid, rgba(16,15,26,.95)); border: 1px solid var(--line); pointer-events: none; z-index: 2; }
+.dk-x[hidden], .dk-dot[hidden], .dk-tip[hidden] { display: none; }
+.dk-tiles { margin-bottom: 14px; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+.dk-tiles .metric b { font-size: 16px; display: block; margin: 1px 0; white-space: normal; overflow-wrap: anywhere; }
+.dk-tiles .metric span { display: block; font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dk-tiles .metric.warn b { color: var(--warn); }
+.dk-tiles .metric.crit b { color: var(--crit); }
+html[data-theme="light"] .dk-tiles .metric.warn b { color: #a16207; }
+.dk-stack { display: flex; gap: 2px; height: 10px; border-radius: 999px; overflow: hidden; background: rgba(var(--hl), .07); }
+.dk-stack i { display: block; height: 100%; min-width: 2px; }
+.dk-legend { margin: 6px 0 4px; font-size: 12px; color: var(--ink-2); }
+.dk-list { list-style: none; margin: 0; padding: 0; }
+.dk-row { border-top: 1px solid var(--line); }
+.dk-rb { width: 100%; display: grid; grid-template-columns: 10px minmax(120px, 1.4fr) minmax(60px, 2fr) auto; align-items: center; gap: 10px;
+  padding: 7px 2px; font: inherit; font-size: 13px; color: var(--ink); background: none; border: 0; text-align: left; cursor: pointer; border-radius: 8px; }
+.dk-rb:disabled { cursor: default; }
+.dk-rb:not(:disabled):hover, .dk-row.open .dk-rb { background: rgba(var(--hl), .05); }
+.dk-rb:focus-visible, .dk-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dk-sw { width: 10px; height: 10px; border-radius: 3px; }
+.dk-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-mini { height: 6px; border-radius: 999px; background: rgba(var(--hl), .07); overflow: hidden; }
+.dk-mini i { display: block; height: 100%; border-radius: 999px; }
+.dk-v { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink); text-align: right; min-width: 96px; }
+.dk-v em { font-style: normal; color: var(--ink-3); margin-left: 6px; font-size: 12px; display: inline-block; min-width: 34px; }
+.dk-top { list-style: none; margin: 0 0 8px; padding: 2px 4px 4px 22px; }
+.dk-top li { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-2); padding: 3px 0; }
+.dk-top li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
+.dk-top li b { font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (max-width: 520px) {
+  .dk-rb { grid-template-columns: 10px 1fr auto; }
+  .dk-mini { display: none; }
+}

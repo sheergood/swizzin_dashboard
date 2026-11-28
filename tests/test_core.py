@@ -1209,3 +1209,84 @@ class TestSudoDetection(unittest.TestCase):
         with mock.patch.object(ut.sp, "run", return_value=mock.Mock(returncode=1)):
             self.assertFalse(ut._use_wrapper())
         ut._ctl.update(checked=0.0, wrapper=False)
+
+
+class TestDiskForecast(unittest.TestCase):
+    """The Memory & storage card's growth rate, "full in about" and "added this week" (core/diskuse.py)."""
+    G = 1024 ** 3
+
+    def setUp(self):
+        import core.diskuse as du
+        self.du = du
+        self.now = 1_800_000_000
+
+    def series(self, days, per_day, start=500, every=3 * 3600):
+        n = int(days * 86400 / every)
+        return [[self.now - (n - i) * every, int((start + per_day * (i * every / 86400)) * self.G), 900 * self.G, 0] for i in range(n)]
+
+    def test_steady_growth(self):
+        pts = self.series(20, 2.0)
+        used_now = int((500 + 2.0 * 20) * self.G)
+        f = self.du.forecast(pts, used_now, 256 * self.G, self.now)
+        self.assertTrue(f["enough"])
+        self.assertAlmostEqual(f["per_day"] / self.G, 2.0, places=2)
+        self.assertAlmostEqual(f["full_days"], 128.0, delta=0.2)
+        self.assertAlmostEqual((f["full_at"] - self.now) / 86400, 256 / (f["per_day"] / self.G), delta=0.01)
+        # newest sample at least 7 days old is 7 days old (every 3 h lands on it): 14 GiB added
+        self.assertAlmostEqual(f["added"] / self.G, 14.0, delta=0.01)
+        self.assertEqual(self.now - f["added_since"], 7 * 86400)
+
+    def test_only_last_14_days_count(self):
+        old = self.series(30, 10.0)[: int(16 * 8)]          # fast growth long ago
+        recent = [[t, u, s, a] for t, u, s, a in self.series(14, 1.0, start=900)]
+        f = self.du.forecast(old + recent, int(914 * self.G), 100 * self.G, self.now)
+        self.assertAlmostEqual(f["per_day"] / self.G, 1.0, places=1)
+
+    def test_flat_and_shrinking_never_fill(self):
+        f = self.du.forecast(self.series(10, 0.0), 500 * self.G, 100 * self.G, self.now)
+        self.assertIsNone(f["full_days"])
+        self.assertAlmostEqual(f["per_day"], 0, delta=1024)
+        f = self.du.forecast(self.series(10, -3.0, start=800), 770 * self.G, 100 * self.G, self.now)
+        self.assertLess(f["per_day"], 0)
+        self.assertIsNone(f["full_at"])
+        self.assertLess(f["added"], 0)
+        tiny = self.du.forecast(self.series(10, 0.02), int(500.2 * self.G), 100 * self.G, self.now)   # 20 MiB/day
+        self.assertIsNone(tiny["full_days"])
+
+    def test_not_enough_history(self):
+        f = self.du.forecast(self.series(1.5, 5.0), 508 * self.G, 100 * self.G, self.now)
+        self.assertFalse(f["enough"])
+        self.assertIsNone(f["per_day"])
+        self.assertAlmostEqual(f["added"] / self.G, 508 - 500, delta=0.7)     # since the oldest sample
+        f = self.du.forecast([], 500 * self.G, 100 * self.G, self.now)
+        self.assertFalse(f["enough"])
+        self.assertIsNone(f["added"])
+
+    def test_bad_samples_ignored(self):
+        pts = self.series(10, 1.0) + [["x", 1, 2, 3], [self.now - 5, -1, 2, 3], [self.now + 999, 1, 2, 3], "junk", [1, 2]]
+        f = self.du.forecast(pts, int(510 * self.G), 100 * self.G, self.now)
+        self.assertAlmostEqual(f["per_day"] / self.G, 1.0, places=2)
+
+    def test_card_data(self):
+        d = tempfile.mkdtemp()
+        hist, use = os.path.join(d, "h.json"), os.path.join(d, "u.json")
+        now = time.time()
+        with open(hist, "w") as f:
+            json.dump({"mounts": {"/": [[now - i * 600, 1, 2, 1] for i in range(1000, 0, -1)]}}, f)
+        with open(use, "w") as f:
+            json.dump({"scanned": int(now - 3600), "took": 9.5, "mounts": {"/": {"used": 1000, "size": 4000, "cats": [
+                {"key": "downloads", "label": "Downloads", "bytes": 600, "top": [{"path": "/home/u/torrents", "bytes": 600}, "junk"]},
+                {"key": "logs", "label": "Logs", "bytes": "x"},
+                {"key": "system", "label": "System", "bytes": 300}]}}}, f)
+        out = self.du.get(["/"], {"DISK_HISTORY_FILE": hist, "DISK_USAGE_FILE": use}, now)
+        m = out["mounts"]["/"]
+        self.assertTrue(out["collector"])
+        self.assertEqual(out["took"], 9.5)
+        self.assertLessEqual(len(m["points"]), self.du.MAX_POINTS + 1)
+        self.assertEqual(m["points"][-1][1], m["used"])                         # ends on the live reading
+        self.assertEqual([c["key"] for c in m["usage"]["cats"]], ["downloads", "system"])
+        self.assertEqual(m["usage"]["other"], 100)                             # 1000 - 600 - 300
+        self.assertEqual(len(m["usage"]["cats"][0]["top"]), 1)
+        out = self.du.get(["/"], {"DISK_HISTORY_FILE": hist + ".none", "DISK_USAGE_FILE": use + ".none"}, now)
+        self.assertFalse(out["collector"])
+        self.assertIsNone(out["mounts"]["/"]["usage"])

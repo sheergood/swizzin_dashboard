@@ -267,6 +267,7 @@
       <div id="memBreak"></div>
       <div class="sub-head"><span>Filesystems</span></div>
       <div id="mounts"></div>
+      <div id="diskMore" class="dk" hidden></div>
       <div class="sub-head" id="sensorsHead" hidden><span>Other sensors</span></div>
       <div class="sensors" id="sensors"></div>
     </section>
@@ -386,6 +387,7 @@
         live: {{ url_for('api_live')|tojson }},
         system: {{ url_for('api_system')|tojson }},
         storage: {{ url_for('api_storage')|tojson }},
+        diskuse: {{ url_for('api_diskuse')|tojson }},
         traffic: {{ url_for('api_traffic')|tojson }},
         place: {{ url_for('api_place')|tojson }},
         weather: {{ url_for('api_weather')|tojson }},

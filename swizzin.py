@@ -110,6 +110,7 @@ if app.config['RATELIMIT_ENABLED'] == True:
 
 from core.util import *
 import core.hardware as hw
+import core.diskuse as diskuse
 import core.place as place
 import core.specs as specs
 import core.plex as plex
@@ -335,6 +336,13 @@ def api_live(user):
 @_api
 def api_storage(user):
     return {"mounts": hw.mounts_usage(get_mounts()), "drives": hw.drives(), "raid": hw.raid()}
+
+@app.route('/api/diskuse')
+@htpasswd.required
+@_api
+def api_diskuse(user):
+    """Disk history (30 days), growth forecast and what's using each filesystem (core/diskuse.py)."""
+    return diskuse.get(get_mounts(), app.config)
 
 @app.route('/api/place')
 @htpasswd.required

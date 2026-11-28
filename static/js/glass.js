@@ -416,6 +416,137 @@
     renderDrives();
   }
 
+  /* ------------------------------------------------------------ disk history + what's using the disk
+     From swizzin's root collector (swizzin-disk.timer): used space every 3 hours for the chart, growth
+     over the last 14 days for "full in about", and a du scan every 6 hours for the breakdown. The maths is
+     in core/diskuse.py; this only draws. Category colours are CSS variables, so every theme recolours it. */
+  const dk = { data: null, mount: null, open: null };
+  const DK_MIN = 50 * 1048576;                         // per day: less than this counts as steady
+  const DK_OTHER = "Other: filesystem overhead, the swap file and files outside these folders";
+  async function loadDiskUse() {
+    if (!S.api.diskuse || !$("diskMore")) return;
+    try { dk.data = await getJSON(S.api.diskuse); } catch (e) { return; }
+    renderDiskUse();
+  }
+  const dkDate = (t, time) => new Date(t * 1000).toLocaleString([], time ? { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
+  const signed = (b) => (b > 0 ? "+" : b < 0 ? "−" : "") + bytes(Math.abs(b));
+  function dkChart(m) {
+    const pts = m.points || [];
+    if (pts.length < 3) return `<p class="dk-note">Collecting: a reading is taken every 3 hours, so the chart and the forecast fill in over the next days.</p>`;
+    const t0 = pts[0][0], t1 = pts[pts.length - 1][0], span = Math.max(t1 - t0, 1);
+    let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1]));
+    const pad = Math.max((hi - lo) * 0.15, 1073741824);
+    lo = Math.max(0, lo - pad); hi += pad;
+    const showFull = m.size <= hi + (hi - lo) * 0.6;
+    if (showFull) hi = m.size;
+    const W = 600, H = 120, X = (t) => ((t - t0) / span) * W, Y = (v) => H - ((v - lo) / (hi - lo)) * H;
+    const line = pts.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(" ");
+    const area = `${line} L${W} ${H} L0 ${H} Z`;
+    dk.pts = pts; dk.X = X; dk.Y = Y; dk.W = W; dk.H = H;
+    return `<div class="dk-chart" role="img" aria-label="Used space from ${esc(dkDate(t0))} to now: ${esc(bytes(pts[0][1]))} to ${esc(bytes(pts[pts.length - 1][1]))}">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <path d="${area}" class="dk-area"/><path d="${line}" class="dk-line" vector-effect="non-scaling-stroke"/>
+        ${showFull ? `<line x1="0" x2="${W}" y1="1" y2="1" class="dk-full" vector-effect="non-scaling-stroke"/>` : ""}
+      </svg>
+      <span class="dk-y top">${showFull ? `${esc(bytes(m.size, 0))} full` : esc(bytes(hi, 0))}</span><span class="dk-y bot">${esc(bytes(lo, 0))}</span>
+      <i class="dk-x" hidden></i><i class="dk-dot" hidden></i><span class="dk-tip" hidden></span>
+      <div class="dk-hit"></div>
+    </div>
+    <div class="dk-axis"><span>${esc(dkDate(t0))}</span><span>now</span></div>`;
+  }
+  function dkTiles(m) {
+    const f = m.forecast || {}, tile = (k, v, sub, cls) => `<div class="metric${cls ? " " + cls : ""}"><small>${k}</small><b>${v}</b><span>${sub}</span></div>`;
+    let grow, full;
+    if (!f.enough) {
+      grow = tile("Growing", "–", "after 2 days of readings");
+      full = tile("Full in about", "–", "after 2 days of readings");
+    } else {
+      const pd = f.per_day;
+      grow = pd > DK_MIN ? tile("Growing", `${esc(signed(pd))}/day`, `last ${f.window_days} days`)
+        : pd < -DK_MIN ? tile("Shrinking", `${esc(signed(pd))}/day`, `last ${f.window_days} days`)
+        : tile("Growing", "Steady", "under 50 MiB a day");
+      if (f.full_days == null) full = tile("Full in about", "Not filling", `at the last ${f.window_days} days' pace`);
+      else {
+        const d = f.full_days, cls = d < 14 ? "crit" : d < 60 ? "warn" : "";
+        const v = d < 1 ? "under a day" : d > 3 * 365 ? "3+ years" : d >= 90 ? `${Math.round(d / 30.4)} months` : `${Math.round(d)} days`;
+        full = tile("Full in about", esc(v), d > 3 * 365 ? "at this pace" : esc(new Date(f.full_at * 1000).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })), cls);
+      }
+    }
+    const week = f.added == null ? tile("Added this week", "–", "after a day of readings")
+      : tile(f.added_since && Date.now() / 1000 - f.added_since < 6.5 * 86400 ? "Added" : "Added this week", esc(signed(f.added)),
+        f.added_since && Date.now() / 1000 - f.added_since < 6.5 * 86400 ? `since ${esc(dkDate(f.added_since))}` : "last 7 days");
+    return `<div class="metrics dk-tiles">${grow}${full}${week}</div>`;
+  }
+  function dkUsage(d, m) {
+    const u = m.usage;
+    if (!u) return `<p class="dk-note">The first scan runs a few minutes after setup, then every 6 hours.</p>`;
+    const rows = u.cats.map((c) => ({ key: c.key, label: c.label, b: c.bytes, color: `var(--du-${c.key}, var(--du-other))`, top: c.top || [], paths: c.paths || [] }));
+    if (u.other > 0) rows.push({ key: "other", label: "Other", b: u.other, color: "var(--du-other)", top: [], paths: [], title: DK_OTHER });
+    const max = Math.max(...rows.map((r) => r.b), 1), size = u.size || m.size || 1, used = u.used || 1;
+    const segs = rows.filter((r) => r.b > 0).map((r) => `<i style="width:${((r.b / size) * 100).toFixed(3)}%;background:${r.color}" title="${esc(r.label)}: ${esc(bytes(r.b))}"></i>`).join("");
+    const list = rows.map((r) => {
+      const open = dk.open === r.key && (r.top.length || r.paths.length);
+      const can = r.top.length || r.paths.length;
+      const sub = open ? `<ul class="dk-top">${(r.top.length ? r.top : r.paths).map((t) => `<li><span title="${esc(t.path)}">${esc(t.path)}</span><b>${esc(bytes(t.b ?? t.bytes))}</b></li>`).join("")}</ul>` : "";
+      return `<li class="dk-row${open ? " open" : ""}"><button type="button" class="dk-rb" ${can ? `data-dkc="${esc(r.key)}" aria-expanded="${!!open}"` : "disabled"} title="${esc(r.title || (can ? "Show its biggest folders" : ""))}">`
+        + `<i class="dk-sw" style="background:${r.color}"></i><span class="dk-l">${esc(r.label)}</span><span class="dk-mini"><i style="width:${((r.b / max) * 100).toFixed(2)}%;background:${r.color}"></i></span>`
+        + `<span class="dk-v">${esc(bytes(r.b))}<em>${pct((r.b / used) * 100)}</em></span></button>${sub}</li>`;
+    }).join("");
+    return `<div class="dk-stack" role="img" aria-label="Used ${esc(bytes(used))} of ${esc(bytes(size, 0))}">${segs}</div>
+      <p class="dk-legend">Used ${esc(bytes(used))} of ${esc(bytes(size, 0))}${m.avail != null ? ` · ${esc(bytes(m.avail))} free` : ""}${u.over ? " · sizes approximate (compression or snapshots)" : ""}</p>
+      <ul class="dk-list">${list}</ul>`;
+  }
+  function renderDiskUse() {
+    const box = $("diskMore"), d = dk.data;
+    if (!box || !d || !d.mounts) return;
+    const names = Object.keys(d.mounts);
+    if (!names.length) { box.hidden = true; return; }
+    box.hidden = false;
+    if (!d.collector) { box.innerHTML = `<p class="dk-note">Run <code>box update</code> on the server to see how the disk fills up over time and what's using it.</p>`; return; }
+    if (!dk.mount || !d.mounts[dk.mount]) dk.mount = names.includes("/") ? "/" : names.sort((a, b) => d.mounts[b].used - d.mounts[a].used)[0];
+    const m = d.mounts[dk.mount], pts = m.points || [];
+    const days = pts.length > 1 ? (pts[pts.length - 1][0] - pts[0][0]) / 86400 : 0;
+    const pick = names.length > 3
+      ? `<select class="dk-pick" aria-label="Filesystem">${names.map((n) => `<option value="${esc(n)}"${n === dk.mount ? " selected" : ""}>${esc(n)}</option>`).join("")}</select>`
+      : names.length > 1 ? `<span class="dk-seg" role="group" aria-label="Filesystem">${names.map((n) => `<button type="button" data-dkm="${esc(n)}" class="${n === dk.mount ? "on" : ""}" aria-pressed="${n === dk.mount}">${esc(n)}</button>`).join("")}</span>` : "";
+    const when = d.scanned ? `scanned ${agoTs(d.scanned)}` : "";
+    const had = box.contains(document.activeElement) && document.activeElement.dataset;
+    const focusKey = had && (document.activeElement.dataset.dkc || document.activeElement.dataset.dkm);
+    box.innerHTML = `<div class="sub-head"><span>Disk · ${days >= 29 ? "last 30 days" : pts.length > 2 ? "since " + esc(dkDate(pts[0][0])) : "history"}</span>${pick}</div>
+      ${dkChart(m)}${dkTiles(m)}
+      <div class="sub-head"><span>What's using the disk</span><span class="dk-when">${esc(when)}</span></div>${dkUsage(d, m)}`;
+    if (focusKey) { const f = box.querySelector(`[data-dkc="${CSS.escape(focusKey)}"], [data-dkm="${CSS.escape(focusKey)}"]`); if (f) f.focus({ preventScroll: true }); }
+    else if (had && document.activeElement === document.body) { const sel = box.querySelector(".dk-pick"); if (sel) sel.focus({ preventScroll: true }); }
+  }
+  if ($("diskMore")) {
+    $("diskMore").addEventListener("change", (e) => {
+      if (e.target.classList.contains("dk-pick")) { dk.mount = e.target.value; dk.open = null; renderDiskUse(); }
+    });
+    $("diskMore").addEventListener("click", (e) => {
+      const c = e.target.closest("[data-dkc]"), mm = e.target.closest("[data-dkm]");
+      if (c) { dk.open = dk.open === c.dataset.dkc ? null : c.dataset.dkc; renderDiskUse(); }
+      else if (mm) { dk.mount = mm.dataset.dkm; dk.open = null; renderDiskUse(); }
+    });
+    // hover: the reading nearest the pointer, with a guide line and a tooltip
+    $("diskMore").addEventListener("pointermove", (e) => {
+      const hit = e.target.closest(".dk-hit"); if (!hit || !dk.pts) return;
+      const box = hit.parentElement, r = box.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
+      let best = 0, bd = Infinity;
+      dk.pts.forEach((p, i) => { const dd = Math.abs(dk.X(p[0]) / dk.W - fx); if (dd < bd) { bd = dd; best = i; } });
+      const p = dk.pts[best], px = (dk.X(p[0]) / dk.W) * r.width, py = (dk.Y(p[1]) / dk.H) * r.height;
+      const x = box.querySelector(".dk-x"), dot = box.querySelector(".dk-dot"), tip = box.querySelector(".dk-tip");
+      x.hidden = dot.hidden = tip.hidden = false;
+      x.style.left = `${px}px`; dot.style.left = `${px}px`; dot.style.top = `${py}px`;
+      tip.textContent = `${best === dk.pts.length - 1 ? "Now" : dkDate(p[0], true)} · ${bytes(p[1])}`;
+      const right = px < r.width * 0.6;               // beside the guide line, away from the edge
+      tip.style.left = right ? `${px + 10}px` : "auto";
+      tip.style.right = right ? "auto" : `${r.width - px + 10}px`;
+    });
+    $("diskMore").addEventListener("pointerleave", () => {
+      $("diskMore").querySelectorAll(".dk-x, .dk-dot, .dk-tip").forEach((n) => { n.hidden = true; });
+    }, true);
+  }
+
   function driveHealth(dr) {
     if (!dr.smart) return { cls: "", text: "No SMART data" };
     const issues = [];
@@ -1911,6 +2042,7 @@
     loadSystem().catch(console.warn);
     every(LIVE_MS, async () => renderLive(await getJSON(S.api.live)));
     every(60000, loadStorage);
+    every(300000, loadDiskUse);
     every(300000, loadTraffic);
     every(3000, loadProcs);
     every(300000, loadPlace);
