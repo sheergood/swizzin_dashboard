@@ -217,8 +217,13 @@ def _use_wrapper():
     now = time.time()
     if now - _ctl["checked"] > 300:
         _ctl["checked"] = now
-        _ctl["wrapper"] = os.path.isfile(PANEL_CTL) and sp.run(
-            ('sudo', '-n', '-l', PANEL_CTL), stdout=sp.DEVNULL, stderr=sp.DEVNULL).returncode == 0
+        # sudo alone decides (it checks the wrapper as root): the panel's user may not be able to
+        # see into /etc/swizzin, and a file check from here would fall back to a rule that's gone
+        try:
+            _ctl["wrapper"] = sp.run(('sudo', '-n', '-l', PANEL_CTL), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+                                     timeout=10).returncode == 0
+        except (OSError, sp.SubprocessError):
+            _ctl["wrapper"] = False
     return _ctl["wrapper"]
 
 

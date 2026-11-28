@@ -105,9 +105,16 @@ def supported(cfg=None):
     # re-checked every 5 min once allowed, every minute while not yet (right after box update)
     if now - _sudo["checked"] > (300 if _sudo["ok"] else 60):
         _sudo["checked"] = now
+        # only sudo is asked: it checks the script as root. The panel's own user may not be able to see
+        # into /etc/swizzin at all (a server whose root umask is 027 or 077), so a file check from
+        # here would wrongly say "not set up" and hide every update button.
         try:
-            _sudo["ok"] = os.path.isfile(PANEL_UPG) and sp.run(
-                ("sudo", "-n", "-l", PANEL_UPG), stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=10).returncode == 0
+            _sudo["ok"] = sp.run(("sudo", "-n", "-l", PANEL_UPG), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+                                 timeout=10).returncode == 0
+            if not _sudo["ok"]:
+                # some sudo setups refuse listing (-l) but allow the command: ask it what it supports
+                _sudo["ok"] = sp.run(("sudo", "-n", PANEL_UPG, "features"), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
+                                     timeout=15).returncode == 0
         except (OSError, sp.SubprocessError):
             _sudo["ok"] = False
     return _sudo["ok"]

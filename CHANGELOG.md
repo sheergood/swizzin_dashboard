@@ -20,6 +20,12 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 - The update dialog says when a copy is kept so you can roll back.
 
 ### Fixed
+- **No update buttons, History or Check now on some servers.** The panel decided whether the server
+  supports updates by looking for `/etc/swizzin/scripts/panel-upgrade` itself. When root's umask
+  (027/077) makes `/etc/swizzin` unreadable to the panel's user, it never saw the script and hid all
+  of it. Only sudo is asked now; it checks as root. If sudo refuses to list (`-l`), the command's own
+  `features` answer counts. The same check made Start/Stop/Restart fall back to an old sudo rule
+  that no longer exists, and that's fixed too.
 - After a panel update, browsers could keep running the old JavaScript and CSS for days, because
   static files had no cache rules and browsers guess. The new buttons then didn't appear until a
   hard refresh. Every static link now carries its file's time (`?v=…`), so the first normal reload

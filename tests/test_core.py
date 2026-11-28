@@ -1177,3 +1177,35 @@ class TestUpdateHistoryRollbackHold(unittest.TestCase):
         ok, _ = self.up.upgrade(self.cfg, "autobrr", user="admin")
         self.assertTrue(ok)
         self.assertEqual(self.calls_made(), ["autobrr"])            # no --by for an old panel-upgrade
+
+
+class TestSudoDetection(unittest.TestCase):
+    """The panel's user may not see into /etc/swizzin (root umask 027/077): only sudo's answer counts."""
+
+    def test_upgrade_rule_found_without_seeing_the_file(self):
+        import core.updates as up
+        up._sudo.update(checked=0.0, ok=False)
+        ok = mock.Mock(returncode=0)
+        with mock.patch("os.path.isfile", return_value=False), mock.patch.object(up.sp, "run", return_value=ok) as run:
+            self.assertTrue(up.supported({}))
+        self.assertEqual(run.call_args[0][0], ("sudo", "-n", "-l", up.PANEL_UPG))
+        up._sudo.update(checked=0.0, ok=False)
+        # listing refused, but the command itself is allowed
+        with mock.patch.object(up.sp, "run", side_effect=[mock.Mock(returncode=1), mock.Mock(returncode=0)]) as run:
+            self.assertTrue(up.supported({}))
+        self.assertEqual(run.call_args[0][0], ("sudo", "-n", up.PANEL_UPG, "features"))
+        up._sudo.update(checked=0.0, ok=False)
+        with mock.patch.object(up.sp, "run", return_value=mock.Mock(returncode=1)):
+            self.assertFalse(up.supported({}))
+        up._sudo.update(checked=0.0, ok=False)
+
+    def test_wrapper_found_without_seeing_the_file(self):
+        import core.util as ut
+        ut._ctl.update(checked=0.0, wrapper=False)
+        with mock.patch("os.path.isfile", return_value=False), \
+                mock.patch.object(ut.sp, "run", return_value=mock.Mock(returncode=0)):
+            self.assertTrue(ut._use_wrapper())
+        ut._ctl.update(checked=0.0, wrapper=False)
+        with mock.patch.object(ut.sp, "run", return_value=mock.Mock(returncode=1)):
+            self.assertFalse(ut._use_wrapper())
+        ut._ctl.update(checked=0.0, wrapper=False)
