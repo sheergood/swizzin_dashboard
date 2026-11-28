@@ -19,6 +19,12 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
   notice stays hidden until a newer version comes out.
 - The update dialog says when a copy is kept so you can roll back.
 
+### Fixed
+- After a panel update, browsers could keep running the old JavaScript and CSS for days, because
+  static files had no cache rules and browsers guess. The new buttons then didn't appear until a
+  hard refresh. Every static link now carries its file's time (`?v=…`), so the first normal reload
+  after an update fetches the new files.
+
 ### Changed
 - Sonarr, Radarr, Prowlarr and Lidarr updates go through the server's root job (`panel-upgrade`)
   when the server supports it. The panel shows progress and the log the same way as for the other apps.

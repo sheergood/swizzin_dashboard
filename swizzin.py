@@ -235,6 +235,20 @@ def authenticate():
         )}
     )
 
+@app.url_defaults
+def _static_version(endpoint, values):
+    """Every static file link carries its file's modification time (?v=...), so after a panel update the
+    browser fetches the new JS/CSS at once instead of running a cached copy against the new page."""
+    if endpoint != 'static':
+        return
+    name = values.get('filename') or ''
+    if not name or name.endswith('/') or 'v' in values:
+        return
+    try:
+        values['v'] = int(os.stat(os.path.join(app.static_folder, name)).st_mtime)
+    except (OSError, ValueError):
+        pass
+
 @app.after_request
 def _security_headers(r):
     h = r.headers

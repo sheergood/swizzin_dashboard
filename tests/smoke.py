@@ -74,6 +74,11 @@ checks.append(("POST /api/updates qBittorrent refused", (r.status_code, r.get_js
 r = client.post("/api/updates", headers=xhr, json={"action": "upgrade", "app": "../../x"})
 checks.append(("POST /api/updates bad app refused", r.get_json().get("ok"), False))
 checks.append(("GET /api/updates log of a bad name", client.get("/api/updates?log=../../etc/passwd", headers=auth).get_json().get("log"), ""))
+page = client.get("/", headers=auth).get_data(as_text=True)
+import re as _re
+checks.append(("page links glass.js with a version (?v=)", bool(_re.search(r'js/glass\.js\?v=\d+', page)), True))
+checks.append(("page links glass.css with a version (?v=)", bool(_re.search(r'css/glass\.css\?v=\d+', page)), True))
+checks.append(("versioned static file is served", client.get(_re.search(r'/static/js/glass\.js\?v=\d+', page).group(0)).status_code, 200))
 checks.append(("GET /api/updates history", client.get("/api/updates?history=1", headers=auth).status_code, 200))
 checks.append(("GET /api/updates history log of a bad id", client.get("/api/updates?hlog=../../etc/passwd", headers=auth).get_json().get("log"), ""))
 for act in ("rollback", "hold", "release", "hide", "unhide"):
