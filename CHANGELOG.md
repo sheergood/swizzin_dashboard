@@ -3,6 +3,13 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-30] — Nov 29 2026
+
+### Fixed
+- Security card: when Memory & storage beside it is taller, "Recent bans" now grows to fill the card
+  (and scrolls past that) instead of stopping at a fixed height and leaving empty space at the bottom.
+  It never makes the row taller than before, and on phones it keeps its old height.
+
 ## [sheergood-29] — Nov 29 2026
 
 ### Added (needs swizzin sheergood-24 on the server, which adds swizzin-sensors.timer)

@@ -1109,6 +1109,7 @@ html[data-theme="dark"] .side-item.active, html[data-auto="obsidian"][data-theme
 .upd.tighter .vn, .upd.tighter .hn { display: none; }
 .upd.major .dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 25%, transparent); }
 .f2b-fail { max-height: 160px; margin-bottom: 6px; }
+#f2bList { flex: 1 1 0; max-height: none; }   /* height set by fitF2bList(): fills the row, scrolls past it */
 
 /* ------------------------------------------------------------ Memory & storage: disk history + usage
    Category colours: the validated eight-hue palette, light steps on the light theme and dark steps on

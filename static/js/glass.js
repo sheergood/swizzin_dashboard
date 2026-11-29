@@ -1188,6 +1188,14 @@
     clearTimeout(banLookupTimer);
     if (c.unknown && c.lookups) banLookupTimer = setTimeout(loadF2b, 15000);
   }
+  // "Recent bans" fills whatever height the grid row gives the card (Memory & storage beside it is often
+  // taller) and scrolls past that. Its own share is at most 262px and never more than its bans need, so it
+  // never makes the row taller.
+  function fitF2bList() {
+    const l = $("f2bList");
+    l.style.minHeight = "";
+    l.style.minHeight = `${Math.min(262, l.scrollHeight)}px`;
+  }
   async function loadF2b() {
     const d = await getJSON(S.api.fail2ban), st = $("f2bState");
     if (!d.available) {
@@ -1195,6 +1203,7 @@
       $("f2bNote").textContent = "fail2ban";
       $("f2bStats").innerHTML = "";
       $("f2bList").innerHTML = `<div class="empty">Ban data appears once <code>swizzin-f2b.timer</code> is running (installed with the panel; run <code>box update</code>).</div>`;
+      fitF2bList();
       return;
     }
     const nowS = Date.now() / 1000;
@@ -1223,6 +1232,7 @@
         <span class="meta"><span class="jail" title="${esc(b.jail)}">${esc(jailName(b.jail))}</span>${b.failures ? b.failures + " failures" : ""}${b.count > 1 ? ` · ban #${b.count}` : ""}</span>
         <span class="st ${b.active ? "on" : "off"}">${status}</span></div>`;
     }).join("") : `<div class="empty">No bans recorded yet</div>`;
+    fitF2bList();
   }
 
   document.addEventListener("click", async (e) => {
