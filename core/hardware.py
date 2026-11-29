@@ -174,7 +174,9 @@ def _temps():
             pkg_id = int(m.group(1)) if m and name == "coretemp" else 0
         for inp in inputs:
             t = _read_int(inp)
-            if t is None or t <= 0:
+            # 0 and 127 °C (or more) are what board chips report for an input with nothing connected
+            # (an unused AUXTIN reads 127): not a real temperature, and it would show as a red alarm
+            if t is None or t <= 0 or t >= 125000:
                 continue
             t = t / 1000
             label = labels[inp]

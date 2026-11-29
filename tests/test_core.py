@@ -1290,3 +1290,30 @@ class TestDiskForecast(unittest.TestCase):
         out = self.du.get(["/"], {"DISK_HISTORY_FILE": hist + ".none", "DISK_USAGE_FILE": use + ".none"}, now)
         self.assertFalse(out["collector"])
         self.assertIsNone(out["mounts"]["/"]["usage"])
+
+
+class TestBoardSensors(unittest.TestCase):
+    """A board chip's unconnected inputs (0 °C, 127 °C) aren't shown as sensors (DH67BL: nct6775 AUXTIN = 127)."""
+
+    def test_unconnected_inputs_dropped(self):
+        import core.hardware as hw
+        d = tempfile.mkdtemp()
+        chip = os.path.join(d, "hwmon3")
+        os.makedirs(chip)
+        vals = {"SYSTIN": 35000, "CPUTIN": 29000, "AUXTIN": 127000, "PECI Agent 0": 35000,
+                "PCH_CHIP_TEMP": 47000, "PCH_CPU_TEMP": 0, "PECI Agent 1": 0}
+        with open(os.path.join(chip, "name"), "w") as f:
+            f.write("nct6775\n")
+        for i, (label, v) in enumerate(vals.items(), 1):
+            with open(os.path.join(chip, "temp%d_input" % i), "w") as f:
+                f.write("%d\n" % v)
+            with open(os.path.join(chip, "temp%d_label" % i), "w") as f:
+                f.write(label + "\n")
+        saved = hw.HWMON
+        hw.HWMON = d
+        try:
+            _, _, _, others = hw._temps()
+        finally:
+            hw.HWMON = saved
+        self.assertEqual([o["name"] for o in others],
+                         ["nct6775 SYSTIN", "nct6775 CPUTIN", "nct6775 PECI Agent 0", "nct6775 PCH_CHIP_TEMP"])

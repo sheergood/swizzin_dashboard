@@ -3,6 +3,13 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-28] — Nov 29 2026
+
+### Fixed
+- **Other sensors showed a red 127°C AUXTIN** on boards whose sensor chip has an unconnected input
+  (Intel DH67BL, nct6775). Board chips report 0 or 127°C for an input with nothing on it, and
+  readings of 125°C or more are now dropped, like 0°C already was. Tested with the DH67BL's real values.
+
 ## [sheergood-27] — Nov 28 2026
 
 ### Docs
