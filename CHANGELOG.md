@@ -3,6 +3,17 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-34] — Nov 29 2026
+
+### Fixed
+- Login page logo: the glass was milky and blurred. It's now clear, so the card shows through it sharply:
+  - almost no white fill;
+  - a light blur instead of a heavy, brightened one;
+  - no white inner glow;
+  - the light turning inside is fainter and narrower.
+
+  It still reads as glass from its bright rim, the light along its bottom edge and a smaller top highlight.
+
 ## [sheergood-33] — Nov 29 2026
 
 ### Changed
