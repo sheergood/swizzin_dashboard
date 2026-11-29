@@ -324,7 +324,7 @@
     netChart.push([ifc.rx, ifc.tx]);
     renderGpus(d.gpus);
     renderMem(m);
-    renderSensors(d.sensors);
+    renderSensors(d.sensors, c.temp);
     renderDriveIO(d.disk_io);
   }
 
@@ -355,9 +355,10 @@
     $("memBreak").innerHTML = html;
   }
 
-  function renderSensors(list) {
-    const el = $("sensors"); $("sensorsHead").hidden = !list.length;
-    el.innerHTML = list.map((s) => { const l = lvl(s.c, 70, 85); return `<span class="badge ${l}" title="${LVL_TEXT[l]}">${esc(s.name)} · ${Math.round(s.c)}°C</span>`; }).join("");
+  // the live feed's board sensors: only used by the Temperatures card until the server has the collector
+  function renderSensors(list, cpuTemp) {
+    tp.live = { cpu: cpuTemp, others: list || [] };
+    if (tp.data && !tp.data.available) renderTemps();
   }
 
   function renderGpus(gpus) {
@@ -544,6 +545,155 @@
     });
     $("diskMore").addEventListener("pointerleave", () => {
       $("diskMore").querySelectorAll(".dk-x, .dk-dot, .dk-tip").forEach((n) => { n.hidden = true; });
+    }, true);
+  }
+
+  /* ------------------------------------------------------------ Temperatures
+     The numbers are worked out in core/temps.py from swizzin's panel-sensors-collect; this only draws.
+     Each group keeps one colour from the validated palette the disk categories use, in a fixed order, so a
+     group's colour never changes with what else a server has. Groups past the seventh are neutral and
+     dashed. Names are always beside the colour (toggles, tooltip, list), so colour is never the only cue. */
+  const TP_COLOR = { cpu: "--du-downloads", chipset: "--du-media", motherboard: "--du-mediadata", ram: "--du-apps",
+    drives: "--du-homes", inlet: "--du-logs", exhaust: "--du-system" };
+  const tpColor = (g) => `var(${TP_COLOR[g] || "--du-other"})`;
+  const TP_RANGES = [["1h", "1 h"], ["24h", "24 h"], ["7d", "7 days"], ["30d", "30 days"]];
+  const TP_LVL = { ok: "good", warm: "warn", hot: "crit" };
+  const TP_SRC = { coretemp: "CPU", k10temp: "CPU", zenpower: "CPU", IPMI: "controller", SMART: "SMART" };
+  const tp = { range: "24h", off: new Set(), data: null, live: null, all: false, chart: null };
+  try { tp.range = TP_RANGES.some((r) => r[0] === store.get("tpRange")) ? store.get("tpRange") : "24h"; tp.off = new Set(JSON.parse(store.get("tpOff", "[]"))); } catch (_) { /* defaults */ }
+  const deg = (c) => (c == null ? "–" : `${Math.round(c)}°C`);
+  const deg1 = (c) => (c == null ? "–" : `${(+c).toFixed(1)}°C`);
+  const tpTime = (t, rng) => new Date(t * 1000).toLocaleString([], rng === "1h" || rng === "24h" ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", ...(rng === "7d" ? { hour: "2-digit", minute: "2-digit" } : {}) });
+
+  async function loadTemps() {
+    if (!S.api.temps || !$("tpCard")) return;
+    try { tp.data = await getJSON(`${S.api.temps}?range=${encodeURIComponent(tp.range)}`); } catch (e) { return; }
+    renderTemps();
+  }
+  function tpPath(ts, vals, X, Y) {
+    // a null is a gap: the line stops and starts again; a lone reading between gaps is drawn as a dot
+    let d = "", open = false;
+    vals.forEach((v, i) => {
+      if (v == null) { open = false; return; }
+      const lone = !open && (i + 1 >= vals.length || vals[i + 1] == null);
+      d += `${open ? "L" : "M"}${X(ts[i]).toFixed(1)} ${Y(v).toFixed(1)}${lone ? " l0.01 0" : ""} `;
+      open = true;
+    });
+    return d.trim();
+  }
+  function tpChart(d) {
+    const ts = d.series.t || [], lines = d.series.lines || {};
+    const shown = d.groups.filter((g) => !tp.off.has(g.key) && lines[g.key] && lines[g.key].some((v) => v != null));
+    if (ts.length < 2) return `<p class="dk-note">Collecting: a reading is taken every 2 minutes${tp.range === "7d" || tp.range === "30d" ? " and rolled up every hour, so this range fills in over the next hours" : ", so the chart fills in over the next few minutes"}.</p>`;
+    if (!shown.length) return `<p class="dk-note">Every group is switched off: pick one above to draw it.</p>`;
+    const vals = shown.flatMap((g) => lines[g.key].filter((v) => v != null));
+    let lo = Math.floor((Math.min(...vals) - 3) / 5) * 5, hi = Math.ceil((Math.max(...vals) + 3) / 5) * 5;
+    lo = Math.max(lo, 0); if (hi - lo < 15) hi = lo + 15;
+    const tick = hi - lo > 50 ? 20 : hi - lo > 25 ? 10 : 5;
+    const t0 = ts[0], t1 = ts[ts.length - 1], span = Math.max(t1 - t0, 1);
+    const W = 600, H = 170, X = (t) => ((t - t0) / span) * W, Y = (v) => H - ((v - lo) / (hi - lo)) * H;
+    tp.chart = { ts, shown, lines, X, Y, W, H };
+    let grid = "", ylab = "";
+    for (let v = Math.ceil(lo / tick) * tick; v <= hi; v += tick) {
+      grid += `<line x1="0" x2="${W}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" class="tp-grid" vector-effect="non-scaling-stroke"/>`;
+      ylab += `<span class="tp-y" style="top:${((Y(v) / H) * 100).toFixed(2)}%">${v}°</span>`;
+    }
+    const paths = shown.map((g) => `<path d="${tpPath(ts, lines[g.key], X, Y)}" class="tp-line${TP_COLOR[g.key] ? "" : " dash"}" style="stroke:${tpColor(g.key)}" vector-effect="non-scaling-stroke"/>`).join("");
+    const mid = ts[Math.floor(ts.length / 2)];
+    const label = shown.map((g) => `${g.label} ${deg(g.low)} to ${deg(g.high)}`).join(", ");
+    return `<div class="tp-chart" role="img" aria-label="${esc(`Temperatures over the last ${TP_RANGES.find((r) => r[0] === tp.range)[1]}: ${label}`)}">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${grid}${paths}</svg>${ylab}
+      <i class="dk-x" hidden></i><span class="tp-dots"></span><span class="dk-tip tp-tip" hidden></span><div class="dk-hit"></div>
+    </div>
+    <div class="dk-axis tp-axis"><span>${esc(tpTime(t0, tp.range))}</span><span>${esc(tpTime(mid, tp.range))}</span><span>now</span></div>`;
+  }
+  function tpTiles(d) {
+    return `<div class="tp-groups" role="group" aria-label="Show or hide a group on the chart">${d.groups.map((g) => {
+      const on = !tp.off.has(g.key), l = TP_LVL[g.level] || "good";
+      const sub = g.low != null && g.high != null ? `${deg(g.low)}–${deg(g.high)}` : "no readings";
+      const word = l === "good" ? "" : `<em class="tp-word ${l}">${LVL_TEXT[l]}</em>`;
+      const title = `${g.label}: ${g.now != null ? `${deg1(g.now)} now (${g.hottest})` : "no reading now"}${g.limit ? ` · hot at ${Math.round(g.limit)}°C` : ""} · lowest–highest this range ${sub}${g.count > 1 ? ` · the hottest of ${g.count} sensors` : ""}`;
+      return `<button type="button" class="tp-g${on ? "" : " off"}" data-tpg="${esc(g.key)}" aria-pressed="${on}" title="${esc(title)}">`
+        + `<span class="tp-gl"><i class="tp-sw${TP_COLOR[g.key] ? "" : " dash"}" style="--c:${tpColor(g.key)}"></i>${esc(g.label)}${g.count > 1 ? `<small>${g.count}</small>` : ""}</span>`
+        + `<b class="${l}">${deg(g.now)}${word}</b><span class="tp-gs">${esc(sub)}</span></button>`;
+    }).join("")}</div>`;
+  }
+  function tpList(d) {
+    const rows = d.sensors.map((s) => {
+      const l = TP_LVL[s.level] || "good";
+      return `<tr><td><i class="tp-sw${TP_COLOR[s.group] ? "" : " dash"}" style="--c:${tpColor(s.group)}"></i><span class="tp-sl" title="${esc(s.label)}">${esc(s.label)}</span></td>`
+        + `<td class="tp-src">${esc(TP_SRC[s.source] || s.source || "")}</td><td class="num ${l === "good" ? "" : l}">${deg1(s.c)}${l === "good" ? "" : ` <em class="tp-word ${l}">${LVL_TEXT[l]}</em>`}</td>`
+        + `<td class="num muted">${deg(s.low)}</td><td class="num muted">${deg(s.high)}</td><td class="num muted">${s.limit ? deg(s.limit) : "–"}</td></tr>`;
+    }).join("");
+    return `<div class="sub-head tp-lh"><button type="button" class="tp-all" aria-expanded="${tp.all}" aria-controls="tpTable">${tp.all ? "Hide" : "Show"} all ${d.sensors.length} sensors</button></div>
+      <div class="tp-tablewrap" id="tpTable" ${tp.all ? "" : "hidden"}><table class="tp-table"><thead><tr><th>Sensor</th><th>From</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th class="num">Hot at</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  function renderTemps() {
+    const card = $("tpCard"), body = $("tpBody"), note = $("tpNote"), seg = $("tpRange"), d = tp.data;
+    if (!card || !d) return;
+    if (!d.available) {
+      // no collector yet (an older swizzin): today's readings from the live feed, and how to get the rest
+      const live = tp.live || { others: [] };
+      const items = (live.cpu != null ? [{ name: "CPU package", c: live.cpu }] : []).concat(live.others);
+      card.hidden = !items.length; seg.hidden = true;
+      note.textContent = "Now";
+      body.innerHTML = `<div class="sensors">${items.map((s) => { const l = lvl(s.c, 70, 85); return `<span class="badge ${l}" title="${LVL_TEXT[l]}">${esc(s.name)} · ${Math.round(s.c)}°C</span>`; }).join("")}</div>
+        <p class="dk-note">Run <code>box update</code> on the server to keep a temperature history and add the board, chipset, memory, drive and server-controller sensors.</p>`;
+      return;
+    }
+    card.hidden = !d.sensors.length;
+    if (!d.sensors.length) return;
+    seg.hidden = false;
+    seg.innerHTML = TP_RANGES.map(([k, l]) => `<button type="button" data-tpr="${k}" class="${k === tp.range ? "on" : ""}" aria-pressed="${k === tp.range}">${l}</button>`).join("");
+    const hot = d.groups.filter((g) => g.now != null).sort((a, b) => b.now - a.now)[0];
+    note.innerHTML = d.stale
+      ? `<span class="tp-stale">No new reading since ${esc(agoTs(d.t))}: check <code>systemctl status swizzin-sensors.timer</code></span>`
+      : `${hot ? `Hottest now: ${esc(hot.label)} ${deg(hot.now)}` : "–"} · updated ${esc(agoTs(d.t))}`;
+    const focus = body.contains(document.activeElement) && document.activeElement.dataset.tpg;
+    body.innerHTML = tpTiles(d) + tpChart(d) + tpList(d);
+    if (focus) { const f = body.querySelector(`[data-tpg="${CSS.escape(focus)}"]`); if (f) f.focus({ preventScroll: true }); }
+  }
+  if ($("tpCard")) {
+    $("tpRange").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-tpr]"); if (!b || b.dataset.tpr === tp.range) return;
+      tp.range = b.dataset.tpr; store.set("tpRange", tp.range);
+      [...$("tpRange").children].forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); });
+      loadTemps();
+    });
+    $("tpBody").addEventListener("click", (e) => {
+      const g = e.target.closest("[data-tpg]");
+      if (g) {
+        const k = g.dataset.tpg;
+        if (tp.off.has(k)) tp.off.delete(k); else tp.off.add(k);
+        store.set("tpOff", JSON.stringify([...tp.off]));
+        renderTemps(); return;
+      }
+      if (e.target.closest(".tp-all")) { tp.all = !tp.all; renderTemps(); const b = $("tpBody").querySelector(".tp-all"); if (b) b.focus({ preventScroll: true }); }
+    });
+    // hover: every shown group at the reading nearest the pointer
+    $("tpBody").addEventListener("pointermove", (e) => {
+      const hit = e.target.closest(".dk-hit"), c = tp.chart; if (!hit || !c) return;
+      const box = hit.parentElement, r = box.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width;
+      let best = 0, bd = Infinity;
+      c.ts.forEach((t, i) => { const dd = Math.abs(c.X(t) / c.W - fx); if (dd < bd) { bd = dd; best = i; } });
+      const px = (c.X(c.ts[best]) / c.W) * r.width;
+      const at = c.shown.map((g) => ({ g, v: c.lines[g.key][best] })).filter((a) => a.v != null).sort((a, b) => b.v - a.v);
+      const x = box.querySelector(".dk-x"), tip = box.querySelector(".tp-tip"), dots = box.querySelector(".tp-dots");
+      x.hidden = tip.hidden = false; x.style.left = `${px}px`;
+      dots.innerHTML = at.map((a) => `<i class="tp-dot" style="left:${px}px;top:${((c.Y(a.v) / c.H) * r.height).toFixed(1)}px;background:${tpColor(a.g.key)}"></i>`).join("");
+      const step = tp.data.step, when = best === c.ts.length - 1 ? "Latest" : tpTime(c.ts[best], tp.range === "30d" ? "7d" : tp.range);
+      const what = step >= 3600 ? (step > 3600 ? `${step / 3600}-hour average` : "hourly average") : step > 120 ? `${step / 60}-minute average` : "reading";
+      tip.innerHTML = `<div class="t-title">${esc(when)} <span class="muted">· ${what}</span></div>`
+        + (at.length ? at.map((a) => `<div class="t-row"><span><i class="tp-sw${TP_COLOR[a.g.key] ? "" : " dash"}" style="--c:${tpColor(a.g.key)}"></i>${esc(a.g.label)}</span><b>${deg1(a.v)}</b></div>`).join("") : `<div class="t-row"><span>No reading</span></div>`);
+      // beside the guide line on whichever side it fits, never past the card's edges
+      const w = tip.offsetWidth, room = r.width;
+      let left = px + 12 + w <= room ? px + 12 : px - 12 - w;
+      left = Math.max(-30, Math.min(left, room - w));
+      tip.style.left = `${left}px`; tip.style.right = "auto";
+    });
+    $("tpBody").addEventListener("pointerleave", () => {
+      $("tpBody").querySelectorAll(".dk-x, .tp-tip").forEach((n) => { n.hidden = true; });
+      $("tpBody").querySelectorAll(".tp-dots").forEach((n) => { n.innerHTML = ""; });
     }, true);
   }
 
@@ -2046,6 +2196,7 @@
     every(LIVE_MS, async () => renderLive(await getJSON(S.api.live)));
     every(60000, loadStorage);
     every(300000, loadDiskUse);
+    every(120000, loadTemps);
     every(300000, loadTraffic);
     every(3000, loadProcs);
     every(300000, loadPlace);

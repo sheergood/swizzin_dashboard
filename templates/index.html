@@ -255,6 +255,15 @@
       <div class="drives-list" id="drives"></div>
     </section>
 
+    <!-- Temperatures -->
+    <section class="glass card" data-span="12" id="tpCard" hidden>
+      <div class="card-head">
+        <div><h2>Temperatures</h2><p class="muted" id="tpNote">–</p></div>
+        <span class="dk-seg tp-range" id="tpRange" role="group" aria-label="Time range" hidden></span>
+      </div>
+      <div id="tpBody"></div>
+    </section>
+
     <!-- GPU -->
     <section class="glass card" data-span="12" id="gpuCard" hidden>
       <div class="card-head"><div><h2 id="gpuTitle">Graphics</h2><p class="muted" id="gpuNote">–</p></div></div>
@@ -268,8 +277,6 @@
       <div class="sub-head"><span>Filesystems</span></div>
       <div id="mounts"></div>
       <div id="diskMore" class="dk" hidden></div>
-      <div class="sub-head" id="sensorsHead" hidden><span>Other sensors</span></div>
-      <div class="sensors" id="sensors"></div>
     </section>
 
     <!-- fail2ban -->
@@ -388,6 +395,7 @@
         system: {{ url_for('api_system')|tojson }},
         storage: {{ url_for('api_storage')|tojson }},
         diskuse: {{ url_for('api_diskuse')|tojson }},
+        temps: {{ url_for('api_temps')|tojson }},
         traffic: {{ url_for('api_traffic')|tojson }},
         place: {{ url_for('api_place')|tojson }},
         weather: {{ url_for('api_weather')|tojson }},

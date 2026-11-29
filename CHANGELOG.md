@@ -3,6 +3,42 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-29] — Nov 29 2026
+
+### Added (needs swizzin sheergood-24 on the server, which adds swizzin-sensors.timer)
+- **Temperatures card** (below Drives): every temperature the server has, now and over 1 hour,
+  24 hours, 7 days or 30 days.
+  - Groups: CPU, chipset, motherboard, RAM, drives, air in, air out, power supplies, network, GPU.
+    Each tile shows the group's hottest sensor now and the lowest and highest in the range; a click
+    hides or shows its line. The range and hidden groups are remembered.
+  - The chart has one line per group: the hottest sensor of the group at each point. 1 hour shows every
+    reading (every 2 minutes); 24 hours shows 10-minute averages; 7 days shows hourly averages; 30 days
+    shows 3-hour averages. A time with no readings is a gap in the line, never a line drawn across it.
+    Hovering shows every group's value at that time and what kind of value it is.
+  - Lowest and highest are real readings, not averages: each hour keeps its own minimum and maximum,
+    so a short spike still shows as the 30-day peak. A group's lowest is the coolest its line got.
+  - "Show all sensors" lists each sensor with where it comes from (CPU, board chip, SMART or the
+    server's controller), now, lowest, highest and the temperature it counts as hot at.
+  - Hot is the sensor's own limit (its critical/max value, else a default for its kind: CPU 95, board
+    80, RAM 85, HDD 60, SSD 70, NVMe 80°C); warm starts 10°C below. Both show as a word as well as a
+    colour.
+  - Colours come from the same colour-blind-checked palette as the disk categories, in a fixed order per
+    group; groups past the seventh are grey and dashed. Light steps on the light theme, dark steps on
+    dark and Auto.
+  - If no reading has come in for 10 minutes the header says so (and how to check the timer), and old
+    readings aren't shown as "now".
+- `/api/temps?range=1h|24h|7d|30d` (admin only). The maths is in `core/temps.py`.
+
+### Changed
+- "Other sensors" moved out of Memory & storage into the Temperatures card. On a server without the
+  new collector the card shows the same live readings as before, with a note to run `box update`.
+
+### Tested
+- Unit tests for every range: hottest-of-group lines, 10-minute and 3-hour averages, gaps, the hour under
+  way built from the readings, real peaks kept, levels, stale readings and broken lines in the files.
+- Checked against the real collector over two simulated days, including a 2-hour power-off.
+- Screenshots in dark, light, Auto and on a phone, for an Intel DH67BL board and a Dell-style server.
+
 ## [sheergood-28] — Nov 29 2026
 
 ### Fixed

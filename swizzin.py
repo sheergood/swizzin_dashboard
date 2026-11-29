@@ -111,6 +111,7 @@ if app.config['RATELIMIT_ENABLED'] == True:
 from core.util import *
 import core.hardware as hw
 import core.diskuse as diskuse
+import core.temps as temps
 import core.place as place
 import core.specs as specs
 import core.plex as plex
@@ -343,6 +344,13 @@ def api_storage(user):
 def api_diskuse(user):
     """Disk history (30 days), growth forecast and what's using each filesystem (core/diskuse.py)."""
     return diskuse.get(get_mounts(), app.config)
+
+@app.route('/api/temps')
+@htpasswd.required
+@_api
+def api_temps(user):
+    """Every sensor now and the trend per group over ?range=1h|24h|7d|30d (core/temps.py)."""
+    return temps.get(flask.request.args.get("range", "24h"))
 
 @app.route('/api/place')
 @htpasswd.required

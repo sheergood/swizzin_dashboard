@@ -1317,3 +1317,132 @@ class TestBoardSensors(unittest.TestCase):
             hw.HWMON = saved
         self.assertEqual([o["name"] for o in others],
                          ["nct6775 SYSTIN", "nct6775 CPUTIN", "nct6775 PECI Agent 0", "nct6775 PCH_CHIP_TEMP"])
+
+
+class TestTemperatures(unittest.TestCase):
+    """The Temperatures card's lines, lowest/highest and levels (core/temps.py), from the files
+    swizzin's panel-sensors-collect writes."""
+    PKG, CORE, SYS, PCH, SDA = ("hw:coretemp:coretemp.0:Package id 0", "hw:coretemp:coretemp.0:hottest-core",
+                                "hw:nct6775:nct6775.656:SYSTIN", "hw:nct6775:nct6775.656:PCH_CHIP_TEMP", "smart:WD-1")
+
+    def setUp(self):
+        import core.temps as temps
+        self.temps = temps
+        self.dir = tempfile.mkdtemp(prefix="swz-temps-")
+        self.saved = temps.BASE
+        temps.BASE = self.dir
+        self.now = 1_800_000_000 - 1_800_000_000 % 3600 + 1800      # half past an hour
+        self.meta = {self.PKG: ("cpu", "CPU package", 98), self.CORE: ("cpu", "Hottest core", 98),
+                     self.SYS: ("motherboard", "System (SYSTIN)", 80), self.PCH: ("chipset", "Chipset (PCH)", 95),
+                     self.SDA: ("drives", "sda · WD", 60)}
+
+    def tearDown(self):
+        import shutil
+        self.temps.BASE = self.saved
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write(self, current, recent=(), hours=None, t=None):
+        sensors = [{"id": k, "group": g, "label": lab, "source": "x", "c": current[k], "limit": lim}
+                   for k, (g, lab, lim) in self.meta.items() if k in current]
+        with open(os.path.join(self.dir, "current.json"), "w") as f:
+            json.dump({"t": t or self.now, "sensors": sensors}, f)
+        with open(os.path.join(self.dir, "recent.jsonl"), "w") as f:
+            for tt, v in recent:
+                f.write(json.dumps({"t": tt, "v": v}) + "\n")
+        if hours is not None:
+            with open(os.path.join(self.dir, "hourly.json"), "w") as f:
+                json.dump({"rolled": self.now - self.now % 3600, "hours": {str(h): v for h, v in hours.items()},
+                           "sensors": {k: {"group": g, "label": lab, "source": "x", "limit": lim}
+                                       for k, (g, lab, lim) in self.meta.items()}}, f)
+
+    def test_no_collector(self):
+        self.assertEqual(self.temps.get("24h", self.now), {"available": False})
+
+    def test_hour_every_reading_hottest_of_group(self):
+        recent = [(self.now - 3600 + i * 120, {self.PKG: 40 + i % 5, self.CORE: 43 - i % 5, self.SYS: 35, self.PCH: 47})
+                  for i in range(31)]
+        self.write({self.PKG: 44, self.CORE: 39, self.SYS: 35, self.PCH: 47}, recent)
+        d = self.temps.get("1h", self.now)
+        self.assertEqual(len(d["series"]["t"]), 31)
+        cpu = d["series"]["lines"]["cpu"]
+        self.assertEqual(cpu, [float(max(40 + i % 5, 43 - i % 5)) for i in range(31)])
+        g = {x["key"]: x for x in d["groups"]}
+        self.assertEqual((g["cpu"]["now"], g["cpu"]["hottest"]), (44, "CPU package"))
+        # highest: the hottest any CPU sensor got; lowest: the coolest the line (hottest sensor) got
+        self.assertEqual((g["cpu"]["low"], g["cpu"]["high"]), (42, 44))
+        self.assertEqual(min(cpu), 42)                      # max(40+k, 43-k) for k = 0..4
+        self.assertEqual([x["key"] for x in d["groups"]], ["cpu", "chipset", "motherboard"])
+        self.assertEqual(g["chipset"]["level"], "ok")
+
+    def test_gap_breaks_the_line(self):
+        recent = [(self.now - 3000 + i * 120, {self.PKG: 40}) for i in range(5)] + \
+                 [(self.now - 600 + i * 120, {self.PKG: 50}) for i in range(5)]
+        self.write({self.PKG: 50}, recent)
+        line = self.temps.get("1h", self.now)["series"]["lines"]["cpu"]
+        self.assertEqual(line, [40.0] * 5 + [None] + [50.0] * 5)
+
+    def test_day_ten_minute_averages(self):
+        # 5 readings per 10 minutes: 40, 41, 42, 43, 44 -> 42 each step; one step with nothing -> None
+        recent = []
+        for step in range(144):
+            if step == 100:
+                continue
+            for k in range(5):
+                recent.append((self.now - 86400 + step * 600 + k * 120, {self.PKG: 40 + k}))
+        self.write({self.PKG: 44}, recent)
+        d = self.temps.get("24h", self.now)
+        line = d["series"]["lines"]["cpu"]
+        self.assertEqual(d["step"], 600)
+        vals = [v for v in line if v is not None]
+        self.assertTrue(all(v == 42.0 for v in vals))
+        self.assertEqual(line.count(None), 1)
+        g = d["groups"][0]
+        self.assertEqual((g["low"], g["high"]), (40, 44))     # real readings, not the averages
+
+    def test_week_uses_hourly_and_keeps_peaks(self):
+        h0 = self.now - self.now % 3600
+        hours = {h0 - i * 3600: {self.PKG: [38, 45.5, 71], self.SDA: [33, 34, 36]} for i in range(1, 7 * 24)}
+        # the hour under way isn't rolled up yet: it comes from the readings
+        recent = [(h0 + i * 120, {self.PKG: 50, self.SDA: 35}) for i in range(15)]
+        self.write({self.PKG: 50, self.SDA: 35}, recent, hours)
+        d = self.temps.get("7d", self.now)
+        g = {x["key"]: x for x in d["groups"]}
+        self.assertEqual(g["cpu"]["high"], 71)                # the short spike inside an hour still shows
+        self.assertEqual(g["cpu"]["low"], 38)
+        per = {x["id"]: (x["low"], x["high"]) for x in d["sensors"]}
+        self.assertEqual(per[self.PKG], (38, 71))
+        self.assertEqual(per[self.SDA], (33, 36))
+        line = d["series"]["lines"]["cpu"]
+        self.assertEqual(line[-1], 50.0)                       # this hour, from the readings
+        self.assertEqual(line[-2], 45.5)                       # finished hours: their average
+        self.assertEqual(d["series"]["t"][-1], h0)
+        self.assertEqual(g["drives"]["limit"], 60)
+
+    def test_month_three_hour_steps(self):
+        h0 = self.now - self.now % 3600
+        hours = {h0 - i * 3600: {self.PKG: [30, 30 + (i % 3) * 3, 60]} for i in range(1, 30 * 24)}
+        self.write({self.PKG: 40}, [], hours)
+        d = self.temps.get("30d", self.now)
+        self.assertEqual(d["step"], 3 * 3600)
+        self.assertTrue(len(d["series"]["t"]) <= 241)
+        full = [v for v in d["series"]["lines"]["cpu"][1:-1] if v is not None]
+        self.assertTrue(full and all(v == 33.0 for v in full))  # (30 + 33 + 36) / 3
+
+    def test_levels_and_stale(self):
+        self.write({self.PKG: 90, self.PCH: 96, self.SYS: 60})
+        d = self.temps.get("1h", self.now)
+        lv = {s["id"]: s["level"] for s in d["sensors"]}
+        self.assertEqual(lv, {self.PKG: "warm", self.PCH: "hot", self.SYS: "ok"})
+        self.assertFalse(d["stale"])
+        old = self.temps.get("1h", self.now + 3600)
+        self.assertTrue(old["stale"])
+        self.assertTrue(all(s["c"] is None for s in old["sensors"]))   # an old reading isn't shown as "now"
+
+    def test_bad_values_ignored(self):
+        self.write({self.PKG: 40}, [(self.now - 60, {self.PKG: 127, self.SYS: 0, self.PCH: "x"}), (self.now - 30, {self.PKG: 41})])
+        with open(os.path.join(self.dir, "recent.jsonl"), "a") as f:
+            f.write("garbage\n")
+        d = self.temps.get("1h", self.now)
+        self.assertEqual(d["series"]["lines"]["cpu"], [None, 41.0] if len(d["series"]["t"]) == 2 else [41.0])
+        self.assertEqual((d["groups"][0]["low"], d["groups"][0]["high"]), (41, 41))
+        self.assertEqual(self.temps.get("bogus", self.now)["range"], "24h")

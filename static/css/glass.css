@@ -295,7 +295,7 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 #memCard .legend-inline { margin-top: 2px; font-size: 11.5px; }
 #memCard .sub-head { margin-top: 0; font-size: 11px; }
 #mounts { max-height: 172px; overflow-y: auto; margin-right: -6px; padding-right: 6px; }
-#memCard .sensors .badge { font-size: 11px; padding: 2px 8px; }
+#tpCard .sensors .badge { font-size: 11px; padding: 2px 8px; }
 
 /* fail2ban */
 .f2b-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -1179,3 +1179,66 @@ html[data-theme="light"] .dk-tiles .metric.warn b { color: #a16207; }
   .dk-rb { grid-template-columns: 10px 1fr auto; }
   .dk-mini { display: none; }
 }
+
+/* ------------------------------------------------------------ Temperatures
+   Group colours reuse the validated disk-category palette (--du-*, light and dark steps per theme); groups
+   past the seventh are neutral and dashed. Levels carry a word as well as a colour. */
+#tpCard .card-head { flex-wrap: wrap; gap: 10px; }
+#tpNote code, .tp-stale code { font-family: var(--mono); font-size: 12px; }
+.tp-stale { color: var(--warn); }
+html[data-theme="light"] .tp-stale { color: #a16207; }
+.tp-range[hidden] { display: none; }
+.tp-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin-bottom: 14px; }
+.tp-g { font: inherit; text-align: left; color: var(--ink); background: var(--well); border: 1px solid transparent; border-radius: 12px;
+  padding: 8px 10px; cursor: pointer; min-width: 0; display: flex; flex-direction: column; gap: 1px; transition: opacity .15s, border-color .15s; }
+.tp-g:hover { border-color: var(--line); }
+.tp-g:focus-visible { outline: 2px solid var(--accent, var(--s1)); outline-offset: 1px; }
+.tp-g.off { opacity: .45; }
+.tp-g.off .tp-sw { background: transparent; }
+.tp-gl { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tp-gl small { font-size: 10px; color: var(--ink-3); background: rgba(var(--hl), .08); border-radius: 999px; padding: 0 5px; }
+.tp-g b { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; display: flex; align-items: baseline; gap: 6px; }
+.tp-g b.warn, .tp-table .num.warn { color: var(--warn); } .tp-g b.crit, .tp-table .num.crit { color: var(--crit); }
+html[data-theme="light"] .tp-g b.warn, html[data-theme="light"] .tp-table .num.warn { color: #a16207; }
+.tp-word { font-style: normal; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.tp-gs { font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tp-sw { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); border: 2px solid var(--c); box-sizing: border-box; vertical-align: -1px; margin-right: 6px; }
+.tp-gl .tp-sw { margin-right: 0; }
+.tp-sw.dash { background: transparent; border-style: dashed; border-color: rgba(var(--hl), .55); }
+.tp-chart { position: relative; height: 190px; margin: 0 0 4px 30px; }
+.tp-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tp-grid { stroke: rgba(var(--hl), .09); stroke-width: 1; }
+.tp-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tp-line.dash { stroke: rgba(var(--hl), .55) !important; stroke-dasharray: 5 4; }
+.tp-y { position: absolute; left: -30px; width: 26px; text-align: right; transform: translateY(-50%); font-size: 10.5px; color: var(--ink-3); pointer-events: none; font-variant-numeric: tabular-nums; }
+.tp-axis { margin-left: 30px; }
+.tp-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface-solid, #111); pointer-events: none; }
+.tp-tip { top: 4px; min-width: 150px; }
+.tp-tip .t-title { font-weight: 600; margin-bottom: 4px; }
+.tp-tip .t-title .muted { font-weight: 400; color: var(--ink-3); }
+.tp-tip .t-row { display: flex; justify-content: space-between; gap: 16px; align-items: center; line-height: 1.6; }
+.tp-tip .t-row span { display: inline-flex; align-items: center; color: var(--ink-2); }
+.tp-tip .t-row b { font-variant-numeric: tabular-nums; }
+.tp-lh { margin: 10px 0 6px; }
+.tp-all { font: inherit; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--ink-2); cursor: pointer;
+  background: rgba(var(--hl), .06); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+.tp-all:hover { color: var(--ink); background: rgba(var(--hl), .10); }
+.tp-all:focus-visible { outline: 2px solid var(--accent, var(--s1)); outline-offset: 1px; }
+.tp-tablewrap[hidden] { display: none; }
+.tp-tablewrap { overflow-x: auto; }
+.tp-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tp-table th { text-align: left; font-weight: 500; font-size: 11px; color: var(--ink-3); padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tp-table td { padding: 5px 8px; border-bottom: 1px solid rgba(var(--hl), .05); white-space: nowrap; }
+.tp-table td:first-child { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
+.tp-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tp-table .muted { color: var(--ink-3); }
+.tp-src { color: var(--ink-3); }
+.tp-table td { vertical-align: middle; }
+.tp-sl { vertical-align: middle; }
+@media (max-width: 640px) {
+  .tp-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tp-chart { height: 160px; }
+  .tp-table th:nth-child(2), .tp-table td:nth-child(2), .tp-table th:nth-child(6), .tp-table td:nth-child(6) { display: none; }
+}
+@media (forced-colors: active) { .tp-line { stroke: CanvasText !important; } .tp-sw { forced-color-adjust: none; } }
+#tpCard .sensors { margin-bottom: 10px; }

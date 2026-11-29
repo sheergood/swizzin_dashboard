@@ -31,6 +31,9 @@ The web panel for [sheergood/swizzin](https://github.com/sheergood/swizzin). It'
 - **Server:** CPU, memory, network throughput, Plex now playing, and the media queue.
 - **Drives and storage:** SMART health, wear and live I/O, and disk use over 30 days with a "full in
   about" forecast and a breakdown of what's using the disk.
+- **Temperatures:** CPU, chipset, board, memory, drives, network and, on servers with a management
+  controller (Dell, HPE, Supermicro), its air, power-supply and other sensors; now and over 1 hour to
+  30 days, with real lowest and highest readings.
 - **Traffic:** today, the last 7 days, the month and all time, from vnstat.
 - **Security:** fail2ban bans by country, addresses failing right now, and recent bans.
 - **Applications:** start, stop and restart. Updates (one at a time or all) come with release
