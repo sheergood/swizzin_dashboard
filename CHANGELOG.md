@@ -3,6 +3,12 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-35] — Nov 29 2026
+
+### Changed
+- Login page logo: the breathing glow around the "zz" is removed, so the mark stays crisp on the clear glass.
+  The sidebar mark keeps its soft breath.
+
 ## [sheergood-34] — Nov 29 2026
 
 ### Fixed
