@@ -3,6 +3,16 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-32] — Nov 29 2026
+
+### Changed
+- The breathing glow now comes from the letters, not from around the logo:
+  - **Login page:** the "zz" itself lights up at each breath like neon warming up. The halo around the
+    whole glass disc is gone.
+  - **Sidebar:** the "./" glows softly, with no light behind the whole tile. The glow copy is drawn
+    bolder before it's blurred, because the strokes are too thin to give off visible light on their own.
+- Same 5.2-second pace, opacity only, and still off with "reduce motion" (a faint static glow stays).
+
 ## [sheergood-31] — Nov 29 2026
 
 ### Changed
