@@ -57,8 +57,8 @@
     @media (prefers-reduced-motion: reduce) { .sweep::before { animation: none; } .login { transition: none; } }
 
     /* the logo on a drop of liquid glass: a clear lens with a bright rim and a slow light caustic turning inside,
-       the mark mint (teal by day). Every 5.2 s the letters themselves glow brighter and fade, like neon warming
-       up: a blurred copy of the mark right behind them. Only opacity and rotation animate (no repaints); all of
+       the mark mint (teal by day). Every 5.2 s the letters themselves glow softly and fade: a blurred copy of
+       the mark right behind them. Only opacity and rotation animate (no repaints); all of
        it stops with "reduce motion". */
     .logo-halo { position: relative; display: grid; place-items: center; margin: 0 auto 6px; border-radius: 50%; transform: translateZ(30px); }
     .logo-badge { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; position: relative; isolation: isolate; overflow: hidden;
@@ -74,11 +74,11 @@
       animation: logo-spin 14s linear infinite; }
     @keyframes logo-spin { to { transform: rotate(360deg); } }
     /* the glow sits on a wrapper outside the mask (a mask would clip it back to the letters) */
-    .logo-glow { display: none; position: absolute; inset: 0; z-index: 2; place-items: center; pointer-events: none; opacity: .12;
-      filter: drop-shadow(0 0 2px #b6ffe6) drop-shadow(0 0 6px #4cf0b8) drop-shadow(0 0 12px rgba(43,209,156,.9));
+    .logo-glow { display: none; position: absolute; inset: 0; z-index: 2; place-items: center; pointer-events: none; opacity: .1;
+      filter: drop-shadow(0 0 2px #b6ffe6) drop-shadow(0 0 6px rgba(76,240,184,.8));
       animation: logo-lit 5.2s ease-in-out infinite; }
     .logo-glow i { display: block; width: 58px; height: 58px; background: #b6ffe6; }
-    @keyframes logo-lit { 0%, 100% { opacity: .12; } 50% { opacity: 1; } }
+    @keyframes logo-lit { 0%, 100% { opacity: .1; } 50% { opacity: .7; } }
     /* the mark: the logo's shape filled with a glowing mint (a browser without masks shows the original image) */
     .logo-badge img { width: 58px; height: 58px; position: relative; z-index: 2; filter: saturate(1.25) contrast(1.15); }
     .logo-mark { display: none; width: 58px; height: 58px; position: relative; z-index: 3; }
@@ -92,7 +92,7 @@
     html[data-theme="light"] .logo-mark { background: #0e8c66; }
     html[data-theme="light"] .logo-glow { filter: drop-shadow(0 0 2px #2ee0a6) drop-shadow(0 0 7px rgba(19,192,140,.75)); }
     html[data-theme="light"] .logo-glow i { background: #19c08c; }
-    @media (prefers-reduced-motion: reduce) { .logo-glow, .logo-badge .caustic { animation: none; } .logo-glow { opacity: .35; } }
+    @media (prefers-reduced-motion: reduce) { .logo-glow, .logo-badge .caustic { animation: none; } .logo-glow { opacity: .3; } }
     .login h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
     .login p { color: var(--ink-2); margin: -6px 0 8px; }
     .field { text-align: left; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ink-2); }

@@ -3,6 +3,11 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-33] — Nov 29 2026
+
+### Changed
+- Login page: the "zz" glow is now soft. It rises gently at each breath instead of the brighter neon look.
+
 ## [sheergood-32] — Nov 29 2026
 
 ### Changed
