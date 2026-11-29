@@ -781,6 +781,19 @@ html[data-theme="light"] .glass-logo { color: #13a376;
   box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(15,23,42,.07), 0 4px 12px -5px rgba(15,23,42,.25); }
 html[data-theme="light"] .glass-logo svg { filter: drop-shadow(0 1px 0 rgba(255,255,255,.8)); }
 @media (min-width: 6000px), (min-width: 3200px) and (min-resolution: 1.75dppx) { .glass-logo { backdrop-filter: none; -webkit-backdrop-filter: none; } }
+/* a subtle breath: a soft mint light behind the tile and a glowing copy of the mark fade in and out every 5.2 s
+   (opacity only, so no repaints; barely there on purpose, since the panel stays open for hours) */
+.glass-logo-wrap { position: relative; flex: none; display: grid; place-items: center; }
+.glass-logo-wrap::before { content: ""; position: absolute; inset: -9px; border-radius: 16px; pointer-events: none;
+  background: radial-gradient(circle, rgba(43,209,156,.55) 25%, rgba(43,209,156,.18) 55%, transparent 72%); filter: blur(5px);
+  opacity: .08; animation: logo-breath 5.2s ease-in-out infinite; }
+.glass-logo .lit { position: absolute; inset: 0; display: grid; place-items: center; z-index: 1; pointer-events: none; opacity: 0;
+  animation: logo-breath 5.2s ease-in-out infinite; }
+.glass-logo .lit svg { filter: drop-shadow(0 0 4px rgba(120,255,200,.95)) drop-shadow(0 0 9px rgba(43,209,156,.8)); }
+html[data-theme="light"] .glass-logo-wrap::before { background: radial-gradient(circle, rgba(19,163,118,.40) 25%, rgba(19,163,118,.12) 55%, transparent 72%); }
+html[data-theme="light"] .glass-logo .lit svg { filter: drop-shadow(0 0 4px rgba(19,163,118,.6)); }
+@keyframes logo-breath { 0%, 100% { opacity: .08; } 50% { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) { .glass-logo-wrap::before, .glass-logo .lit { animation: none; } .glass-logo .lit { opacity: 0; } }
 
 /* ---------------------------------------------------------------- header → server specs */
 .brand-btn { flex-direction: row; align-items: center; gap: 10px; text-align: left; font: inherit; color: inherit;

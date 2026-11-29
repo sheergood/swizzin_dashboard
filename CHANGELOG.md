@@ -3,6 +3,18 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-31] — Nov 29 2026
+
+### Changed
+- **Login page logo:** now a drop of liquid glass instead of a solid white disc. A clear lens with a bright
+  rim and a slow light caustic turning inside; the mark glows mint on the dark and sky themes and teal on
+  light. A soft halo behind it breathes every 5.2 seconds. A browser without CSS masks shows the original
+  logo image.
+- **Sidebar logo:** a subtle breath at the same pace, a soft mint light behind the tile and a glowing copy
+  of the mark fading in and out. It's kept faint on purpose because the panel stays open for hours.
+- Only opacity, scale and rotation animate, so nothing repaints. Browsers pause it in background tabs,
+  and it stops for anyone with "reduce motion" turned on.
+
 ## [sheergood-30] — Nov 29 2026
 
 ### Fixed

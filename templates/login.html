@@ -14,7 +14,8 @@
     @media (max-height: 600px) {
       body { padding: 12px; place-items: start center; }
       .login { padding: 18px 24px 16px; gap: 9px; }
-      .logo-badge { width: 54px; height: 54px; margin-bottom: 0; } .logo-badge img { width: 38px; height: 38px; }
+      .logo-halo { margin-bottom: 0; } .logo-badge { width: 54px; height: 54px; }
+      .logo-badge img, .logo-mark { width: 38px; height: 38px; }
       .login p { margin: -6px 0 2px; }
       .field input { padding: 10px 13px; }
       .go { padding: 11px; margin-top: 2px; }
@@ -55,11 +56,40 @@
     @keyframes sweep { 0%, 55% { left: -60%; } 100% { left: 130%; } }
     @media (prefers-reduced-motion: reduce) { .sweep::before { animation: none; } .login { transition: none; } }
 
-    /* the logo is dark teal line art: give it a frosted-white badge so it reads on every sky */
-    .logo-badge { width: 84px; height: 84px; margin: 0 auto 6px; border-radius: 50%; display: grid; place-items: center; transform: translateZ(30px);
-      background: radial-gradient(circle at 35% 30%, #ffffff 0%, rgba(240,247,255,.96) 55%, rgba(214,228,248,.92) 100%);
-      box-shadow: inset 0 1px 0 #fff, inset 0 -3px 8px rgba(40,80,140,.18), 0 0 0 1px rgba(255,255,255,.5), 0 10px 30px -6px rgba(0,0,0,.5), 0 0 40px rgba(120,200,255,.25); }
-    .logo-badge img { width: 58px; height: 58px; filter: saturate(1.25) contrast(1.15); }
+    /* the logo on a drop of liquid glass: a clear lens with a bright rim and a slow light caustic turning inside,
+       the mark glowing mint (teal by day), and a soft halo breathing behind it every 5.2 s. Only opacity, scale
+       and rotation animate (no repaints); all of it stops with "reduce motion". */
+    .logo-halo { position: relative; display: grid; place-items: center; margin: 0 auto 6px; border-radius: 50%; transform: translateZ(30px); }
+    .logo-halo::before { content: ""; position: absolute; inset: -16px; border-radius: 50%; pointer-events: none;
+      background: radial-gradient(circle, rgba(43,209,156,.55) 30%, rgba(90,169,255,.28) 55%, transparent 72%);
+      filter: blur(8px); opacity: .3; transform: scale(.92); animation: logo-breathe 5.2s ease-in-out infinite; }
+    @supports (background: color-mix(in srgb, red 50%, transparent)) {
+      .logo-halo::before { background: radial-gradient(circle, rgba(43,209,156,.55) 30%, color-mix(in srgb, var(--glow-1) 35%, transparent) 55%, transparent 72%); }
+    }
+    @keyframes logo-breathe { 0%, 100% { opacity: .30; transform: scale(.92); } 50% { opacity: .85; transform: scale(1.08); } }
+    .logo-badge { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; position: relative; isolation: isolate; overflow: hidden;
+      background: radial-gradient(circle at 50% 120%, rgba(20,184,166,.30), transparent 60%),
+        linear-gradient(160deg, rgba(255,255,255,.30), rgba(255,255,255,.06) 55%, rgba(255,255,255,.14));
+      -webkit-backdrop-filter: blur(6px) saturate(200%) brightness(1.08); backdrop-filter: blur(6px) saturate(200%) brightness(1.08);
+      box-shadow: inset 0 2px 1px rgba(255,255,255,.75), inset 0 -2px 2px rgba(255,255,255,.25), inset 3px 0 6px rgba(255,255,255,.18),
+        inset -3px 0 6px rgba(0,0,0,.12), inset 0 0 0 1px rgba(255,255,255,.35), inset 0 0 18px rgba(255,255,255,.10), 0 14px 30px -10px rgba(0,0,0,.55); }
+    .logo-badge::after { content: ""; position: absolute; top: 7%; left: 19%; width: 46%; height: 26%; border-radius: 50%; z-index: 3; pointer-events: none;
+      background: radial-gradient(ellipse at 40% 30%, rgba(255,255,255,.9), rgba(255,255,255,0) 70%); }
+    .logo-badge .caustic { position: absolute; inset: -30%; z-index: 1; pointer-events: none; mix-blend-mode: screen; opacity: .55;
+      background: conic-gradient(from 0deg, transparent 0 20%, rgba(255,255,255,.35) 26%, transparent 34% 62%, rgba(180,230,255,.28) 68%, transparent 76%);
+      animation: logo-spin 14s linear infinite; }
+    @keyframes logo-spin { to { transform: rotate(360deg); } }
+    /* the mark: the logo's shape filled with a glowing mint (a browser without masks shows the original image) */
+    .logo-badge img { width: 58px; height: 58px; position: relative; z-index: 2; filter: saturate(1.25) contrast(1.15); }
+    .logo-mark { display: none; width: 58px; height: 58px; position: relative; z-index: 2; }
+    @supports ((-webkit-mask-image: url("x.png")) or (mask-image: url("x.png"))) {
+      .logo-badge img { display: none; }
+      .logo-mark { display: block; background: #6ff0c4; -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat;
+        filter: drop-shadow(0 0 6px rgba(43,209,156,.75)) drop-shadow(0 1px 0 rgba(0,0,0,.35)); }
+    }
+    html[data-theme="light"] .logo-badge { background: linear-gradient(160deg, rgba(255,255,255,.75), rgba(255,255,255,.35) 55%, rgba(255,255,255,.5)); }
+    html[data-theme="light"] .logo-mark { background: #0e8c66; filter: drop-shadow(0 1px 0 rgba(255,255,255,.8)); }
+    @media (prefers-reduced-motion: reduce) { .logo-halo::before, .logo-badge .caustic { animation: none; } .logo-halo::before { opacity: .5; transform: none; } }
     .login h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
     .login p { color: var(--ink-2); margin: -6px 0 8px; }
     .field { text-align: left; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--ink-2); }
@@ -144,7 +174,7 @@
   </svg>
   <form class="login glass" id="form" autocomplete="on">
     <span class="frost" aria-hidden="true"></span><span class="sweep" aria-hidden="true"></span>
-    <span class="logo-badge"><img src="{{ url_for('static', filename='img/logo-sm.png') }}" alt="swizzin"></span>
+    <span class="logo-halo" style="--logo: url('{{ url_for('static', filename='img/logo-sm.png') }}')"><span class="logo-badge"><span class="caustic" aria-hidden="true"></span><span class="logo-mark" role="img" aria-label="swizzin"></span><img src="{{ url_for('static', filename='img/logo-sm.png') }}" alt="swizzin"></span></span>
     <h1>swizzin</h1>
     <p>Sign in to your server</p>
     <label class="field">Username<input name="username" id="basic-username" autocomplete="username" required autofocus></label>
