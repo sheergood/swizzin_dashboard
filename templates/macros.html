@@ -295,6 +295,9 @@ function appstatus() {
           $('#enabled_'+name).data('bs.toggle').off(true);
         }
       }
+    },
+    // schedule the next poll even when this one fails (5xx, network blip, panel restart)
+    complete: function() {
       setTimeout(function() {
         appstatus();
       }, 60000);
@@ -325,6 +328,9 @@ appstatus();
       } else {
         $("#loadindicator.systemindicator").addClass("bg-success").removeClass("bg-warning bg-danger");
       }
+    },
+    // schedule the next poll even when this one fails (5xx, network blip, panel restart)
+    complete: function() {
       setTimeout(function() {
         loadavg();
       }, 60000);
@@ -358,6 +364,9 @@ appstatus();
           $("#"+$.escapeSelector(mount)+"diskprogress").css("width", percent + "%").attr("aria-valuenow", percent).addClass("bg-success").removeClass("bg-danger bg-warning");
         }
       }
+    },
+    // schedule the next poll even when this one fails (5xx, network blip, panel restart)
+    complete: function() {
       setTimeout(function() {
         diskusage();
       }, 60000);
@@ -389,6 +398,9 @@ appstatus();
         $("#ramindicator.systemindicator").addClass("bg-success").removeClass("bg-warning bg-danger");
         $("#ramprogress").css("width", percent + "%").attr("aria-valuenow", percent).addClass("bg-success").removeClass("bg-danger bg-warning");
         }
+    },
+    // schedule the next poll even when this one fails (5xx, network blip, panel restart)
+    complete: function() {
       setTimeout(function(){
         ramusage()
       }, 60000);
@@ -406,6 +418,9 @@ appstatus();
     },
     success: function(data) {
       $("#top10").html(data);
+    },
+    // schedule the next poll even when this one fails (5xx, network blip, panel restart)
+    complete: function() {
     setTimeout(function(){
       vnstat_top10()
     }, 600000);
@@ -485,6 +500,9 @@ appstatus();
       $("#netindicator.systemindicator").addClass("bg-success").removeClass("bg-warning bg-danger");
       $("#netprogress").css("width", percent + "%").attr("aria-valuenow", percent).addClass("bg-success").removeClass("bg-danger bg-warning");
     }
+    },
+    // schedule the next poll even when this one fails (5xx, network blip, panel restart)
+    complete: function() {
     setTimeout(function(){
       netusage()
     }, 60000);
