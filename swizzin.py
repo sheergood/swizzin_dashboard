@@ -122,6 +122,7 @@ import core.uptime as uptime
 import core.arr as arr
 import core.updates as updates
 import core.health as health
+import core.metrics as metrics
 
 #Prepare the background threads
 thread = None
@@ -502,6 +503,15 @@ def api_health(user):
         return {p["name"]: p["pretty_name"] for p in generate_page_list(user)}
     return health.get(app.config, get_mounts(), lambda: apps_status(user), names,
                       fresh=flask.request.args.get("fresh") == "1")
+
+@app.route('/api/metrics')
+@htpasswd.required
+@_api
+def api_metrics(user):
+    """Telemetry history from swizzin's metrics collector (core/metrics.py):
+    ?range=5m|15m|1h|6h|24h|7d|30d (or e.g. 90m) &series=cpu,load,mem,swap,net,disk,procs &end=<unix time>"""
+    a = flask.request.args
+    return metrics.get(app.config, a.get("range"), a.get("series"), a.get("end"))
 
 @app.route('/api/uptime')
 @htpasswd.required
