@@ -122,17 +122,7 @@ html[data-refraction="on"] .liquid {
   backdrop-filter: blur(16px) url(#liquid) saturate(175%) brightness(1.06);
 }
 
-/* ---------------------------------------------------------------- sidebar */
-:root { --edge: clamp(12px, 2.4vw, 32px); --side-w: 232px; }
-html[data-side="mini"] { --side-w: 70px; }
-body { padding-left: calc(var(--edge) + var(--side-w) + 18px); transition: padding-left .28s cubic-bezier(.2,.8,.2,1); }
-.side { position: fixed; z-index: 30; top: max(18px, env(safe-area-inset-top)); bottom: 18px; left: var(--edge); width: var(--side-w);
-  display: flex; flex-direction: column; padding: 12px 10px; border-radius: 24px; overflow: hidden;
-  transition: width .28s cubic-bezier(.2,.8,.2,1), transform .28s cubic-bezier(.2,.8,.2,1); }
-.side-head { display: flex; align-items: center; gap: 12px; padding: 6px 8px 14px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
-.side-logo { width: 30px; height: 30px; border-radius: 9px; flex: none; }
-.side-title { font-weight: 700; font-size: 16px; letter-spacing: .01em; }
-.side-list { flex: 1; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
+/* ---------------------------------------------------------------- sidebar items (the layout is in core.css) */
 .side-item { position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border-radius: 13px; text-decoration: none; color: var(--ink);
   transition: background .2s; min-height: 44px; }
 .side-item:hover { background: rgba(var(--hl), .08); }
@@ -145,26 +135,7 @@ body { padding-left: calc(var(--edge) + var(--side-w) + 18px); transition: paddi
 .side-dot.on { background: var(--good); } .side-dot.off { background: var(--crit); }
 .side-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .2s; font-size: 13.5px; }
 .side-sep { padding: 12px 10px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); font-weight: 600; min-height: 30px; }
-.side-toggle { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 9px 15px; border-radius: 13px; border: 1px solid var(--line);
-  background: rgba(var(--hl), .05); color: var(--ink-2); font: inherit; cursor: pointer; }
-.side-toggle:hover { background: rgba(var(--hl), .1); color: var(--ink); }
-.side-toggle svg { flex: none; transition: transform .28s; }
-html[data-side="mini"] .side-label { opacity: 0; width: 0; }
-html[data-side="mini"] .side-sep { border-top: 1px solid var(--line); margin: 8px 6px 4px; padding: 0; min-height: 0; }
-html[data-side="mini"] .side-toggle svg { transform: rotate(180deg); }
-html[data-side="mini"] .side-head { justify-content: center; padding-left: 0; padding-right: 0; }
-html[data-side="mini"] .side-item, html[data-side="mini"] .side-toggle { justify-content: center; padding-left: 0; padding-right: 0; gap: 0; }
-.topbar .hamburger { display: none; flex: none; }
-.side-backdrop { position: fixed; inset: 0; z-index: 29; background: rgba(0,0,0,.45); backdrop-filter: blur(2px); }
-@media (max-width: 900px) {
-  body { padding-left: var(--edge); }
-  .side { width: 250px; transform: translateX(calc(-100% - 2 * var(--edge))); }
-  html[data-side="mini"] .side-label { opacity: 1; width: auto; }
-  html[data-side="mini"] .side-item, html[data-side="mini"] .side-toggle { justify-content: flex-start; padding: 7px 8px; gap: 12px; }
-  html[data-drawer="open"] .side { transform: none; }
-  .side-toggle { display: none; }
-  .topbar .hamburger { display: grid; }
-}
+/* the rail, the menu column and the drawer: core.css */
 
 /* ---------------------------------------------------------------- topbar */
 .topbar { display: flex; align-items: center; gap: 18px; padding: 12px 14px 12px 18px; margin-bottom: 18px;
@@ -1283,10 +1254,12 @@ html[data-theme="light"] .tp-g b.warn, html[data-theme="light"] .tp-table .num.w
    ink and a soft dark halo keep it readable there (4.5:1 or more at every sky phase). */
 html[data-theme="sky"] .page-head { text-shadow: 0 0 1px rgba(0, 0, 0, .35), 0 1px 14px rgba(0, 0, 0, .45); }
 html[data-theme="sky"] .ph-kicker, html[data-theme="sky"] .page-head p { color: var(--ink); }
-#grid > section { scroll-margin-top: 96px; }
+#grid section { scroll-margin-top: 96px; }
 .sec-empty p { margin: 0; padding: 22px; text-align: center; font-size: 13.5px; color: var(--ink-2); }
 @media (min-width: 1201px) {
   html[data-sec="network"] #netCard { grid-column: span 8; }
+  html[data-sec="network"] #tNet { grid-column: span 4; }
+  html[data-sec="network"] #speedCard { grid-column: span 12; }
 }
 @media (min-width: 641px) {
   html[data-sec="performance"] #tCpu, html[data-sec="performance"] #tMem, html[data-sec="performance"] #tLoad { grid-column: span 4; }
@@ -1302,7 +1275,6 @@ html[data-sec="storage"] #quotaCard { order: 2; }
 .rise { animation: rise .56s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * 42ms); }
 
 /* ---------------------------------------------------------------- sidebar: the page list and its glass pill */
-.side-list { gap: 0; }
 .side-nav, .side-apps { position: relative; display: flex; flex-direction: column; gap: 2px; }
 .side-nav > .side-sep { padding-top: 4px; }
 .side-sec { z-index: 1; }
@@ -1332,12 +1304,6 @@ html[data-auto][data-theme="sky"] .side-sec[aria-current="page"] .side-ico { col
 html[data-theme="dark"] .side-count:not(.warn):not(.crit), html[data-theme="sky"] .side-count:not(.warn):not(.crit) { color: #0b0716; }
 .side-badge { position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--knob-ring);
   background: var(--accent, var(--s1)); display: none; }
-html[data-side="mini"] .side-badge { display: block; }
-html[data-side="mini"] .side-count { display: none; }
-@media (max-width: 900px) {
-  html[data-side="mini"] .side-badge { display: none; }
-  html[data-side="mini"] .side-count { display: grid; }
-}
 
 /* ---------------------------------------------------------------- top bar: live, refresh, diagnostics, updates */
 .menu { display: flex; align-items: center; gap: 8px; }
@@ -1360,15 +1326,12 @@ html[data-side="mini"] .side-count { display: none; }
 html[data-theme="dark"] .top-upd .count, html[data-theme="sky"] .top-upd .count { color: #0b0716; }
 .top-btn:focus-visible, .top-upd:focus-visible, .cmd-btn:focus-visible, #menuBtn:focus-visible, .side-item:focus-visible, .side-toggle:focus-visible {
   outline: 2px solid var(--accent, var(--s1)); outline-offset: 2px; }
-@media (max-width: 1180px) { .live-clock, .top-upd-l { display: none; } }
 @media (max-width: 640px) {
-  .live-txt, #diagBtn { display: none; }
   .topbar { gap: 10px; padding-right: 10px; }
   .menu { gap: 6px; }
   .menu .pill { padding: 7px 11px; }
   .specs-hint { display: none; }
 }
-@media (max-width: 420px) { #refreshBtn { display: none; } }
 
 /* ---------------------------------------------------------------- Overview: server health */
 .health-top { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 18px; align-items: center; }
@@ -1483,12 +1446,12 @@ html[data-theme="light"] .gl-st.down { color: #b42324; }
 /* ---------------------------------------------------------------- hover: a small lift and a soft sheen sweeping across */
 :root { --sheen-spot: rgba(var(--hl), .10); --sheen-band: rgba(255, 255, 255, .06); }
 html[data-theme="light"] { --sheen-spot: rgba(255, 255, 255, .55); --sheen-band: rgba(255, 255, 255, .5); }
-#grid > .card.glass::after, #grid > .tile.glass::after {
+#grid .card.glass::after, #grid .tile.glass::after {
   background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), var(--sheen-spot), transparent 45%),
     linear-gradient(105deg, transparent 38%, var(--sheen-band) 50%, transparent 62%);
   background-repeat: no-repeat; background-size: 100% 100%, 260% 100%; background-position: 0 0, 130% 0;
   transition: opacity .35s, background-position 0s .35s; }
-#grid > .card.glass:hover::after, #grid > .tile.glass:hover::after {
+#grid .card.glass:hover::after, #grid .tile.glass:hover::after {
   background-position: 0 0, -30% 0; transition: opacity .35s, background-position 1.15s cubic-bezier(.2, .8, .2, 1); }
 
 /* ---------------------------------------------------------------- no motion: "reduce motion", or the menu's Ambient motion off */
@@ -1497,14 +1460,14 @@ html[data-motion="off"] .st-steps i.now, html[data-motion="off"] section.flash, 
 html[data-motion="off"] .side-pill { transition: opacity .25s; }
 html[data-motion="off"] .card.glass:hover, html[data-motion="off"] .tile.glass:hover, html[data-motion="off"] a.gl:hover,
 html[data-motion="off"] .app:hover { transform: none; }
-html[data-motion="off"] #grid > .card.glass:hover::after, html[data-motion="off"] #grid > .tile.glass:hover::after,
-html[data-motion="off"] #grid > .glass::after { background-position: 0 0, 130% 0; transition: opacity .35s; }
+html[data-motion="off"] #grid .card.glass:hover::after, html[data-motion="off"] #grid .tile.glass:hover::after,
+html[data-motion="off"] #grid .glass::after { background-position: 0 0, 130% 0; transition: opacity .35s; }
 html[data-motion="off"] .icon-btn.spin { animation: none; opacity: .6; }
 @media (prefers-reduced-motion: reduce) {
   .rise, .live-dot::after { animation: none; }
   .side-pill { transition: opacity .25s; }
   a.gl:hover, .app:hover { transform: none; }
-  #grid > .glass::after, #grid > .card.glass:hover::after, #grid > .tile.glass:hover::after { background-position: 0 0, 130% 0; transition: opacity .35s; }
+  #grid .glass::after, #grid .card.glass:hover::after, #grid .tile.glass:hover::after { background-position: 0 0, 130% 0; transition: opacity .35s; }
   .icon-btn.spin { animation: none; opacity: .6; }
   .ring .arc, .bar > i, .bars .col i { transition: none; }
 }

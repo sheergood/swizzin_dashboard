@@ -84,6 +84,17 @@ import re as _re
 checks.append(("page links glass.js with a version (?v=)", bool(_re.search(r'js/glass\.js\?v=\d+', page)), True))
 checks.append(("page links glass.css with a version (?v=)", bool(_re.search(r'css/glass\.css\?v=\d+', page)), True))
 checks.append(("versioned static file is served", client.get(_re.search(r'/static/js/glass\.js\?v=\d+', page).group(0)).status_code, 200))
+# the module scripts: core and shell first, every static/js/page-*.js linked (with its css), glass.js last
+order = [page.find(x) for x in ("js/core.js?v=", "js/chart.js?v=", "js/shell.js?v=", "js/pages.js?v=", "js/glass.js?v=")]
+checks.append(("page links core, chart, shell, pages, glass in that order", all(o > 0 for o in order) and order == sorted(order), True))
+for f in sorted(os.listdir("static/js")):
+    if f.startswith("page-") and f.endswith(".js"):
+        checks.append(("page links " + f, bool(_re.search(r'js/' + _re.escape(f) + r'\?v=\d+', page)), True))
+        css = "static/css/" + f[:-3] + ".css"
+        if os.path.exists(css):
+            checks.append(("page links " + css[7:], bool(_re.search(_re.escape(css[7:]) + r'\?v=\d+', page)), True))
+checks.append(("page links core.css", "css/core.css?v=" in page, True))
+checks.append(("page tells the scripts the metrics URL", '"metrics": "/api/metrics"' in page or "metrics: \"/api/metrics\"" in page, True))
 checks.append(("GET /api/updates history", client.get("/api/updates?history=1", headers=auth).status_code, 200))
 checks.append(("GET /api/updates history log of a bad id", client.get("/api/updates?hlog=../../etc/passwd", headers=auth).get_json().get("log"), ""))
 for act in ("rollback", "hold", "release", "hide", "unhide"):

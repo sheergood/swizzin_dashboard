@@ -290,7 +290,23 @@ def index(user):
         vendor = "sbio"
     else:
         vendor = "swizzin"
-    return flask.render_template('index.html', title='{user} - swizzin'.format(user=user), user=user, pages=pages, quota=quota, vendor=vendor, mounts=mounts, admin=_is_admin(user), prefs=prefs.get(app.config, user))
+    return flask.render_template('index.html', title='{user} - swizzin'.format(user=user), user=user, pages=pages, quota=quota, vendor=vendor, mounts=mounts, admin=_is_admin(user), prefs=prefs.get(app.config, user),
+                                 page_modules=_page_modules())
+
+def _page_modules():
+    """Every static/js/page-<name>.js is linked on the dashboard (with static/css/page-<name>.css when it
+    exists), in name order, so a new page is just its own files: see static/js/README.md."""
+    out = []
+    try:
+        names = sorted(os.listdir(os.path.join(app.static_folder, 'js')))
+    except OSError:
+        names = []
+    for n in names:
+        m = re.match(r'^page-([a-z][a-z0-9-]*)\.js$', n)
+        if m:
+            css = os.path.isfile(os.path.join(app.static_folder, 'css', 'page-{}.css'.format(m.group(1))))
+            out.append({"name": m.group(1), "css": css})
+    return out
 
 @app.route('/classic')
 @htpasswd.required

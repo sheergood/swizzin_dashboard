@@ -1,7 +1,10 @@
-/* swizzin glass dashboard — vanilla JS, no dependencies */
+/* swizzin glass dashboard — the cards in templates/index.html (vanilla JS, no dependencies).
+   Navigation, routing and the page registry live in core.js / shell.js; pages built since then live in
+   their own static/js/page-*.js. This file announces what it loads on SWZ.bus ("live", "system", "storage",
+   "traffic", "health", "speedtest", "status", "updates") so those pages don't poll the same endpoints. */
 (() => {
   "use strict";
-  const S = window.SWZ;
+  const S = window.SWZ, P = S.pages, bus = S.bus;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -278,7 +281,7 @@
     threads = sys.cpu_threads || 1;
     $("host").textContent = sys.hostname;
     if ($("sysline")) $("sysline").textContent = `${sys.os} · ${sys.kernel}`;   // non-admin header
-    hostName = sys.hostname; setTitle();
+    hostName = sys.hostname; bus.emit("system", sys);
     renderInventory();
     $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
@@ -298,6 +301,7 @@
     }
     liveAt = now;
     lastLive = d;
+    bus.emit("live", d);
     liveState();
     const c = d.cpu;
     // CPU tile
@@ -456,6 +460,7 @@
   async function loadStorage() {
     const d = await getJSON(S.api.storage);
     drivesCache = d.drives; raidCache = d.raid || { md: [], zfs: [] };
+    bus.emit("storage", d);
     renderArrays();
     $("mounts").innerHTML = d.mounts.map((m) => {
       const p = (m.used / m.total) * 100, l = lvl(p, 85, 95);
@@ -1212,6 +1217,7 @@
   }
   // the same status in the Specs popover, the Network page and the System page's hardware list
   function paintSpeed() {
+    bus.emit("speedtest", speed);
     const html = speedHTML();
     document.querySelectorAll("[data-speedtest]").forEach((el) => {
       const had = el.contains(document.activeElement);
@@ -1229,7 +1235,7 @@
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || page.cur === "network" || page.cur === "system")) pollSpeed(30000);
+    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "system", "overview"].includes(P.current()))) pollSpeed(30000);
   }
   async function runSpeed(btn) {
     btn.disabled = true;
@@ -1354,6 +1360,7 @@
   async function loadTraffic() {
     const t = await getJSON(S.api.traffic);
     traffic = t;
+    bus.emit("traffic", t);
     $("trafficCard").classList.toggle("no-data", !t.available);
     if (!t.available) {
       $("trafficNote").textContent = t.reason || "vnstat unavailable";
@@ -1487,140 +1494,14 @@
     if (t && t.tagName === "IMG" && t.parentElement && t.parentElement.dataset.letter != null) t.remove();
   }, true);
 
-  /* ============================================================ sidebar */
-  function applySide() {
-    const mini = store.get("side", "full") === "mini";
-    document.documentElement.dataset.side = mini ? "mini" : "full";
-    const t = $("sideToggle"); t.setAttribute("aria-expanded", String(!mini));
-    t.title = mini ? "Expand sidebar" : "Collapse sidebar"; t.setAttribute("aria-label", t.title);
-  }
-  function setDrawer(open) {
-    document.documentElement.dataset.drawer = open ? "open" : "closed"; $("sideBackdrop").hidden = !open;
-  }
-  (function buildSide() {
-    const list = $("sideApps");
-    S.pages.filter((p) => p.url).sort((a, b) => a.pretty_name.localeCompare(b.pretty_name)).forEach((p) => {
-      const a = document.createElement("a");
-      a.className = "side-item"; a.href = p.url; a.target = "_blank"; a.rel = "noopener"; a.title = p.pretty_name; a.dataset.app = p.name;
-      a.innerHTML = iconHTML("side-ico", p).replace("</span>", '<i class="side-dot"></i></span>') + `<span class="side-label">${esc(p.pretty_name)}</span>`;
-      list.appendChild(a);
-    });
-    applySide();
-    $("sideToggle").addEventListener("click", () => { store.set("side", store.get("side", "full") === "mini" ? "full" : "mini"); applySide(); });
-    $("sideOpen").addEventListener("click", () => setDrawer(true));
-    $("sideBackdrop").addEventListener("click", () => setDrawer(false));
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
-  })();
-  /* ============================================================ pages (sections)
-     One grid; each card lists the pages it's on (data-section="overview network"), and only the current
-     page's cards are shown. A class hides the others, never the hidden attribute: cards with nothing to show
-     (Plex, GPU, uptime…) already use hidden for themselves, and both have to keep working. The page is in the
-     address (#/storage), so Back, Forward and reload land on it. Loaders keep running for every page, so a
-     page is current the moment it opens; Processes and Plex poll only while their card is on screen. */
-  const navLinks = [...document.querySelectorAll(".side-sec")];
-  const SECS = navLinks.map((a) => ({ id: a.dataset.sec, name: a.querySelector(".side-label").textContent.trim(), desc: a.dataset.desc || "", link: a }));
-  const page = { cur: null, booted: false };
-  const SEC_SHOWN = {};                                       // page id -> what to do when it opens
-  const onSection = (id, fn) => (SEC_SHOWN[id] = SEC_SHOWN[id] || []).push(fn);
-  const inSec = (el, id) => (el.dataset.section || "").split(" ").includes(id);
-  const secName = (id) => (SECS.find((x) => x.id === id) || {}).name || id;
-  const EMPTY = {
-    thermals: "This server has no temperature sensors the panel can read. Virtual machines usually have none.",
-    performance: "Nothing to show yet.",
-  };
-  function secFromHash() {
-    const m = /^#\/([a-z]+)\/?$/.exec(location.hash || "");
-    return m && SECS.some((x) => x.id === m[1]) ? m[1] : null;
-  }
-  function setTitle() {
-    if (!hostName) return;
-    document.title = (page.cur && page.cur !== SECS[0].id ? secName(page.cur) + " · " : "") + hostName + " · swizzin";
-  }
-  // cards rise into place (fade, 14 px, a little blur), one after another
-  function rise(list) {
-    if (calm()) return;
-    list.forEach((el) => el.classList.remove("rise"));
-    void $("grid").offsetWidth;
-    list.forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 9)); el.classList.add("rise"); });
-  }
-  document.addEventListener("animationend", (e) => { if (e.animationName === "rise") e.target.classList.remove("rise"); });
-  function movePill(instant) {
-    const pill = $("sidePill"), a = navLinks.find((x) => x.dataset.sec === page.cur);
-    if (!pill || !a) return;
-    const first = !pill.classList.contains("on");
-    if (first || instant) pill.style.transition = "none";
-    pill.style.transform = `translateY(${a.offsetTop}px)`; pill.style.height = a.offsetHeight + "px";
-    pill.classList.add("on");
-    if (first || instant) { void pill.offsetWidth; pill.style.transition = ""; }
-  }
-  function checkEmpty() {
-    const box = $("secEmpty"); if (!box || !page.cur) return;
-    const any = [...document.querySelectorAll("#grid [data-section]")].some((el) => !el.hidden && inSec(el, page.cur));
-    box.hidden = any;
-    if (!any) $("secEmptyText").textContent = page.booted ? EMPTY[page.cur] || "Nothing to show here yet." : "Loading…";
-  }
-  function showSection(id, opt) {
-    opt = opt || {};
-    const s = SECS.find((x) => x.id === id) || SECS[0]; if (!s) return;
-    const changed = page.cur !== s.id;
-    page.cur = s.id;
-    document.documentElement.dataset.sec = s.id;
-    const shown = [$("pageHead")];
-    document.querySelectorAll("#grid [data-section]").forEach((el) => {
-      const on = inSec(el, s.id);
-      el.classList.toggle("off-section", !on);
-      if (on && !el.hidden) shown.push(el);
-      else el.classList.remove("rise");                       // hidden mid-animation: no animationend comes
-    });
-    $("phTitle").textContent = s.name; $("phDesc").textContent = s.desc;
-    navLinks.forEach((a) => { if (a === s.link) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-    movePill();
-    setTitle();
-    checkEmpty();
-    if (changed) {
-      closePop(); hideTip();
-      window.scrollTo(0, 0);
-      if (opt.animate !== false) rise(shown);
-      (SEC_SHOWN[s.id] || []).forEach((fn) => { try { fn(); } catch (e) { console.warn(e); } });
-    }
-    if (opt.target) {
-      const t = opt.target;
-      requestAnimationFrame(() => { t.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" }); t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); });
-    } else if (opt.focus) $("phTitle").focus({ preventScroll: true });
-  }
-  // open a page: a new history entry (Back returns), and keyboard focus on its heading
-  function go(id, opt) {
-    if (!SECS.some((x) => x.id === id)) id = SECS[0].id;
-    if (location.hash !== "#/" + id) history.pushState(null, "", "#/" + id);
-    showSection(id, Object.assign({ focus: true }, opt || {}));
-  }
-  addEventListener("popstate", () => showSection(secFromHash() || SECS[0].id, { focus: true }));
-  addEventListener("hashchange", () => {
-    const id = secFromHash();
-    if (!id) history.replaceState(null, "", "#/" + SECS[0].id);
-    showSection(id || SECS[0].id, { focus: true });
-  });
-  // links to a page (sidebar, top bar, "Open Storage" buttons): no page load; a new tab still works
-  document.addEventListener("click", (e) => {
-    const a = e.target.closest('a[href^="#/"], [data-go]');
-    if (!a || e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    const id = a.dataset.go || a.getAttribute("href").slice(2);
-    e.preventDefault();
-    if (a.closest("#side")) setDrawer(false);
-    go(id);
-  });
-  if ($("sideNav") && window.ResizeObserver) new ResizeObserver(() => movePill(true)).observe($("sideNav"));
-  // a card that appears or goes away on the current page (Plex starts playing, a GPU is found)
-  if (window.MutationObserver) new MutationObserver((recs) => {
-    let changed = false;
-    recs.forEach((r) => {
-      const el = r.target;
-      if (!el.dataset || el.dataset.section === undefined || (r.oldValue !== null) === el.hidden) return;
-      changed = true;
-      if (!el.hidden && inSec(el, page.cur)) rise([el]);
-    });
-    if (changed) checkEmpty();
-  }).observe($("grid"), { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+  /* ============================================================ pages
+     The shell (shell.js) routes #/<page> and shows the cards whose data-section lists the page; these are the
+     few things the cards here need from it. */
+  const page = { get cur() { return P.current(); } };
+  const go = (id, opt) => S.go(id, opt);
+  const onSection = (id, fn) => P.onShow(id, fn);
+  const secName = (id) => P.title(id);
+  bus.on("page", () => { closePop(); hideTip(); });
 
   function sideDots() {
     document.querySelectorAll(".side-item[data-app]").forEach((a) => {
@@ -1721,7 +1602,7 @@
 
   /* ============================================================ apps */
   let statusMap = {}, updReady = false;
-  const apps = S.pages.slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
+  const apps = (S.apps || []).slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
 
   const cardCache = new Map();
   function appCard(a) {
@@ -1788,6 +1669,7 @@
     try {
       const list = await getJSON(S.api.status);
       statusMap = {}; list.forEach((s) => (statusMap[s.name] = s));
+      bus.emit("status", list);
     } catch (_) { /* keep previous */ }
     renderApps();
     sideDots();
@@ -1963,8 +1845,8 @@
   function updCounts(n) {
     const t = $("topUpdN"); t.hidden = !n; t.textContent = n;
     $("topUpd").setAttribute("aria-label", n ? `Updates: ${n} waiting` : "Updates");
-    const link = navLinks.find((a) => a.dataset.sec === "updates");
-    if (link) sideCount(link, n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
+    S.nav.badge("updates", n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
+    bus.emit("updates", { waiting: n, data: upd.data });
     const a = $("appsUpd"); a.hidden = !n; a.textContent = `${n} update${n === 1 ? "" : "s"} →`;
   }
   // the Updates page: what waits, what's held, what's up to date; the same rows (and buttons) as the app cards
@@ -2287,19 +2169,12 @@
     temps: "thermals", services: "services", fail2ban: "security" };
   const health = { data: null, fresh: false };
   const every_ = (sec) => (sec < 3600 ? `${sec / 60} min` : `${+(sec / 3600).toFixed(1)} h`);
-  // a count next to a sidebar page (and a dot on its icon when the sidebar is narrow)
-  function sideCount(link, n, label, level) {
-    const c = link.querySelector(".side-count"), dot = link.querySelector(".side-badge"); if (!c) return;
-    c.hidden = dot.hidden = !n; c.textContent = n || "";
-    c.className = "side-count" + (level ? " " + level : ""); dot.className = "side-badge" + (level ? " " + level : "");
-    link.title = secName(link.dataset.sec) + (n ? ` · ${label}` : "");
-    link.setAttribute("aria-label", secName(link.dataset.sec) + (n ? `, ${label}` : ""));
-  }
   async function loadHealth() {
     if (!S.admin || !S.api.health) return;
     const fresh = health.fresh; health.fresh = false;
     health.data = await getJSON(S.api.health + (fresh ? "?fresh=1" : ""));
     renderHealth(health.data);
+    bus.emit("health", health.data);
   }
   function renderHealth(h) {
     const all = h.areas || [], items = h.attention || [], known = all.some((a) => a.state !== "unknown");
@@ -2336,8 +2211,7 @@
     }).join("") : `<li class="at-none"><span class="at-ok" aria-hidden="true">✓</span><span>Everything the panel checks looks fine: drives, arrays, space, temperatures, memory, services and its data sources.</span></li>`;
     if (list.dataset.sig !== html) { list.dataset.sig = html; list.innerHTML = html; }
     renderSources(h.sources || []);
-    const ov = navLinks.find((a) => a.dataset.sec === "overview");
-    if (ov) sideCount(ov, n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
+    S.nav.badge("overview", n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
     if (page.cur === "system") buildDiag();
   }
   const SRC_WORD = { ok: "", warn: "late", crit: "stopped", unknown: "no data yet" };
@@ -2410,6 +2284,7 @@
     if (b) { b.disabled = true; b.classList.add("spin"); }
     health.fresh = true;
     loops.forEach((run) => run());
+    bus.emit("refresh");
     if (S.api.updates) loadUpdates();
     if (specsData) loadSpecs();
     if (histOpen()) loadHistory();
@@ -2424,6 +2299,8 @@
     onSection("services", () => requestAnimationFrame(fitUpdRows));
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
     onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); buildDiag(); });
+    onSection("overview", () => loadSpeed());
+    S.refresh = refreshAll; S.copyDiag = copyDiag;
   }
 
   /* ============================================================ command palette (Ctrl+K)
@@ -2445,11 +2322,18 @@
       if (st.active) add("Services", `Stop ${a.pretty_name}`, doIt("disable", "Stopped and disabled"), { confirm: true, hint: "stops and disables at boot" });
       else add("Services", `Start ${a.pretty_name}`, doIt("enable", "Started and enabled"), { hint: "starts and enables at boot" });
     });
-    SECS.forEach((x) => add("Pages", `Go to ${x.name}`, () => go(x.id), { hint: x.id === page.cur ? "this page" : x.desc }));
-    document.querySelectorAll("main section.card[data-section]:not([hidden]) h2").forEach((h) => {
-      const sec = h.closest("section"), name = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
-      const on = sec.dataset.section.split(" "), where = on.includes(page.cur) ? page.cur : on[0];
-      if (name) add("Go to", name, () => go(where, { target: sec }), { hint: secName(where) });
+    S.cmdPages().forEach((x) => {
+      const g = P.groupOf(x.id);
+      add("Pages", `Go to ${x.title}`, () => go(x.id), { hint: x.id === page.cur ? "this page" : (g ? g.title + " · " : "") + (x.subtitle || ""), keys: `go to ${x.title} ${x.id} ${g ? g.title : ""}`.toLowerCase() });
+      if (x.commands) { try { x.commands().forEach((c) => add(c.group || x.title, c.label, c.run, { hint: c.hint, confirm: c.confirm })); } catch (e) { console.warn(e); } }
+    });
+    // every card heading, on the page it belongs to (cards drawn by page scripts included)
+    document.querySelectorAll("#grid section.card:not([hidden]) h2").forEach((h) => {
+      const sec = h.closest("section"), holder = sec.closest("[data-section]");
+      const t = h.querySelector(".ch-title"), name = (t ? t.textContent : (h.childNodes[0] && h.childNodes[0].textContent) || h.textContent).trim();
+      if (!holder || !name) return;
+      const on = holder.dataset.section.split(" ").filter((id) => P.get(id)), where = on.includes(page.cur) ? page.cur : on[0];
+      if (where) add("Go to", name, () => go(where, { target: sec }), { hint: secName(where) });
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
@@ -2464,7 +2348,7 @@
       if (S.api.updates) add("Server", "Check for app updates", () => { go("updates"); const b = $("updCheck"); if (b && !b.disabled) b.click(); });
       add("Server", "Copy IPv4 address", () => { const b = document.querySelector('[data-copy="ip4"]'); if (b && !b.hidden) b.click(); });
     }
-    [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { SKY.setMode(m); savePrefs(); }));
+    [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { if (SKY) { SKY.setMode(m); savePrefs(); } }));
     return out;
   }
   function score(q, it) {
@@ -2562,7 +2446,7 @@
     $("mediaNote").textContent = d.apps.map((a) => APPNAME[a.name] || a.name).join(" and ") +
       (bad.length ? ` · ${bad.map((a) => `${APPNAME[a.name]} ${a.error}`).join(", ")}` : " · updates every minute");
     $("mediaLinks").innerHTML = d.apps.map((a) => {
-      const p = (S.pages || []).find((x) => x.name === a.name);
+      const p = (S.apps || []).find((x) => x.name === a.name);
       return p && p.url ? `<a class="pill pop-mini" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(APPNAME[a.name])}</a>` : "";
     }).join("");
     $("mqCount").textContent = d.queue.length ? String(d.queue.length) : "";
@@ -2589,7 +2473,7 @@
   /* ============================================================ app uptime (24 h) */
   let uptimeData = null;
   const HR = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric" });
-  const prettyApp = (n) => ((S.pages || []).find((p) => p.name === n) || {}).pretty_name || n;
+  const prettyApp = (n) => ((S.apps || []).find((p) => p.name === n) || {}).pretty_name || n;
   function cellClass(c) {
     if (!c || !c.expected) return "off";
     const r = c.up / c.expected;
@@ -2645,13 +2529,6 @@
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wakers.forEach((w) => w()); });
   renderApps();
-  // the page in the address, or the first one (an unknown address is replaced, so Back doesn't return to it)
-  {
-    const first = secFromHash();
-    if (!first && location.hash) history.replaceState(null, "", location.pathname + location.search + "#/" + SECS[0].id);
-    showSection(first || SECS[0].id);
-    setTimeout(() => { page.booted = true; checkEmpty(); }, 4000);
-  }
   every(10000, loadStatus);
   if (S.quota) every(60000, loadQuota);
   if (S.admin) {
