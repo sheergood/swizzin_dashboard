@@ -172,6 +172,29 @@
     }
   }
 
+  /* ------------------------------------------------------------ motion
+     Everything that moves stops for "reduce motion" (the system setting) and for the menu's Ambient motion
+     switch (html[data-motion="off"]); CSS handles its own animations, this is for the ones made in script. */
+  const reduceQ = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
+  const calm = () => document.documentElement.dataset.motion === "off" || reduceQ.matches;
+  // a number that counts to its new value (600 ms, easing out) instead of jumping
+  function tween(el, to, fmt) {
+    if (!el) return;
+    fmt = fmt || ((v) => String(Math.round(v)));
+    const from = parseFloat(el.dataset.v);
+    if (el._tw) cancelAnimationFrame(el._tw);
+    if (to == null || isNaN(to)) { el.dataset.v = ""; el.textContent = "–"; return; }
+    el.dataset.v = to;
+    if (calm() || isNaN(from) || from === to || document.hidden) { el.textContent = fmt(to); return; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 600), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(from + (to - from) * e);
+      el._tw = k < 1 ? requestAnimationFrame(step) : 0;
+    };
+    el._tw = requestAnimationFrame(step);
+  }
+
   /* ------------------------------------------------------------ ring */
   const CIRC = 2 * Math.PI * 50;
   function setRing(id, value, level) {
@@ -238,7 +261,7 @@
   });
 
   /* ============================================================ ADMIN: system + live */
-  let sys = null, threads = 1, drivesCache = [], lastLive = null;
+  let sys = null, threads = 1, drivesCache = [], lastLive = null, hostName = "";
   const cpuChart = S.admin ? new LineChart($("cpuChart"), {
     max: 100, fill: true,
     series: [{ name: "CPU", color: () => css("--s1") }],
@@ -255,7 +278,8 @@
     threads = sys.cpu_threads || 1;
     $("host").textContent = sys.hostname;
     if ($("sysline")) $("sysline").textContent = `${sys.os} · ${sys.kernel}`;   // non-admin header
-    document.title = `${sys.hostname} · swizzin`;
+    hostName = sys.hostname; setTitle();
+    renderInventory();
     $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
     const link = sys.link_speed && sys.link_speed > 0 ? (sys.link_speed >= 1000 ? sys.link_speed / 1000 + " Gbit" : sys.link_speed + " Mbit") : "–";
@@ -274,9 +298,10 @@
     }
     liveAt = now;
     lastLive = d;
+    liveState();
     const c = d.cpu;
     // CPU tile
-    $("cpuPct").textContent = c.total == null ? "–" : Math.round(c.total);
+    tween($("cpuPct"), c.total);
     setRing("cpuArc", c.total, lvl(c.total, 75, 92));
     $("cpuFreq").textContent = c.freq_avg ? `${(c.freq_avg / 1000).toFixed(2)} GHz avg` : "– GHz";
     $("cpuIowait").textContent = `iowait ${pct(c.iowait, 1)}`;
@@ -284,7 +309,7 @@
     tb.className = "badge " + tl; tb.textContent = c.temp != null ? `${Math.round(c.temp)}°C · ${LVL_TEXT[tl]}` : "";
     // memory tile
     const m = d.mem, mp = m.total ? (m.used / m.total) * 100 : 0;
-    $("memPct").textContent = Math.round(mp); setRing("memArc", mp, lvl(mp, 85, 95));
+    tween($("memPct"), mp); setRing("memArc", mp, lvl(mp, 85, 95));
     $("memTotal").textContent = bytes(m.total, 0);
     $("memUsed").textContent = `${bytes(m.used)} used`;
     $("swapUsed").textContent = m.swap_total ? `swap ${bytes(m.swap_used)}` : "no swap";
@@ -339,6 +364,16 @@
     renderMem(m);
     renderSensors(d.sensors, c.temp);
     renderDriveIO(d.disk_io, true);
+  }
+
+  // the Live mark in the top bar: pulses while numbers arrive, says so when they stop
+  function liveState() {
+    const el = $("live"); if (!el) return;
+    const stale = !liveAt || Date.now() - liveAt > LIVE_MS * 4;
+    el.classList.toggle("stale", stale);
+    $("liveTxt").textContent = stale ? (liveAt ? "Paused" : "Connecting") : "Live";
+    el.title = stale ? (liveAt ? `No new numbers since ${new Date(liveAt).toLocaleTimeString()}` : "Waiting for the first numbers")
+      : "The numbers on this page update every 2 seconds";
   }
 
   const CORE_HIST = 60, coreHist = [];
@@ -922,6 +957,7 @@
     const get = (type) => (parts.find((p) => p.type === type) || {}).value || "";
     $("clockTime").textContent = `${h12 ? get("hour") : get("hour").replace(/^24/, "00")}:${get("minute")}:${get("second")}`;
     $("clockAmPm").textContent = h12 ? get("dayPeriod").toUpperCase() : "";
+    if ($("liveClock")) $("liveClock").textContent = $("clockTime").textContent + (h12 ? " " + get("dayPeriod").toUpperCase() : "");
     $("clockDate").textContent = new Intl.DateTimeFormat(undefined, { ...tz, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(at);
     const mine = -new Date().getTimezoneOffset(), diff = clock.offsetMin - mine;
     $("clockYou").textContent = `Your time ${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: h12 }).format(new Date())}`;
@@ -1089,11 +1125,47 @@
     if (d.bandwidth_note || (def && def.speed)) add("Public bandwidth", esc(d.bandwidth_note || `${gbit(def.speed)} port`) +
       (!d.bandwidth_note ? ` <small>set SERVER_BANDWIDTH in swizzin.cfg to describe your plan</small>` : ""), d.bandwidth_note || `${gbit(def.speed)} port`);
     portMbps = def && def.speed > 0 ? def.speed : null;
-    add("Speed test", `<span id="speedtest" class="st">${speedHTML()}</span>`, "@speedtest");
+    add("Speed test", `<span class="st" data-speedtest>${speedHTML()}</span>`, "@speedtest");
     for (const g of d.graphics || []) add(g.integrated ? "iGPU" : "GPU", esc(g.name) + ` <small>${esc(g.state + (g.driver ? " · " + g.driver : ""))}</small>`, `${g.name} (${g.state})`);
-    $("specs").innerHTML = rows.map(([k, v]) => `<div class="spec"><span>${esc(k)}</span><b>${v}</b></div>`).join("");
+    const row = ([k, v]) => `<div class="spec"><span>${esc(k)}</span><b>${v}</b></div>`;
+    $("specs").innerHTML = rows.map(row).join("");
+    // System page: the hardware here, the server's identity and software in Inventory beside it
+    if ($("hwSpecs")) $("hwSpecs").innerHTML = rows.filter(([k]) => !SPEC_IDENTITY.includes(k)).map(row).join("");
     specsRows = rows.map(([k, , t]) => [k, t]);
+    specsData = d;
     buildSpecsText();
+    renderInventory();
+  }
+  const SPEC_IDENTITY = ["Hostname", "Operating system", "Kernel", "Uptime", "Motherboard", "System", "BIOS"];
+
+  /* ------------------------------------------------------------ System page: inventory
+     The server's identity and what it runs, from what the panel already has: /api/system, /api/specs
+     (board, BIOS, the panel's and swizzin's release and commit) and the update check's installed versions. */
+  let specsData = null;
+  const verText = (v) => (v ? [v.release, v.commit].filter(Boolean).join(" · ") : null);
+  function renderInventory() {
+    const box = $("inventory"); if (!box || (!specsData && !sys)) return;
+    const d = specsData || {}, b = d.board || {}, v = d.versions || {}, rows = [];
+    const add = (k, html) => { if (html) rows.push(`<div class="spec"><span>${esc(k)}</span><b>${html}</b></div>`); };
+    const host = d.hostname || (sys && sys.hostname);
+    add("Host name", host ? esc(host) + (d.fqdn ? ` <small>${esc(d.fqdn)}</small>` : "") : "");
+    add("Operating system", esc(d.os || (sys && sys.os) || ""));
+    add("Kernel", esc([d.kernel || (sys && sys.kernel), d.arch || (sys && sys.arch)].filter(Boolean).join(" · ")));
+    if (b.system) add("System", esc(b.system));
+    if (b.motherboard) add("Motherboard", esc(b.motherboard) + (b.motherboard_version ? ` <small>Version ${esc(b.motherboard_version)}</small>` : ""));
+    if (b.bios) add("BIOS", esc(b.bios) + (b.bios_detail ? ` <small>${esc(b.bios_detail)}</small>` : ""));
+    if (sys && sys.boot) add("Started", esc(new Date(sys.boot * 1000).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))
+      + (lastLive ? ` <small>up ${esc(dur(lastLive.uptime))}</small>` : ""));
+    if (specsData) {
+      add("Panel", esc(verText(v.panel) || "unknown"));
+      add("swizzin", v.swizzin ? esc(verText(v.swizzin)) : `unknown <small>/etc/swizzin isn't readable by the panel's user</small>`);
+      add("Python", esc(v.python || ""));
+    }
+    const ver = upd.data ? Object.entries(upd.data.apps).filter(([, a]) => a.installed).sort((x, y) => prettyApp2(x[0]).localeCompare(prettyApp2(y[0]))) : [];
+    if (ver.length) add("Apps", `<span class="vers">${ver.map(([n, a]) => `<span>${esc(prettyApp2(n))} <b title="${esc(vtxt(a.installed))}">${esc(vtxt(vshort(a.installed)))}</b></span>`).join("")}</span>`
+      + `<small>as found by the update check</small>`);
+    const html = rows.join("");
+    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
   }
 
   /* ------------------------------------------------------------ speed test (M-Lab ndt7)
@@ -1131,16 +1203,21 @@
     if (st && st.error && !st.running) h += `<small class="st-err">${esc(st.error)}</small>`;
     if (st && !st.running) {
       const wait = st.cooldown > 0;
-      h += `<span class="st-act"><button class="pill pop-mini" id="speedRun" ${wait ? "disabled" : ""}>${last ? "Run again" : "Run speed test"}</button>` +
+      h += `<span class="st-act"><button class="pill pop-mini" type="button" data-speedrun ${wait ? "disabled" : ""}>${last ? "Run again" : "Run speed test"}</button>` +
         (wait ? `<small>available in ${Math.ceil(st.cooldown / 60)} min</small>` : "") + `</span>`;
       h += `<small class="st-note">Runs from the server to the nearest M-Lab site for about 20&nbsp;s and moves up to ${
         portMbps ? "about " + Math.max(1, Math.round(portMbps * 20 / 8 / 1000 * 10) / 10) + " GB" : "a few GB"}. M-Lab publishes every result, including this server's IP address.</small>`;
     }
     return h;
   }
+  // the same status in the Specs popover, the Network page and the System page's hardware list
   function paintSpeed() {
-    const el = $("speedtest");
-    if (el) el.innerHTML = speedHTML();
+    const html = speedHTML();
+    document.querySelectorAll("[data-speedtest]").forEach((el) => {
+      const had = el.contains(document.activeElement);
+      el.innerHTML = html;
+      if (had) { const b = el.querySelector("[data-speedrun]"); if (b) b.focus({ preventScroll: true }); }
+    });
     buildSpecsText();
   }
   function pollSpeed(ms) {
@@ -1152,7 +1229,7 @@
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && openPop && openPop.pop.id === "popSpecs") pollSpeed(30000);
+    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || page.cur === "network" || page.cur === "system")) pollSpeed(30000);
   }
   async function runSpeed(btn) {
     btn.disabled = true;
@@ -1168,7 +1245,7 @@
     if (speed && speed.running) pollSpeed(800);
   }
   document.addEventListener("click", (e) => {
-    const b = e.target.closest("#speedRun");
+    const b = e.target.closest("[data-speedrun]");
     if (b) { e.stopPropagation(); runSpeed(b); }
   });
   async function loadSpecs() {
@@ -1421,7 +1498,7 @@
     document.documentElement.dataset.drawer = open ? "open" : "closed"; $("sideBackdrop").hidden = !open;
   }
   (function buildSide() {
-    const list = $("sideList");
+    const list = $("sideApps");
     S.pages.filter((p) => p.url).sort((a, b) => a.pretty_name.localeCompare(b.pretty_name)).forEach((p) => {
       const a = document.createElement("a");
       a.className = "side-item"; a.href = p.url; a.target = "_blank"; a.rel = "noopener"; a.title = p.pretty_name; a.dataset.app = p.name;
@@ -1434,6 +1511,117 @@
     $("sideBackdrop").addEventListener("click", () => setDrawer(false));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
   })();
+  /* ============================================================ pages (sections)
+     One grid; each card lists the pages it's on (data-section="overview network"), and only the current
+     page's cards are shown. A class hides the others, never the hidden attribute: cards with nothing to show
+     (Plex, GPU, uptime…) already use hidden for themselves, and both have to keep working. The page is in the
+     address (#/storage), so Back, Forward and reload land on it. Loaders keep running for every page, so a
+     page is current the moment it opens; Processes and Plex poll only while their card is on screen. */
+  const navLinks = [...document.querySelectorAll(".side-sec")];
+  const SECS = navLinks.map((a) => ({ id: a.dataset.sec, name: a.querySelector(".side-label").textContent.trim(), desc: a.dataset.desc || "", link: a }));
+  const page = { cur: null, booted: false };
+  const SEC_SHOWN = {};                                       // page id -> what to do when it opens
+  const onSection = (id, fn) => (SEC_SHOWN[id] = SEC_SHOWN[id] || []).push(fn);
+  const inSec = (el, id) => (el.dataset.section || "").split(" ").includes(id);
+  const secName = (id) => (SECS.find((x) => x.id === id) || {}).name || id;
+  const EMPTY = {
+    thermals: "This server has no temperature sensors the panel can read. Virtual machines usually have none.",
+    performance: "Nothing to show yet.",
+  };
+  function secFromHash() {
+    const m = /^#\/([a-z]+)\/?$/.exec(location.hash || "");
+    return m && SECS.some((x) => x.id === m[1]) ? m[1] : null;
+  }
+  function setTitle() {
+    if (!hostName) return;
+    document.title = (page.cur && page.cur !== SECS[0].id ? secName(page.cur) + " · " : "") + hostName + " · swizzin";
+  }
+  // cards rise into place (fade, 14 px, a little blur), one after another
+  function rise(list) {
+    if (calm()) return;
+    list.forEach((el) => el.classList.remove("rise"));
+    void $("grid").offsetWidth;
+    list.forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 9)); el.classList.add("rise"); });
+  }
+  document.addEventListener("animationend", (e) => { if (e.animationName === "rise") e.target.classList.remove("rise"); });
+  function movePill(instant) {
+    const pill = $("sidePill"), a = navLinks.find((x) => x.dataset.sec === page.cur);
+    if (!pill || !a) return;
+    const first = !pill.classList.contains("on");
+    if (first || instant) pill.style.transition = "none";
+    pill.style.transform = `translateY(${a.offsetTop}px)`; pill.style.height = a.offsetHeight + "px";
+    pill.classList.add("on");
+    if (first || instant) { void pill.offsetWidth; pill.style.transition = ""; }
+  }
+  function checkEmpty() {
+    const box = $("secEmpty"); if (!box || !page.cur) return;
+    const any = [...document.querySelectorAll("#grid [data-section]")].some((el) => !el.hidden && inSec(el, page.cur));
+    box.hidden = any;
+    if (!any) $("secEmptyText").textContent = page.booted ? EMPTY[page.cur] || "Nothing to show here yet." : "Loading…";
+  }
+  function showSection(id, opt) {
+    opt = opt || {};
+    const s = SECS.find((x) => x.id === id) || SECS[0]; if (!s) return;
+    const changed = page.cur !== s.id;
+    page.cur = s.id;
+    document.documentElement.dataset.sec = s.id;
+    const shown = [$("pageHead")];
+    document.querySelectorAll("#grid [data-section]").forEach((el) => {
+      const on = inSec(el, s.id);
+      el.classList.toggle("off-section", !on);
+      if (on && !el.hidden) shown.push(el);
+      else el.classList.remove("rise");                       // hidden mid-animation: no animationend comes
+    });
+    $("phTitle").textContent = s.name; $("phDesc").textContent = s.desc;
+    navLinks.forEach((a) => { if (a === s.link) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+    movePill();
+    setTitle();
+    checkEmpty();
+    if (changed) {
+      closePop(); hideTip();
+      window.scrollTo(0, 0);
+      if (opt.animate !== false) rise(shown);
+      (SEC_SHOWN[s.id] || []).forEach((fn) => { try { fn(); } catch (e) { console.warn(e); } });
+    }
+    if (opt.target) {
+      const t = opt.target;
+      requestAnimationFrame(() => { t.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" }); t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); });
+    } else if (opt.focus) $("phTitle").focus({ preventScroll: true });
+  }
+  // open a page: a new history entry (Back returns), and keyboard focus on its heading
+  function go(id, opt) {
+    if (!SECS.some((x) => x.id === id)) id = SECS[0].id;
+    if (location.hash !== "#/" + id) history.pushState(null, "", "#/" + id);
+    showSection(id, Object.assign({ focus: true }, opt || {}));
+  }
+  addEventListener("popstate", () => showSection(secFromHash() || SECS[0].id, { focus: true }));
+  addEventListener("hashchange", () => {
+    const id = secFromHash();
+    if (!id) history.replaceState(null, "", "#/" + SECS[0].id);
+    showSection(id || SECS[0].id, { focus: true });
+  });
+  // links to a page (sidebar, top bar, "Open Storage" buttons): no page load; a new tab still works
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest('a[href^="#/"], [data-go]');
+    if (!a || e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const id = a.dataset.go || a.getAttribute("href").slice(2);
+    e.preventDefault();
+    if (a.closest("#side")) setDrawer(false);
+    go(id);
+  });
+  if ($("sideNav") && window.ResizeObserver) new ResizeObserver(() => movePill(true)).observe($("sideNav"));
+  // a card that appears or goes away on the current page (Plex starts playing, a GPU is found)
+  if (window.MutationObserver) new MutationObserver((recs) => {
+    let changed = false;
+    recs.forEach((r) => {
+      const el = r.target;
+      if (!el.dataset || el.dataset.section === undefined || (r.oldValue !== null) === el.hidden) return;
+      changed = true;
+      if (!el.hidden && inSec(el, page.cur)) rise([el]);
+    });
+    if (changed) checkEmpty();
+  }).observe($("grid"), { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+
   function sideDots() {
     document.querySelectorAll(".side-item[data-app]").forEach((a) => {
       const st = statusMap[a.dataset.app], dot = a.querySelector(".side-dot");
@@ -1575,6 +1763,25 @@
     $("svcSummary").textContent = (tracked.length ? `${up} of ${tracked.length} services running · ${apps.length} installed` : `${apps.length} installed`)
       + ($("svcSummary").dataset.upd || "");
     if (S.admin && updReady) paintUpdates();
+    renderGlance();
+  }
+
+  /* Overview: every app as a small chip with its state; a click opens the app */
+  const GL_WORD = { on: "Running", down: "Down", off: "Stopped", web: "Web app", "": "Checking" };
+  function renderGlance() {
+    const box = $("glance"); if (!box) return;
+    let up = 0, down = 0, tracked = 0;
+    const html = apps.map((a) => {
+      const st = statusMap[a.name];
+      const cls = !st ? (a.systemd ? "" : "web") : st.active ? "on" : st.enabled ? "down" : "off";
+      if (st) { tracked++; up += st.active ? 1 : 0; down += cls === "down" ? 1 : 0; }
+      const word = GL_WORD[cls], attrs = a.url ? `href="${esc(a.url)}" target="_blank" rel="noopener"` : "";
+      const tag = a.url ? "a" : "span";
+      return `<${tag} class="gl ${cls}" ${attrs} title="${esc(a.pretty_name)}: ${word}${cls === "down" ? " (enabled at boot, but not running)" : ""}">`
+        + `${iconHTML("app-icon gl-ico", a)}<span class="gl-name">${esc(a.pretty_name)}</span><span class="gl-st ${cls}">${word}</span></${tag}>`;
+    }).join("") || `<div class="empty">No apps installed yet</div>`;
+    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
+    $("glanceNote").textContent = tracked ? `${up} of ${tracked} services running${down ? ` · ${down} down` : ""} · ${apps.length} installed` : `${apps.length} installed`;
   }
 
   async function loadStatus() {
@@ -1618,7 +1825,8 @@
      their own updater, qBittorrent only says a newer version exists. One upgrade at a time, always
      after a confirmation; "Update all" works down the list one by one. */
   const upd = { data: null, timer: null, queue: [], dlg: null, prevJobs: {} };
-  const hist = { open: false, filter: "all", app: "", entries: [], expanded: null, back: null };
+  const hist = { filter: "all", app: "", entries: [], expanded: null, back: null };
+  const histOpen = () => page.cur === "updates" && !!$("histCard") && !$("histCard").hidden;
   updReady = true;
   const UPD_HOW = {
     autobrr: "The server runs swizzin's autobrr upgrade: it downloads the official release and restarts autobrr for each user (a few seconds). If autobrr doesn't come back up, the previous version is put back.",
@@ -1696,7 +1904,7 @@
     // step 1 drops the old version ("v4.0.20 →"), step 2 the words after the new one ("available")
     const over = (uv) => { const r = document.createRange(); r.selectNodeContents(uv);   // buttons don't report scrollWidth
       return r.getBoundingClientRect().width > uv.getBoundingClientRect().width + 1; };
-    document.querySelectorAll("#apps .upd .uv").forEach((uv) => {
+    document.querySelectorAll("#apps .upd .uv, #updList .upd .uv").forEach((uv) => {
       const row = uv.closest(".upd");
       row.classList.remove("tight", "tighter");
       if (!uv.querySelector(".vi, .vn, .hn")) return;
@@ -1706,7 +1914,8 @@
   }
   if (window.ResizeObserver) {
     let fitT;
-    new ResizeObserver(() => { clearTimeout(fitT); fitT = setTimeout(fitUpdRows, 80); }).observe($("apps"));
+    const ro = new ResizeObserver(() => { clearTimeout(fitT); fitT = setTimeout(fitUpdRows, 80); });
+    ro.observe($("apps")); if ($("updList")) ro.observe($("updList"));
   }
   // "x min ago" from a unix time (the other ago() above takes an age in seconds)
   function agoTs(t) {
@@ -1733,7 +1942,10 @@
     const ready = list.filter(([, a]) => inUpdateAll(a)).map(([n]) => n);
     $("updHead").hidden = !list.length && !d.supported;
     $("updPill").hidden = !avail; $("updPill").textContent = `${avail} update${avail === 1 ? "" : "s"}`;
-    $("updHist").hidden = !hasF("history");
+    $("histCard").hidden = !hasF("history");
+    updCounts(avail);
+    $("updNote").textContent = !d.supported && !list.length ? "Run box update on the server to enable update checks"
+      : d.checking ? "Checking every app now…" : d.checked ? `Checked ${agoTs(d.checked)} · the server checks every 6 hours` : "Not checked yet";
     const chk = $("updCheck");
     chk.disabled = d.checking || !d.supported; chk.textContent = d.checking ? "Checking…" : "Check now";
     chk.title = !d.supported ? "Run box update on the server to enable update checks" : d.cooldown && !d.checking ? `Checked recently; available again in ${Math.ceil(d.cooldown / 60)} min` : "Check every app for updates now";
@@ -1744,6 +1956,41 @@
     const sum = $("svcSummary"), extra = d.checked ? ` · updates checked ${agoTs(d.checked)}` : "";
     sum.dataset.upd = extra;
     sum.textContent = sum.textContent.replace(/ · updates checked .*$/, "") + extra;
+    renderUpdList();
+    renderInventory();
+  }
+  // how many updates wait: the top bar's Updates button, the sidebar and the Applications card
+  function updCounts(n) {
+    const t = $("topUpdN"); t.hidden = !n; t.textContent = n;
+    $("topUpd").setAttribute("aria-label", n ? `Updates: ${n} waiting` : "Updates");
+    const link = navLinks.find((a) => a.dataset.sec === "updates");
+    if (link) sideCount(link, n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
+    const a = $("appsUpd"); a.hidden = !n; a.textContent = `${n} update${n === 1 ? "" : "s"} →`;
+  }
+  // the Updates page: what waits, what's held, what's up to date; the same rows (and buttons) as the app cards
+  function renderUpdList() {
+    const box = $("updList"); if (!box || !upd.data) return;
+    const groups = { wait: [], held: [], ok: [] };
+    Object.keys(upd.data.apps).sort((x, y) => prettyApp2(x).localeCompare(prettyApp2(y))).forEach((n) => {
+      const r = updRow(n); if (!r) return;
+      groups[r.cls === "held" ? "held" : r.cls === "ok" ? "ok" : "wait"].push([n, r]);
+    });
+    const row = ([n, r]) => {
+      const p = apps.find((a) => a.name === n) || { name: n, pretty_name: prettyApp2(n), img: n };
+      return `<div class="ul-row" data-app="${esc(n)}">${iconHTML("app-icon ul-ico", p)}<span class="ul-name">${esc(prettyApp2(n))}</span><div class="upd ${r.cls}">${r.html}</div></div>`;
+    };
+    const head = (t, note) => `<div class="sub-head"><span>${t}</span><span class="muted">${note}</span></div>`;
+    const d = upd.data;
+    let html = groups.wait.length ? head("Waiting", `${groups.wait.length}`) + `<div class="ul-list">${groups.wait.map(row).join("")}</div>`
+      : `<p class="ul-empty">${!d.supported && !Object.keys(d.apps).length ? "Update checks start once the server has run <code>box update</code>." : d.checked ? "Every app is up to date." : "No update check yet: the server checks every 6 hours, or press Check now."}</p>`;
+    if (groups.held.length) html += head("Held", "kept at their version until you release them") + `<div class="ul-list">${groups.held.map(row).join("")}</div>`;
+    if (groups.ok.length) html += head("Up to date", `${groups.ok.length}`) + `<div class="ul-list">${groups.ok.map(row).join("")}</div>`;
+    if (box.dataset.sig === html) return;
+    const f = box.contains(document.activeElement) && document.activeElement.closest("[data-app]");
+    const key = f && [f.dataset.app, document.activeElement.dataset.upd];
+    box.dataset.sig = html; box.innerHTML = html;
+    if (key) { const again = box.querySelector(`[data-app="${CSS.escape(key[0])}"] [data-upd="${CSS.escape(key[1] || "")}"]`) || box.querySelector(`[data-app="${CSS.escape(key[0])}"] button`); if (again) again.focus({ preventScroll: true }); }
+    fitUpdRows();
   }
   function noteJobChanges() {
     Object.entries(upd.data.apps).forEach(([n, a]) => {
@@ -1751,7 +1998,7 @@
       const rbk = a.job && a.job.kind === "rollback";
       if (was === "running" && st === "done") toast(rbk ? `${prettyApp2(n)} rolled back and held` : `${prettyApp2(n)} updated to ${vtxt(a.installed)}`);
       if (was === "running" && st === "failed") toast(`${prettyApp2(n)} ${rbk ? "rollback" : "update"} failed`);
-      if (was === "running" && st !== "running" && hist.open) loadHistory();
+      if (was === "running" && st !== "running" && histOpen()) loadHistory();
       upd.prevJobs[n] = st;
     });
   }
@@ -1816,7 +2063,8 @@
     const a = upd.data && upd.data.apps[name], dlg = $("updDlg"), P = prettyApp2(name);
     if (!a && mode !== "all" && mode !== "hlog") return;
     const go = $("updGo"), link = $("updLink"), notes = $("updNotes");
-    upd.dlg = { mode, name, back: document.activeElement };
+    const ba = document.activeElement, bRow = ba && ba.closest && ba.closest("[data-app]");
+    upd.dlg = { mode, name, back: ba, backKey: bRow && ba.dataset.upd ? [bRow.closest("#updList") ? "#updList" : "#apps", bRow.dataset.app, ba.dataset.upd] : null };
     notes.classList.toggle("log", mode === "log" || mode === "hlog"); notes.textContent = "";
     link.hidden = true; go.hidden = false; go.disabled = !!(upd.data && upd.data.busy);
     $("updCancel").textContent = "Cancel";
@@ -1894,7 +2142,7 @@
       if (d.ok && action === "rollback") upd.prevJobs[name] = "running";
       toast(d.message || (d.ok ? "Done" : "Didn't work"));
       paintUpdates();
-      if (hist.open) loadHistory();
+      if (histOpen()) loadHistory();
     } catch (e) { toast(`Couldn't do that: ${e.message}`); }
     loadUpdates();
   }
@@ -1950,13 +2198,12 @@
       renderHistory();
     } catch (e) { $("uhList").innerHTML = `<p class="uh-empty">Couldn't load the history (${esc(e.message)}).</p>`; }
   }
-  function showHistory(on, app) {
-    const panel = $("updHistory"); if (!panel) return;
-    hist.open = on;
-    if (on && app !== undefined) hist.app = app || "";
-    panel.hidden = !on; $("apps").hidden = on; $("svcSearch").hidden = on;
-    const b = $("updHist"); b.textContent = on ? "← Apps" : "History"; b.setAttribute("aria-pressed", String(on));
-    if (on) loadHistory();
+  // the History action in an app's ⋯ dialog: the Updates page, scrolled to the history of that app
+  function showHistory(app) {
+    if (!$("histCard")) return;
+    hist.app = app || "";
+    go("updates", { target: $("histCard") });
+    loadHistory();
   }
   if (S.admin && S.api.updates && $("updHistory")) {
     $("updHistory").addEventListener("click", (e) => {
@@ -1972,29 +2219,31 @@
       if (m) { hist.expanded = hist.expanded === m.dataset.hid ? null : m.dataset.hid; renderHistory(); const again = $("uhList").querySelector(`[data-hid="${CSS.escape(m.dataset.hid)}"]`); if (again) again.focus(); }
     });
     $("uhApp").addEventListener("change", (e) => { hist.app = e.target.value; renderHistory(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && hist.open && $("updDlg").hidden && cmdk.el.hidden) showHistory(false); });
   }
   function closeUpd() {
     const dlg = $("updDlg"); if (dlg.hidden) return;
     dlg.hidden = true;
-    const back = upd.dlg && upd.dlg.back; upd.dlg = null;
+    const back = upd.dlg && upd.dlg.back, key = upd.dlg && upd.dlg.backKey; upd.dlg = null;
     if (back && back.isConnected) back.focus();
+    else if (key) { const f = document.querySelector(`${key[0]} [data-app="${CSS.escape(key[1])}"] [data-upd="${CSS.escape(key[2])}"]`); if (f) f.focus(); }
   }
   if (S.admin && S.api.updates) {
-    $("apps").addEventListener("click", (e) => {
+    // update rows on the app cards and on the Updates page: one set of actions and one dialog for both
+    const onUpdClick = (e) => {
       const b = e.target.closest("[data-upd]"); if (!b) return;
-      const name = b.closest(".app").dataset.app, act = b.dataset.upd;
+      const name = b.closest("[data-app]").dataset.app, act = b.dataset.upd;
       if (act === "release") { updAction("release", name); return; }
       openUpd({ log: "log", manage: "manage", rollback: "rollback" }[act] || "notes", name);
-    });
+    };
+    $("apps").addEventListener("click", onUpdClick);
+    $("updList").addEventListener("click", onUpdClick);
     $("updActs").addEventListener("click", (e) => {
       const b = e.target.closest("[data-dact]"); if (!b || !upd.dlg) return;
       const name = upd.dlg.name, act = b.dataset.dact;
       closeUpd();
-      if (act === "history") { showHistory(true, name); return; }
+      if (act === "history") { showHistory(name); return; }
       updAction(act, name);
     });
-    $("updHist").addEventListener("click", () => showHistory(!hist.open));
     $("updCheck").addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = "Checking…";
       try { const d = await updPost({ action: "check" }); upd.data = d; if (!d.ok) toast(d.message); paintUpdates(); }
@@ -2029,6 +2278,154 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) loadUpdates(); });
   }
 
+  /* ============================================================ server health (Overview)
+     The score, the areas and the list come from /api/health (core/health.py has the rules); this draws them.
+     Every state has a word as well as a colour. */
+  const H_STATE = { ok: ["good", "OK"], warn: ["warn", "Watch"], crit: ["crit", "Problem"], unknown: ["", "No data"] };
+  const H_LEVEL = { crit: ["✕", "Problem"], warn: ["!", "Watch"], info: ["i", "Note"] };
+  const AREA_SEC = { cpu: "performance", memory: "performance", drives: "storage", raid: "storage", space: "storage",
+    temps: "thermals", services: "services", fail2ban: "security" };
+  const health = { data: null, fresh: false };
+  const every_ = (sec) => (sec < 3600 ? `${sec / 60} min` : `${+(sec / 3600).toFixed(1)} h`);
+  // a count next to a sidebar page (and a dot on its icon when the sidebar is narrow)
+  function sideCount(link, n, label, level) {
+    const c = link.querySelector(".side-count"), dot = link.querySelector(".side-badge"); if (!c) return;
+    c.hidden = dot.hidden = !n; c.textContent = n || "";
+    c.className = "side-count" + (level ? " " + level : ""); dot.className = "side-badge" + (level ? " " + level : "");
+    link.title = secName(link.dataset.sec) + (n ? ` · ${label}` : "");
+    link.setAttribute("aria-label", secName(link.dataset.sec) + (n ? `, ${label}` : ""));
+  }
+  async function loadHealth() {
+    if (!S.admin || !S.api.health) return;
+    const fresh = health.fresh; health.fresh = false;
+    health.data = await getJSON(S.api.health + (fresh ? "?fresh=1" : ""));
+    renderHealth(health.data);
+  }
+  function renderHealth(h) {
+    const all = h.areas || [], items = h.attention || [], known = all.some((a) => a.state !== "unknown");
+    const lv = h.state === "crit" ? "crit" : h.state === "warn" ? "warn" : "good";
+    tween($("healthScore"), known ? h.score : null);
+    const arc = $("healthArc");
+    arc.style.strokeDashoffset = CIRC * (1 - (known ? h.score : 0) / 100);
+    arc.style.stroke = levelColor(lv); arc.style.filter = `drop-shadow(0 0 6px ${levelColor(lv)}88)`;
+    const badge = $("healthBadge");
+    badge.className = "badge " + (known ? lv : ""); badge.textContent = !known ? "" : lv === "good" ? "Healthy" : lv === "warn" ? "Needs a look" : "Needs attention";
+    const n = { crit: 0, warn: 0, info: 0 };
+    items.forEach((i) => { n[i.level] = (n[i.level] || 0) + 1; });
+    $("healthNote").textContent = `Checked ${agoTs(h.t)} · ${all.filter((a) => a.state !== "unknown").length} of ${all.length} areas reporting`;
+    const bad = all.filter((a) => a.state === "crit"), watch = all.filter((a) => a.state === "warn");
+    const names = (l) => l.map((a) => a.name.toLowerCase()).join(", ");
+    $("healthSum").textContent = !known ? "The panel can't read this server's health yet."
+      : bad.length ? `Problem with ${names(bad)}${watch.length ? `; keep an eye on ${names(watch)}` : ""}.`
+      : watch.length ? `Keep an eye on ${names(watch)}. Everything else is fine.`
+      : "Everything the panel can see is fine.";
+    $("healthAreas").innerHTML = all.map((a) => {
+      const [cls, word] = H_STATE[a.state] || H_STATE.unknown, sec = AREA_SEC[a.id];
+      return `<li><a class="ha" href="#/${sec}" title="${esc(a.name)}: ${esc(word)} · ${esc(a.text)} (opens ${esc(secName(sec))})">`
+        + `<span class="ha-dot ${cls}" aria-hidden="true"></span><span class="ha-name">${esc(a.name)}</span><span class="ha-text">${esc(a.text)}</span>`
+        + `<span class="ha-state ${cls}">${word}</span></a></li>`;
+    }).join("");
+    // needs attention: worst first, each with the page that has the details
+    $("attnNote").textContent = !items.length ? "Nothing needs a look right now"
+      : [n.crit && `${n.crit} problem${n.crit > 1 ? "s" : ""}`, n.warn && `${n.warn} to watch`, n.info && `${n.info} note${n.info > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
+    const list = $("attnList"), html = items.length ? items.map((i) => {
+      const [ico, word] = H_LEVEL[i.level] || H_LEVEL.info;
+      return `<li class="at ${esc(i.level)}"><span class="at-ico" aria-hidden="true">${ico}</span>`
+        + `<div class="at-main"><b><span class="sr">${word}: </span>${esc(i.title)}</b><p>${esc(i.detail)}</p></div>`
+        + `<a class="pill pop-mini at-go" href="#/${esc(i.section)}" aria-label="Open ${esc(secName(i.section))}">${esc(secName(i.section))} →</a></li>`;
+    }).join("") : `<li class="at-none"><span class="at-ok" aria-hidden="true">✓</span><span>Everything the panel checks looks fine: drives, arrays, space, temperatures, memory, services and its data sources.</span></li>`;
+    if (list.dataset.sig !== html) { list.dataset.sig = html; list.innerHTML = html; }
+    renderSources(h.sources || []);
+    const ov = navLinks.find((a) => a.dataset.sec === "overview");
+    if (ov) sideCount(ov, n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
+    if (page.cur === "system") buildDiag();
+  }
+  const SRC_WORD = { ok: "", warn: "late", crit: "stopped", unknown: "no data yet" };
+  function renderSources(list) {
+    const late = list.filter((x) => x.state === "warn" || x.state === "crit").length;
+    $("srcNote").textContent = !list.length ? "None installed yet" : late ? `${late} of ${list.length} late: their cards show older numbers` : `All ${list.length} up to date`;
+    const html = list.length ? list.map((x) => {
+      const [cls] = H_STATE[x.state] || H_STATE.unknown, word = SRC_WORD[x.state];
+      return `<li class="src" title="${esc(x.name)} · ${esc(x.unit)}${word ? " · " + esc(word) : ""}"><span class="ha-dot ${cls}" aria-hidden="true"></span>`
+        + `<span class="src-name">${esc(x.name)}</span><span class="src-age ${cls}">${x.age_s == null ? "no data yet" : esc(ago(x.age_s))}${word && x.age_s != null ? ` · ${word}` : ""}</span>`
+        + `<span class="src-every">every ${esc(every_(x.every_s))}</span></li>`;
+    }).join("") : `<li class="empty">The panel's background collectors aren't installed: run <code>box update</code> on the server.</li>`;
+    const box = $("srcList");
+    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
+  }
+
+  /* ------------------------------------------------------------ diagnostics
+     A plain-text summary to paste into a support request: versions, health, what needs attention, the data
+     sources and the specifications. IP addresses and user names are taken out; the host name stays. */
+  const pad = (t, n) => (t + " ".repeat(n)).slice(0, Math.max(n, t.length));
+  function scrubDiag(t) {
+    t = t.replace(/\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/g, "[IPv4]")
+      // full (8 groups) or shortened with "::"; never a clock time like 14:32:05 (no lookbehind: older Safari)
+      .replace(/(^|[\s(=,;[])((?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?)(?=$|[\s\]),;/%])/gim, "$1[IPv6]")
+      .replace(/\/home\/[^/\s)]+/g, "/home/[user]");
+    if (S.user && S.user.length > 1) t = t.replace(new RegExp(`\\b${S.user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "[user]");
+    return t;
+  }
+  function diagText() {
+    const L = [], h = health.data, d = specsData || {}, v = d.versions || {};
+    const host = hostName || d.hostname || $("host").textContent;
+    L.push(`swizzin panel diagnostics · ${host} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`);
+    if (d.versions) L.push(`Panel ${verText(v.panel) || "unknown"} · swizzin ${verText(v.swizzin) || "unknown"} · Python ${v.python || "?"}`);
+    if (sys) L.push(`${sys.os} · kernel ${sys.kernel} ${sys.arch || ""}`.trim() + (lastLive ? ` · up ${dur(lastLive.uptime)}` : ""));
+    L.push("");
+    if (h) {
+      L.push(`Health ${h.score}/100`);
+      (h.areas || []).forEach((a) => L.push(`  ${pad(a.name, 13)} ${pad((H_STATE[a.state] || H_STATE.unknown)[1], 8)} ${a.text}`));
+      L.push("", "Needs attention");
+      if (!(h.attention || []).length) L.push("  nothing");
+      (h.attention || []).forEach((i) => L.push(`  [${i.level}] ${i.title}. ${i.detail}`));
+      L.push("", "Data sources");
+      if (!(h.sources || []).length) L.push("  none installed");
+      (h.sources || []).forEach((x) => L.push(`  ${pad(x.name, 16)} ${pad(x.age_s == null ? "no data yet" : ago(x.age_s), 12)} every ${every_(x.every_s)}${x.state !== "ok" ? " · " + (SRC_WORD[x.state] || x.state) : ""}`));
+    } else L.push("Health: not loaded yet");
+    L.push("", "Specifications");
+    if (specsText) specsText.split("\n").forEach((l) => L.push("  " + l));
+    else L.push("  not loaded yet");
+    // the host name is kept even when it contains the user name
+    return L.join("\n").split(host).map(scrubDiag).join(host);
+  }
+  function buildDiag() { const pre = $("diagText"); if (pre) pre.textContent = diagText(); }
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (_) { /* plain http: the old way below */ }
+    const ta = document.createElement("textarea");
+    ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  async function copyDiag() {
+    const t = diagText(); buildDiag();
+    toast(await copyText(t) ? "Diagnostics copied: no IP addresses or user names" : "Couldn't copy: select the text on the System page instead");
+  }
+  // Refresh: every card's loader runs now instead of at its next turn
+  async function refreshAll() {
+    const b = $("refreshBtn");
+    if (b) { b.disabled = true; b.classList.add("spin"); }
+    health.fresh = true;
+    loops.forEach((run) => run());
+    if (S.api.updates) loadUpdates();
+    if (specsData) loadSpecs();
+    if (histOpen()) loadHistory();
+    setTimeout(() => { if (b) { b.disabled = false; b.classList.remove("spin"); } toast("Refreshed"); }, 700);
+  }
+  if (S.admin) {
+    $("refreshBtn").addEventListener("click", refreshAll);
+    $("diagBtn").addEventListener("click", copyDiag);
+    $("diagCopy").addEventListener("click", copyDiag);
+    onSection("security", () => requestAnimationFrame(fitF2bList));
+    onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
+    onSection("services", () => requestAnimationFrame(fitUpdRows));
+    onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
+    onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); buildDiag(); });
+  }
+
   /* ============================================================ command palette (Ctrl+K)
      Everything the page can do, by typing: open an app, jump to a card, start / stop / restart a
      service, switch theme, run the speed test, copy the IP. Stopping or restarting asks for a
@@ -2048,13 +2445,23 @@
       if (st.active) add("Services", `Stop ${a.pretty_name}`, doIt("disable", "Stopped and disabled"), { confirm: true, hint: "stops and disables at boot" });
       else add("Services", `Start ${a.pretty_name}`, doIt("enable", "Started and enabled"), { hint: "starts and enables at boot" });
     });
-    document.querySelectorAll("main section.card:not([hidden]) h2").forEach((h) => {
+    SECS.forEach((x) => add("Pages", `Go to ${x.name}`, () => go(x.id), { hint: x.id === page.cur ? "this page" : x.desc }));
+    document.querySelectorAll("main section.card[data-section]:not([hidden]) h2").forEach((h) => {
       const sec = h.closest("section"), name = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
-      if (name) add("Go to", name, () => { sec.scrollIntoView({ behavior: "smooth", block: "start" }); sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash"); });
+      const on = sec.dataset.section.split(" "), where = on.includes(page.cur) ? page.cur : on[0];
+      if (name) add("Go to", name, () => go(where, { target: sec }), { hint: secName(where) });
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
-      add("Server", "Run speed test", () => { document.querySelector('[data-pop="popSpecs"]').click(); setTimeout(() => { const b = $("speedRun"); if (b && !b.disabled) runSpeed(b); }, 400); }, { hint: "M-Lab, about 20 s" });
+      add("Server", "Run speed test", async () => {
+        go("network", { target: $("speedCard") });
+        await loadSpeed();
+        const b = $("speedCard").querySelector("[data-speedrun]");
+        if (b && !b.disabled) runSpeed(b); else if (speed && speed.cooldown > 0) toast(`The speed test is available again in ${Math.ceil(speed.cooldown / 60)} min`);
+      }, { hint: "M-Lab, about 20 s" });
+      add("Server", "Copy diagnostics", copyDiag, { hint: "no IP addresses or user names" });
+      add("Server", "Refresh every card", refreshAll);
+      if (S.api.updates) add("Server", "Check for app updates", () => { go("updates"); const b = $("updCheck"); if (b && !b.disabled) b.click(); });
       add("Server", "Copy IPv4 address", () => { const b = document.querySelector('[data-copy="ip4"]'); if (b && !b.hidden) b.click(); });
     }
     [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { SKY.setMode(m); savePrefs(); }));
@@ -2222,15 +2629,29 @@
   /* ============================================================ loops */
   // Loops slow down 5x in a hidden tab. Coming back runs each slowed loop at once instead of leaving the
   // page up to 25 minutes stale.
-  const wakers = [];
+  // Refresh runs every loop at once (one that's already running just finishes).
+  const wakers = [], loops = [];
   function every(ms, fn) {
-    let t, slow = false;
-    const run = async () => { slow = false; try { await fn(); } catch (e) { console.warn(e); } slow = document.hidden; t = setTimeout(run, slow ? ms * 5 : ms); };
-    wakers.push(() => { if (slow) { clearTimeout(t); run(); } });
+    let t, slow = false, busy = false;
+    const run = async () => {
+      clearTimeout(t); if (busy) return;
+      busy = true; slow = false;
+      try { await fn(); } catch (e) { console.warn(e); }
+      busy = false; slow = document.hidden; t = setTimeout(run, slow ? ms * 5 : ms);
+    };
+    wakers.push(() => { if (slow) run(); });
+    loops.push(run);
     run(); return () => clearTimeout(t);
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wakers.forEach((w) => w()); });
   renderApps();
+  // the page in the address, or the first one (an unknown address is replaced, so Back doesn't return to it)
+  {
+    const first = secFromHash();
+    if (!first && location.hash) history.replaceState(null, "", location.pathname + location.search + "#/" + SECS[0].id);
+    showSection(first || SECS[0].id);
+    setTimeout(() => { page.booted = true; checkEmpty(); }, 4000);
+  }
   every(10000, loadStatus);
   if (S.quota) every(60000, loadQuota);
   if (S.admin) {
@@ -2247,9 +2668,11 @@
     every(60000, loadF2b);
     every(60000, loadUptime);
     every(60000, loadMedia);
+    every(30000, loadHealth);
+    setTimeout(() => { if (!specsData) loadSpecs(); }, 1500);   // the inventory, the speed test's port speed, diagnostics
     if (S.api.updates) loadUpdates();
     loadPlex.recheck = true;
     every(5000, loadPlex);
-    setInterval(tickClock, 1000);
+    setInterval(() => { tickClock(); liveState(); }, 1000);
   }
 })();

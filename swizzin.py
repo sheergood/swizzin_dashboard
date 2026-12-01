@@ -121,6 +121,7 @@ import core.ipcountry as ipcountry
 import core.uptime as uptime
 import core.arr as arr
 import core.updates as updates
+import core.health as health
 
 #Prepare the background threads
 thread = None
@@ -490,6 +491,17 @@ def api_updates(user):
     if name is not None:
         return {"app": name[:40], "log": updates.log(app.config, name[:40])}
     return updates.status(app.config)
+
+@app.route('/api/health')
+@htpasswd.required
+@_api
+def api_health(user):
+    """Overview: health score, status per area, what needs attention and how fresh each collector's data is
+    (core/health.py; cached 20 s, ?fresh=1 from the Refresh button)."""
+    def names():
+        return {p["name"]: p["pretty_name"] for p in generate_page_list(user)}
+    return health.get(app.config, get_mounts(), lambda: apps_status(user), names,
+                      fresh=flask.request.args.get("fresh") == "1")
 
 @app.route('/api/uptime')
 @htpasswd.required
