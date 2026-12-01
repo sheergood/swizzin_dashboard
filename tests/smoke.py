@@ -30,7 +30,10 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/fail2ban", True), ("/api/weather?lat=1&lon=2", True), ("/apps/status", True),
                          ("/api/specs", True), ("/api/plex", True), ("/api/procs", True), ("/api/speedtest", True), ("/api/media", True), ("/api/uptime", True), ("/api/fail2ban", True), ("/api/diskuse", True),
                          ("/api/temps", True), ("/api/temps?range=30d", True), ("/api/health", True), ("/api/health?fresh=1", True), ("/api/temps?range=../../x", True),
-                         ("/api/metrics", True), ("/api/metrics?range=7d&series=cpu,net", True), ("/api/metrics?range=5m&end=1700000000", True)]:
+                         ("/api/metrics", True), ("/api/metrics?range=7d&series=cpu,net", True), ("/api/metrics?range=5m&end=1700000000", True),
+                         ("/api/apps/overview", True), ("/api/apps/overview?filter=stopped&q=x&sort=mem&desc=1&page=9&per=25", True),
+                         ("/api/apps/overview?filter=../../x&per=abc", True), ("/api/apps/catalogue", True), ("/api/streaming", True),
+                         ("/api/streaming?history=1", True), ("/api/streaming?history=1&days=abc", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
@@ -114,6 +117,17 @@ checks.append(("GET /api/metrics answers with available + span", ("available" in
 checks.append(("GET /api/metrics without its database explains", bool(m.get("available") or m.get("message")), True))
 checks.append(("GET /api/metrics bad range", client.get("/api/metrics?range=../../etc", headers=auth).status_code, 400))
 checks.append(("GET /api/metrics without auth", client.get("/api/metrics").status_code in (401, 302), True))
+# App Dashboard / Streaming Dashboard: admin only, never an error page, the shape the pages read
+checks.append(("GET /api/apps/overview without auth", client.get("/api/apps/overview").status_code in (401, 302), True))
+checks.append(("GET /api/streaming without auth", client.get("/api/streaming").status_code in (401, 302), True))
+o = client.get("/api/apps/overview?per=25", headers=auth).get_json()
+checks.append(("GET /api/apps/overview shape", sorted(k for k in o if k in ("rows", "counts", "summary", "quota", "page", "per")),
+               ["counts", "page", "per", "quota", "rows", "summary"]))
+c = client.get("/api/apps/catalogue", headers=auth).get_json()
+checks.append(("GET /api/apps/catalogue lists apps with commands", bool(c.get("apps")) and all(a["installed"] or a["command"].startswith("sudo box install ") for a in c["apps"]), True))
+s_ = client.get("/api/streaming", headers=auth).get_json()
+checks.append(("GET /api/streaming shape", sorted(k for k in s_ if k in ("plex", "servers", "stats")), ["plex", "servers", "stats"]))
+checks.append(("GET /api/streaming never sends the Plex token", "X-Plex-Token" not in client.get("/api/streaming", headers=auth).get_data(as_text=True), True))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want
