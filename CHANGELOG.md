@@ -3,6 +3,57 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-38] — Dec 1 2026
+
+### Added
+- **Pages.** The panel is split into pages, listed under "Monitor" at the top of the sidebar: Overview,
+  Services, Performance, Storage, Thermals, Network, Security, Updates and System. Each has a heading that says
+  what's on it. The page is in the address (`#/storage`), so Back, Forward, reload and bookmarks land on it, and
+  Ctrl+K has a "Go to" entry for each page. A glass highlight slides to the page you pick; it works in the narrow
+  sidebar (icons, with the name on hover) and in the phone menu, which closes once you pick.
+- **Server health** (Overview): a score out of 100 and a line per area: CPU, memory, drives, RAID, disk space,
+  temperatures, services and fail2ban. Each says OK, Watch, Problem or No data, and opens its page. The rules are
+  written out at the top of `core/health.py`. In short:
+  - Problem: a drive whose own SMART check says FAILED, a degraded or inactive array, a filesystem 95% full or
+    full within 30 days, a sensor at its limit, or 95% of memory in use.
+  - Watch: reallocated, pending or uncorrectable sectors, SSD wear of 90% or more, an array rebuilding or
+    resyncing, full within 90 days, a sensor within 10°C of its limit, 90% of memory in use, a 15-minute load of
+    twice the threads, an app that's enabled but not running, or fail2ban not running.
+  - Things the panel can't see (no SMART on a virtual machine, no sensors, no RAID) show as "No data" and never
+    lower the score. Updates never lower it either.
+- **Needs attention** (Overview): every problem and warning, worst first, with what it is and a button to the page
+  with the details. Waiting updates and a recent restart are listed as notes.
+- **Data sources** (Overview and System): each background collector (SMART, temperatures, disk history, disk
+  scan, fail2ban, host info, the update check and vnStat), when it last ran and how often it should. One that's
+  more than 3 runs late is marked late and listed under Needs attention, with the timer to check. A collector
+  that isn't installed isn't listed.
+- **Applications at a glance** (Overview): every app as a small tile with its state; a click opens the app.
+- **Updates page:** the updates waiting, the apps you've held and the ones that are up to date, each with the
+  same Update, Release, roll back and hold buttons and dialog as the app cards, and the update history below
+  them. The ⋯ dialog's History button opens it filtered to that app.
+- **System page:** an inventory (host name, OS, kernel, board, BIOS, when the server started, the panel's and
+  swizzin's release and commit, Python, and each app's version from the update check), the hardware list from
+  Specs, and Diagnostics.
+- **Copy diagnostics** (top bar, System page, Ctrl+K): a plain-text summary of the versions, health, what needs
+  attention, the data sources and the specifications, for a support request. IP addresses and user names are
+  left out; the host name stays. It works on plain http too.
+- **Speed test** on the Network page, as well as in Specs and Ctrl+K: the same test and result.
+- **Top bar:** a Live mark with the server's time (it says "Paused" when numbers stop arriving), Refresh (every
+  card at once), Copy diagnostics and Updates with the number waiting.
+- `/api/health` (admin only), cached for 20 seconds.
+
+### Changed
+- Cards rise into place when a page opens, numbers count to their new value, and a card lifts a little with a
+  soft sheen when you point at it. All of it stops with "reduce motion" or with Ambient motion off in the menu.
+- Applications: Check now, Update all and History moved to the Updates page; the card links there with the
+  number of updates waiting.
+- The sidebar's "Dashboard" link is replaced by the page list.
+- Processes and Plex only refresh while their page is open, as before when their card was scrolled out of view.
+- Users on a shared server see Overview, Apps and (with quotas) Storage.
+
+### Fixed
+- Data transferred: the top value of the 7-day chart no longer overlaps the "Last 7 days" heading.
+
 ## [sheergood-37] — Dec 1 2026
 
 ### Fixed (with swizzin's sheergood-26/27)
