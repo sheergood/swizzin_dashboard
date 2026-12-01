@@ -3,6 +3,41 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-40] — Dec 1 2026
+
+### Fail2Ban Protection
+- **Fail2Ban Protection is its own page now** (`#/fail2ban`; `#/security` still opens it), replacing the Security card.
+  At the top: whether fail2ban is protecting the server, when swizzin's collector last reported (Live while it's
+  under 5 minutes old), a 24 h / 7 d / 30 d window for every windowed figure, and **Configure**.
+- **Permanent record** (all-time, never resets): how many different addresses fail2ban has ever banned, the
+  permanent bans in force, and the date of the first ban recorded. It comes from swizzin's new ban record, which
+  keeps every ban even after fail2ban forgets it.
+- **Live & recent activity**: banned right now, bans in the window, the busiest jail and the number of different
+  addresses, each with ⓘ saying what it counts.
+- **Active bans**: every address banned right now with its country and flag, jail, when it was banned (point at it
+  for the exact time), when the ban ends (or *permanent*), the failures behind it, and **Unban**. Search by the
+  start of an address, a country (its name in your language, or its code) or a jail; 10, 25 or 50 rows a page.
+  The search and paging run on the server, so a server with thousands of bans stays quick.
+- **Bans by country** (different addresses per country in the window, with the leading country's share),
+  **Top blocked IPs** (most bans in the window, searchable and paged), **Access-vector breakdown** (bans per jail in
+  the window next to what each jail blocks now; pick a jail to open its settings) and **Ban events** (per hour for
+  24 hours, per day in your own time zone for 7 and 30 days, stacked by jail).
+- **Jails**: every jail with banned / failing now, bans in the window, since fail2ban started and all-time, ban
+  time, find time and max retry in plain units ("1 h", "permanent"), filter and backend.
+- **Configure**: change a jail's ban time, find time and max retry (checked as you type: 1 minute to 365 days, or
+  permanent; 1 to 100 failures), add addresses or networks to the never-ban list for the web jails and SSH (or remove them)
+  (networks no wider than /8, or /32 for IPv6), and ban an address in a jail by hand. Every change asks first;
+  fail2ban checks the new settings and reloads only that jail, and the old ones come back if it doesn't accept them.
+  An unban or a ban shows straight away, before the collector's next run.
+- The panel never bans the address you're using it from (it reads it from nginx's headers, trusted only from the
+  server itself), and says which address that is.
+- Clear messages instead of an empty page when fail2ban isn't installed or isn't running, when swizzin's collector
+  isn't there yet or is too old for this page (run `box update`), when the ban record is busy, and when the panel
+  isn't allowed to make changes yet (`box update` adds the rule for swizzin's `panel-f2b` helper).
+- For developers: `/api/f2b?range=24h|7d|30d&tz=`, `/api/f2b/active?q=&cc=&page=&per=`,
+  `/api/f2b/top?range=&q=&cc=&page=&per=`, `/api/f2b/ignore` and `POST /api/f2b/action`
+  (`unban`, `ban`, `set`, `ignore_add`, `ignore_remove`); logic in `core/f2b.py`, tests in `tests/test_f2b.py`.
+
 ## [sheergood-39] — Dec 1 2026
 
 ### Added
