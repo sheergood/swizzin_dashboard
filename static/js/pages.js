@@ -5,8 +5,7 @@
   "use strict";
   const S = window.SWZ, P = S.pages;
   if (S.admin) {
-    P.register({ id: "services", group: "apps", order: 10, icon: "apps", title: "Applications",
-      subtitle: "Your apps: start, stop and restart them, their last 24 hours, and the download queue." });
+    // Applications (#/services) is now the App Dashboard (page-apps.js), which keeps the old address
     P.register({ id: "storage", group: "system", order: 40, icon: "disk", title: "Storage & RAID",
       subtitle: "Filesystems, how fast they fill, what's using them, arrays, and each drive's health." });
     P.register({ id: "thermals", group: "system", order: 50, icon: "thermo", title: "Thermals",

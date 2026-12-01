@@ -824,6 +824,57 @@ def start_netperf_scheduler():
     the holder of the lock file acts (core/netperf.py)."""
     if app.config.get('NETPERF_SCHEDULER', True):
         netperf.ensure_scheduler(app.config, socketio.start_background_task)
+# --- App Dashboard and Streaming Dashboard ---
+import core.appdash as appdash
+import core.streaming as streaming
+
+@app.route('/api/apps/overview')
+@htpasswd.required
+@_api
+def api_apps_overview(user):
+    """App Dashboard (core/appdash.py): installed apps with state, version, address, CPU / memory of their
+    service and 24 h uptime. ?filter=all|running|stopped|updates &q= &sort=name|status|category|version|cpu|mem
+    &desc=1 &page= &per=10|25|50. Start / stop / restart stay on POST /apps/service."""
+    a = flask.request.args
+    rows = appdash.overview(app.config, user, flask.request.host, lambda: generate_page_list(user),
+                            lambda: apps_status(user), lambda: updates.status(app.config),
+                            lambda names: uptime.report(app.config, names))
+    out = appdash.query(rows, a.get("filter"), a.get("q"), a.get("sort"), a.get("desc") == "1",
+                        a.get("page"), a.get("per"))
+    appdash.with_icons(out["rows"], os.path.join(app.static_folder, 'img', 'apps'))
+    out["summary"] = appdash.summary(rows)
+    appdash.with_icons(out["summary"]["download_clients"], os.path.join(app.static_folder, 'img', 'apps'))
+    try:
+        names = htpasswd.users.users()
+    except Exception:
+        names = [user]
+    out["quota"] = appdash.quotas(names)
+    out["t"] = int(time.time())
+    return out
+
+@app.route('/api/apps/catalogue')
+@htpasswd.required
+@_api
+def api_apps_catalogue(user):
+    """Every app swizzin can install, installed or not, with the `sudo box install <app>` to run."""
+    c = appdash.catalogue(urls={p["name"]: p["url"] for p in generate_page_list(user) if p.get("url")})
+    appdash.with_icons(c["apps"], os.path.join(app.static_folder, 'img', 'apps'), key="name")
+    return c
+
+@app.route('/api/streaming')
+@htpasswd.required
+@_api
+def api_streaming(user):
+    """Streaming Dashboard (core/streaming.py): Plex sessions, libraries, recently added, servers.
+    ?history=1 [&days=1..30]: Plex watch history instead."""
+    a = flask.request.args
+    if a.get("history") == "1":
+        try:
+            days = min(max(int(a.get("days", streaming.HISTORY_DAYS)), 1), 30)
+        except ValueError:
+            days = streaming.HISTORY_DAYS
+        return streaming.history(app.config, days)
+    return streaming.get(app.config)
 
 
 def _uptime_loop():

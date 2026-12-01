@@ -284,7 +284,7 @@
       <div id="plexList"></div>
     </section>
 
-    <section class="glass card" data-span="12" id="mediaCard" data-section="services" hidden>
+    <section class="glass card" data-span="12" id="mediaCard" data-section="media" hidden>
       <div class="card-head">
         <div><h2>Media queue</h2><p class="muted" id="mediaNote">–</p></div>
         <div class="media-links" id="mediaLinks"></div>
@@ -418,7 +418,8 @@
     </section>
 
     {% if admin %}
-    <section class="glass card" data-span="12" id="uptimeCard" data-section="services" hidden>
+    <div data-page-slot="apps"></div>
+    <section class="glass card" data-span="12" id="uptimeCard" data-section="apps" hidden>
       <div class="card-head">
         <div><h2>App uptime</h2><p class="muted" id="uptimeNote">Last 24 hours · checked every minute</p></div>
         <span class="legend up-legend"><span><i class="uc ok"></i>Running</span><span><i class="uc part"></i>Partly down</span><span><i class="uc down"></i>Down</span><span><i class="uc off"></i>Stopped on purpose / no data</span></span>
