@@ -539,6 +539,60 @@ def api_uptime(user):
         installed = None
     return uptime.report(app.config, installed)
 
+# --- Fail2Ban Protection ---
+import core.f2b as f2b
+
+def _f2b_you():
+    """The addresses the admin is browsing from (behind nginx: X-Real-IP / X-Forwarded-For, trusted only
+    from loopback). The panel never bans these."""
+    return f2b.client_addresses(flask.request.environ, flask.request.headers)
+
+@app.route('/api/f2b')
+@htpasswd.required
+@_api
+def api_f2b(user):
+    """Fail2Ban Protection page (core/f2b.py): ?range=24h|7d|30d &tz=<minutes east of UTC, for daily buckets>"""
+    a = flask.request.args
+    return f2b.summary(app.config, a.get("range"), f2b.tz_offset(a.get("tz")), you=_f2b_you())
+
+@app.route('/api/f2b/active')
+@htpasswd.required
+@_api
+def api_f2b_active(user):
+    """Every ban in force, searched and paged here: ?q=&cc=CN,TW&page=&per=10|25|50"""
+    a = flask.request.args
+    return f2b.active_page(app.config, a.get("q"), a.get("cc"), a.get("page"), a.get("per"))
+
+@app.route('/api/f2b/top')
+@htpasswd.required
+@_api
+def api_f2b_top(user):
+    """Addresses with the most ban events in the range: ?range=&q=&cc=&page=&per="""
+    a = flask.request.args
+    return f2b.top_page(app.config, a.get("range"), a.get("q"), a.get("cc"), a.get("page"), a.get("per"))
+
+@app.route('/api/f2b/ignore')
+@htpasswd.required
+@_api
+def api_f2b_ignore(user):
+    """The panel's never-ban list, from panel-f2b ignore list."""
+    return f2b.ignore_list(app.config)
+
+@app.route('/api/f2b/action', methods=['POST'])
+@htpasswd.required
+@_api
+def api_f2b_action(user):
+    """{action: unban|ban|set|ignore_add|ignore_remove, ip, jail, key, value, net} -> panel-f2b via sudo."""
+    if not _same_site_xhr():
+        return {"error": "forbidden"}, 403
+    data = flask.request.get_json(silent=True)
+    body, status = f2b.action(app.config, data if isinstance(data, dict) else {}, _f2b_you())
+    app.logger.warning("fail2ban %s by %s: %s", (data or {}).get("action") if isinstance(data, dict) else "?", user,
+                       body.get("message") or body.get("error"))
+    # a refused or failed change is an answer, not a broken request: the page reads ok/error (status in the body)
+    body["status"] = status
+    return body, 200
+
 
 def _uptime_loop():
     """Once a minute: which installed apps are running (for the 24-hour uptime strips)."""
