@@ -216,7 +216,7 @@
     const speed = ui.card({ id: "ovSpeed", span: 4, icon: "speed", tone: "green", title: "Network performance",
       subtitle: "The last speed test from this server to the nearest M-Lab site",
       info: "Measured on the server (not in your browser) with M-Lab's ndt7 test, only when you start it. Each test moves a few GB.",
-      tools: `<a class="pill pop-mini" href="#/network">Network →</a>` });
+      tools: `<a class="pill pop-mini" href="#/netperf">Network Performance →</a>` });
     speed.body.innerHTML = `<div class="st st-card st-compact" data-speedtest><span class="muted">…</span></div>`;
     const net = ui.card({ id: "ovNet", span: 4, icon: "network", tone: "blue", title: "Network live", subtitle: "Throughput on the main interface, every 2 seconds",
       info: "Bytes received (down) and sent (up) per second on the interface with the default route." });

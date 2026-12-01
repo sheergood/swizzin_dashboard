@@ -743,6 +743,88 @@ def api_hardware_action(user):
     app.logger.info("hardware action %s %s by %s: %s", act, value if act != "drop-caches" else "",
                     user, body.get("message"))
     return body, status
+# --- Network Performance and Network ---
+import core.netperf as netperf
+import core.netinfo as netinfo
+
+def _int_arg(name, default):
+    try:
+        return int(flask.request.args.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+@app.route('/api/netperf', methods=['GET', 'POST'])
+@htpasswd.required
+@_api
+def api_netperf(user):
+    """Speed tests (core/netperf.py, core/speedtest.py).
+    GET: state, schedule and one page of history (?page=&per=&trigger=manual|scheduled); ?only=run (the
+    running test and its console); ?chart=7d|30d|90d|365d|all (down/up/latency over time); ?servers=1
+    (M-Lab servers on offer for the picker, &fresh=1 to ask again).
+    POST {"action": "run", "server": null|"<machine>"} | {"action": "schedule", "enabled", "interval_h", "retention_d"}"""
+    a = flask.request.args
+    if flask.request.method == 'POST':
+        if not _same_site_xhr():
+            return {"error": "forbidden"}, 403
+        data = flask.request.get_json(silent=True)
+        data = data if isinstance(data, dict) else {}
+        action = data.get('action')
+        if action == 'run':
+            server = data.get('server')
+            ok, msg = netperf.run(app.config, server if isinstance(server, str) and server else None)
+            app.logger.info("speed test %s by %s: %s", "started" if ok else "refused", user, msg)
+            out = {"run": netperf.run_state(app.config)}
+            out["ok"], out["message"] = ok, msg
+            return out
+        if action == 'schedule':
+            res, err = netperf.save_schedule(app.config, data)
+            if err:
+                return {"error": err}, 400
+            app.logger.info("speed test schedule saved by %s", user)
+            st = netperf.state(app.config, _int_arg('page', 1), _int_arg('per', netperf.PER_PAGE), a.get('trigger'))
+            st["ok"], st["removed"] = True, res["removed"]
+            return st
+        return {"error": "unknown action"}, 400
+    if a.get('only') == 'run':
+        return {"run": netperf.run_state(app.config), "now": int(time.time())}
+    if a.get('chart') is not None:
+        c = netperf.chart(app.config, a.get('chart'))
+        return ({"chart": c} if c else ({"error": "range must be 7d, 30d, 90d, 365d or all"}, 400))
+    if a.get('servers') is not None:
+        return netperf.servers(app.config, fresh=a.get('fresh') == '1')
+    return netperf.state(app.config, _int_arg('page', 1), _int_arg('per', netperf.PER_PAGE), a.get('trigger'))
+
+@app.route('/api/netperf/history.csv')
+@htpasswd.required
+def api_netperf_csv(user):
+    """Every test in the history as CSV, oldest first (admin only)."""
+    if not _is_admin(user):
+        return flask.jsonify({"error": "forbidden"}), 403
+    try:
+        body = netperf.to_csv(netperf.history(app.config).since())
+    except Exception as e:
+        app.logger.exception("speed test CSV failed")
+        return flask.jsonify({"error": "{}: {}".format(type(e).__name__, e)}), 500
+    r = flask.Response(body, mimetype='text/csv')
+    r.headers['Content-Disposition'] = 'attachment; filename="swizzin-speedtests-{}.csv"'.format(time.strftime('%Y-%m-%d'))
+    r.headers['Cache-Control'] = 'no-store'
+    return r
+
+@app.route('/api/netinfo')
+@htpasswd.required
+@_api
+def api_netinfo(user):
+    """The main interface (link, MTU, MAC, addresses, gateways, counters) and vnStat's hourly, daily, monthly
+    and top-day tables (core/netinfo.py; vnStat cached 60 s, ?fresh=1 from the Refresh button)."""
+    return netinfo.get(fresh=flask.request.args.get('fresh') == '1')
+
+def start_netperf_scheduler():
+    """The speed test schedule's checker. Started by the server entry points (below, and wsgi.py), not on
+    import, so tests and tools that import the panel don't run it. Every panel process starts one; only
+    the holder of the lock file acts (core/netperf.py)."""
+    if app.config.get('NETPERF_SCHEDULER', True):
+        netperf.ensure_scheduler(app.config, socketio.start_background_task)
+
 
 def _uptime_loop():
     """Once a minute: which installed apps are running (for the 24-hour uptime strips)."""
@@ -1008,6 +1090,7 @@ def logout(user):
 if __name__ == '__main__':
     if app.config.get('UPTIME_SAMPLER', True):
         socketio.start_background_task(_uptime_loop)
+    start_netperf_scheduler()
     socketio.run(app, host=app.config['HOST'], port=app.config['PORT'])
 
     #app.run(debug=True,host='0.0.0.0', port=8333)

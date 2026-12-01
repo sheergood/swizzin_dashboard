@@ -34,7 +34,9 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/hardware/detail", True), ("/api/hardware/detail?fresh=1", True), ("/api/hardware/raid", True),
                          ("/api/diagnostics", True), ("/api/diagnostics?advanced=1", True), ("/api/diagnostics?format=txt", True),
                          ("/api/diagnostics?format=zip", True), ("/api/users", True), ("/api/inventory", True), ("/api/apt", True),
-                         ("/api/power", True), ("/api/logs", True), ("/api/logs?name=panel", True)]:
+                         ("/api/power", True), ("/api/logs", True), ("/api/logs?name=panel", True),
+                         ("/api/netperf", True), ("/api/netperf?page=3&per=5&trigger=scheduled", True), ("/api/netperf?only=run", True),
+                         ("/api/netperf?chart=30d", True), ("/api/netperf/history.csv", True), ("/api/netinfo", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
@@ -146,6 +148,23 @@ r = client.post("/api/power", headers=xhr, json={"action": "reboot", "confirm": 
 checks.append(("POST /api/power reboot without the host name", (r.status_code, r.get_json().get("ok")), (200, False)))
 checks.append(("POST /api/apt without XHR", client.post("/api/apt", headers=auth, json={"action": "refresh"}).status_code, 403))
 checks.append(("POST /api/apt bad action", client.post("/api/apt", headers=xhr, json={"action": "dist-upgrade"}).status_code, 400))
+# Network Performance: own XHR only, validated schedule, never without a login
+checks.append(("GET /api/netperf without auth", client.get("/api/netperf").status_code in (401, 302), True))
+checks.append(("GET /api/netinfo without auth", client.get("/api/netinfo").status_code in (401, 302), True))
+checks.append(("GET /api/netperf/history.csv without auth", client.get("/api/netperf/history.csv").status_code in (401, 302), True))
+checks.append(("POST /api/netperf without XHR", client.post("/api/netperf", headers=auth, json={"action": "run"}).status_code, 403))
+checks.append(("POST /api/netperf bad action", client.post("/api/netperf", headers=xhr, json={"action": "rm"}).status_code, 400))
+checks.append(("POST /api/netperf bad schedule", client.post("/api/netperf", headers=xhr, json={"action": "schedule", "interval_h": 999}).status_code, 400))
+r = client.post("/api/netperf", headers=xhr, json={"action": "schedule", "enabled": False, "interval_h": 12, "retention_d": 30})
+checks.append(("POST /api/netperf schedule saved", (r.status_code, (r.get_json() or {}).get("schedule", {}).get("interval_h")), (200, 12)))
+r = client.post("/api/netperf", headers=xhr, json={"action": "run", "server": "../../etc"})
+checks.append(("POST /api/netperf bad server refused", (r.status_code, (r.get_json() or {}).get("ok")), (200, False)))
+checks.append(("GET /api/netperf bad chart range", client.get("/api/netperf?chart=1y", headers=auth).status_code, 400))
+n = client.get("/api/netperf", headers=auth).get_json()
+checks.append(("GET /api/netperf shape", all(k in n for k in ("run", "schedule", "history", "next_run", "scheduler", "summary")), True))
+checks.append(("GET /api/netperf/history.csv is CSV", client.get("/api/netperf/history.csv", headers=auth).mimetype, "text/csv"))
+ni = client.get("/api/netinfo", headers=auth).get_json()
+checks.append(("GET /api/netinfo shape", sorted(ni), ["iface", "t", "vnstat"]))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

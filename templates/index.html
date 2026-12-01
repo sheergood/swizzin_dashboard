@@ -221,7 +221,9 @@
       <div class="tile-foot"><span id="memUsed">–</span><span id="swapUsed">swap –</span></div>
     </section>
 
-    <section class="glass tile liquid" id="tNet" data-span="3" data-section="network">
+    <!-- tNet, netCard, trafficCard and speedCard are on no page any more (data-section=""): Network
+         (page-network.js) and Network Performance (page-netperf.js) replaced them. glass.js still fills them. -->
+    <section class="glass tile liquid" id="tNet" data-span="3" data-section="">
       <div class="tile-head"><span class="label">Network</span><span class="muted" id="netIface"></span></div>
       <div class="tile-body net-now">
         <div><span class="key"><i class="dot s1"></i>Down</span><b id="netRx">–</b></div>
@@ -255,7 +257,7 @@
     </section>
 
     <!-- Network detail -->
-    <section class="glass card" data-span="7" id="netCard" data-section="network">
+    <section class="glass card" data-span="7" id="netCard" data-section="">
       <div class="card-head">
         <div><h2>Throughput</h2><p class="muted">Last 3 minutes · <span id="netIface2">–</span></p></div>
         <div class="legend"><span><i class="dot s1"></i>Download</span><span><i class="dot s2"></i>Upload</span></div>
@@ -293,7 +295,7 @@
       </div>
     </section>
 
-    <section class="glass card" data-span="12" id="trafficCard" data-section="network">
+    <section class="glass card" data-span="12" id="trafficCard" data-section="">
       <div class="card-head">
         <div><h2>Data transferred</h2><p class="muted" id="trafficNote">Loading vnstat history…</p></div>
         <div class="seg" role="tablist" aria-label="Last 7 days view">
@@ -318,7 +320,7 @@
       </div>
     </section>
 
-    <section class="glass card" data-span="4" id="speedCard" data-section="network">
+    <section class="glass card" data-span="4" id="speedCard" data-section="">
       <div class="card-head"><div><h2>Speed test</h2><p class="muted">From the server to the nearest M-Lab site, only when you start it</p></div></div>
       <div class="st st-card" data-speedtest><span class="muted">…</span></div>
     </section>

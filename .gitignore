@@ -24,3 +24,9 @@ lastseen.json.tmp
 audit.jsonl
 audit.jsonl.1
 audit.jsonl.2
+netperf.json
+netperf.json.tmp
+netperf.sqlite3
+netperf.sqlite3-journal
+.netperf-scheduler.lock
+.speedtest.lock

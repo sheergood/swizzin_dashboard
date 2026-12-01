@@ -1230,6 +1230,7 @@
     clearTimeout(speedTimer);
     speedTimer = setTimeout(loadSpeed, ms);
   }
+  S.reloadSpeed = () => loadSpeed();       // Network Performance calls this when a test ends
   async function loadSpeed() {
     try { speed = await getJSON(S.api.speedtest); }
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
@@ -2323,12 +2324,7 @@
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
-      add("Server", "Run speed test", async () => {
-        go("network", { target: $("speedCard") });
-        await loadSpeed();
-        const b = $("speedCard").querySelector("[data-speedrun]");
-        if (b && !b.disabled) runSpeed(b); else if (speed && speed.cooldown > 0) toast(`The speed test is available again in ${Math.ceil(speed.cooldown / 60)} min`);
-      }, { hint: "M-Lab, about 20 s" });
+      // "Run speed test" comes from Network Performance (page-netperf.js)
       add("Server", "Copy diagnostics", copyDiag, { hint: "no IP addresses or user names" });
       add("Server", "Refresh every card", refreshAll);
       if (S.api.updates) add("Server", "Check for app updates", () => { go("updates"); const b = $("updCheck"); if (b && !b.disabled) b.click(); });
