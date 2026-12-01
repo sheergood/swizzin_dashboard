@@ -539,6 +539,167 @@ def api_uptime(user):
         installed = None
     return uptime.report(app.config, installed)
 
+# --- System: diagnostics, users, inventory, system packages (APT), power, logs, audit log ---
+import core.audit as audit
+import core.diag as diag
+import core.users as users
+import core.inventory as inventory
+import core.apt as aptpkg
+import core.power as power
+import core.logs as logs
+
+audit.configure(app.config)        # audit.jsonl next to prefs.json; other panel code calls audit.record(...)
+diag.install_ring()                # the panel's newest warnings and errors, for Diagnostics and the log viewer
+
+@app.after_request
+def _note_last_seen(r):
+    """Users page "last seen": a signed-in request notes its user's time, at most once a minute per user
+    (core/users.py). Only the time is kept; never the address. Never affects the response."""
+    try:
+        a = flask.request.authorization
+        if a and a.username and r.status_code < 400 and users.due(a.username) and _valid_basic():
+            users.touch(app.config, a.username)
+    except Exception:
+        pass
+    return r
+
+def _admin_file(fn):
+    """Like _api for routes that may answer with a file (text, zip) instead of JSON."""
+    @functools.wraps(fn)
+    def wrapper(user, *a, **k):
+        if not _is_admin(user):
+            return flask.jsonify({"error": "forbidden"}), 403
+        try:
+            out = fn(user, *a, **k)
+            if isinstance(out, flask.Response):
+                return out
+            if isinstance(out, tuple):
+                return flask.jsonify(out[0]), out[1]
+            return flask.jsonify(out)
+        except Exception as e:
+            app.logger.exception("panel api %s failed", flask.request.path)
+            return flask.jsonify({"error": "{}: {}".format(type(e).__name__, e)}), 500
+    return wrapper
+
+def _diag_ctx(user, fresh=False):
+    def names():
+        return {p["name"]: p["pretty_name"] for p in generate_page_list(user)}
+    try:
+        h = health.get(app.config, get_mounts(), lambda: apps_status(user), names, fresh=fresh)
+    except Exception:
+        h = None
+    try:
+        mounts = get_mounts()
+    except Exception:
+        mounts = []
+    return {"cfg": app.config, "host": power.hostname(), "mounts": mounts, "health": h}
+
+@app.route('/api/diagnostics')
+@htpasswd.required
+@_admin_file
+def api_diagnostics(user):
+    """The diagnostics report (core/diag.py): ?format=json (default) | txt | zip, &advanced=1 for full detail,
+    &share=1 for the JSON with addresses and user names taken out (txt and zip always are), &download=1."""
+    a = flask.request.args
+    fmt_ = a.get('format', 'json')
+    if fmt_ not in ('json', 'txt', 'zip'):
+        return {"error": "format must be json, txt or zip"}, 400
+    report = diag.collect(_diag_ctx(user, a.get('fresh') == '1'), advanced=a.get('advanced') == '1')
+    names = diag.scrub_names(htpasswd.users.users())
+    stamp = time.strftime('%Y%m%d-%H%M', time.gmtime(report["t"]))
+    base = "swizzin-diagnostics-{}-{}".format(re.sub(r'[^A-Za-z0-9.-]', '', report.get("host") or "server")[:40], stamp)
+    if fmt_ == 'json':
+        if a.get('share') == '1' or a.get('download') == '1':
+            report = diag.shareable(report, names)
+        if a.get('download') == '1':
+            r = flask.Response(flask.json.dumps(report, indent=1), mimetype='application/json')
+            r.headers['Content-Disposition'] = 'attachment; filename="{}.json"'.format(base)
+            return r
+        return report
+    if fmt_ == 'txt':
+        r = flask.Response(diag.text(diag.shareable(report, names)), mimetype='text/plain')
+        if a.get('download') == '1':
+            r.headers['Content-Disposition'] = 'attachment; filename="{}.txt"'.format(base)
+    else:
+        r = flask.Response(diag.bundle(report, names), mimetype='application/zip')
+        r.headers['Content-Disposition'] = 'attachment; filename="{}.zip"'.format(base)
+    r.headers['Cache-Control'] = 'no-store'
+    return r
+
+@app.route('/api/users')
+@htpasswd.required
+@_api
+def api_users(user):
+    """Panel logins with role, last seen and quota; the server's people accounts (core/users.py)."""
+    return users.get(app.config, htpasswd.users.users(), admin_user, bool(app.config['SHAREDSERVER']))
+
+@app.route('/api/inventory')
+@htpasswd.required
+@_api
+def api_inventory(user):
+    """OS, kernel and the versions of core software (core/inventory.py; cached 10 min, ?fresh=1 asks again)."""
+    return inventory.get(fresh=flask.request.args.get('fresh') == '1')
+
+@app.route('/api/apt', methods=['GET', 'POST'])
+@htpasswd.required
+@_api
+def api_apt(user):
+    """System packages (core/apt.py). GET: the upgradable list, refresh / upgrade state (?log=1 adds the upgrade's
+    log, ?fresh=1 lists again). POST {"action": "refresh"} | {"action": "upgrade", "count": n confirmed}."""
+    if flask.request.method == 'POST':
+        if not _same_site_xhr():
+            return {"error": "forbidden"}, 403
+        data = flask.request.get_json(silent=True)
+        data = data if isinstance(data, dict) else {}
+        action = data.get('action')
+        if action == 'refresh':
+            ok, msg = aptpkg.refresh(app.config, user)
+        elif action == 'upgrade':
+            n = data.get('count')
+            ok, msg = aptpkg.upgrade(app.config, user, n if isinstance(n, int) and not isinstance(n, bool) else None)
+        else:
+            return {"error": "unknown action"}, 400
+        st = aptpkg.status(app.config, with_log=True)
+        st["ok"], st["message"] = ok, msg
+        return st
+    a = flask.request.args
+    return aptpkg.status(app.config, fresh=a.get('fresh') == '1', with_log=a.get('log') == '1')
+
+@app.route('/api/power', methods=['GET', 'POST'])
+@htpasswd.required
+@_api
+def api_power(user):
+    """A pending restart / power-off (core/power.py). POST {"action": "reboot"|"poweroff", "confirm": host name}
+    or {"action": "cancel"}."""
+    if flask.request.method == 'POST':
+        if not _same_site_xhr():
+            return {"error": "forbidden"}, 403
+        data = flask.request.get_json(silent=True)
+        data = data if isinstance(data, dict) else {}
+        action = data.get('action')
+        if action not in power.ACTIONS:
+            return {"error": "unknown action"}, 400
+        ok, msg, st = power.act(app.config, action, user, str(data.get('confirm') or '')[:255])
+        out = dict(st or power.status(app.config))
+        out["ok"], out["message"] = ok, msg
+        return out
+    return power.status(app.config, fresh=flask.request.args.get('fresh') == '1')
+
+@app.route('/api/logs')
+@htpasswd.required
+@_api
+def api_logs(user):
+    """Without ?name: the logs the viewer offers. ?name=<log>&tail=<lines>[&offset=<from>]: its end, or what
+    was added after offset (follow mode). Names only, from core/logs.py's own list: never a path."""
+    a = flask.request.args
+    name = a.get('name')
+    if not name:
+        return {"logs": logs.available(app.config)}
+    out = logs.read(app.config, name[:60], a.get('tail', 200), a.get('offset'))
+    if out.get("error") == "Unknown log":
+        return out, 404
+    return out
+
 
 # --- Hardware Health & Software RAID ---
 import core.hwdetail as hwdetail

@@ -2212,7 +2212,6 @@
     if (list.dataset.sig !== html) { list.dataset.sig = html; list.innerHTML = html; }
     renderSources(h.sources || []);
     S.nav.badge("overview", n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
-    if (page.cur === "system") buildDiag();
   }
   const SRC_WORD = { ok: "", warn: "late", crit: "stopped", unknown: "no data yet" };
   function renderSources(list) {
@@ -2229,41 +2228,19 @@
   }
 
   /* ------------------------------------------------------------ diagnostics
-     A plain-text summary to paste into a support request: versions, health, what needs attention, the data
-     sources and the specifications. IP addresses and user names are taken out; the host name stays. */
-  const pad = (t, n) => (t + " ".repeat(n)).slice(0, Math.max(n, t.length));
-  function scrubDiag(t) {
-    t = t.replace(/\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/g, "[IPv4]")
-      // full (8 groups) or shortened with "::"; never a clock time like 14:32:05 (no lookbehind: older Safari)
-      .replace(/(^|[\s(=,;[])((?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?)(?=$|[\s\]),;/%])/gim, "$1[IPv6]")
-      .replace(/\/home\/[^/\s)]+/g, "/home/[user]");
-    if (S.user && S.user.length > 1) t = t.replace(new RegExp(`\\b${S.user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "[user]");
-    return t;
+     The plain-text summary behind every "Copy diagnostics" button is built by the server (core/diag.py,
+     /api/diagnostics?format=txt): versions, the system, services, health and the audit log, with IP addresses
+     and user names taken out (the host name stays). The Diagnostics page (page-diagnostics.js) shows the same
+     report. */
+  let diagCache = { t: 0, text: "" };
+  async function diagText() {
+    if (Date.now() - diagCache.t < 30000 && diagCache.text) return diagCache.text;
+    const r = await fetch(S.url("api/diagnostics?format=txt"), { credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } });
+    if (r.status === 401) { location.reload(); throw new Error("auth"); }
+    if (!r.ok) throw new Error(String(r.status));
+    diagCache = { t: Date.now(), text: await r.text() };
+    return diagCache.text;
   }
-  function diagText() {
-    const L = [], h = health.data, d = specsData || {}, v = d.versions || {};
-    const host = hostName || d.hostname || $("host").textContent;
-    L.push(`swizzin panel diagnostics · ${host} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`);
-    if (d.versions) L.push(`Panel ${verText(v.panel) || "unknown"} · swizzin ${verText(v.swizzin) || "unknown"} · Python ${v.python || "?"}`);
-    if (sys) L.push(`${sys.os} · kernel ${sys.kernel} ${sys.arch || ""}`.trim() + (lastLive ? ` · up ${dur(lastLive.uptime)}` : ""));
-    L.push("");
-    if (h) {
-      L.push(`Health ${h.score}/100`);
-      (h.areas || []).forEach((a) => L.push(`  ${pad(a.name, 13)} ${pad((H_STATE[a.state] || H_STATE.unknown)[1], 8)} ${a.text}`));
-      L.push("", "Needs attention");
-      if (!(h.attention || []).length) L.push("  nothing");
-      (h.attention || []).forEach((i) => L.push(`  [${i.level}] ${i.title}. ${i.detail}`));
-      L.push("", "Data sources");
-      if (!(h.sources || []).length) L.push("  none installed");
-      (h.sources || []).forEach((x) => L.push(`  ${pad(x.name, 16)} ${pad(x.age_s == null ? "no data yet" : ago(x.age_s), 12)} every ${every_(x.every_s)}${x.state !== "ok" ? " · " + (SRC_WORD[x.state] || x.state) : ""}`));
-    } else L.push("Health: not loaded yet");
-    L.push("", "Specifications");
-    if (specsText) specsText.split("\n").forEach((l) => L.push("  " + l));
-    else L.push("  not loaded yet");
-    // the host name is kept even when it contains the user name
-    return L.join("\n").split(host).map(scrubDiag).join(host);
-  }
-  function buildDiag() { const pre = $("diagText"); if (pre) pre.textContent = diagText(); }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); return true; } catch (_) { /* plain http: the old way below */ }
     const ta = document.createElement("textarea");
@@ -2275,8 +2252,18 @@
     return ok;
   }
   async function copyDiag() {
-    const t = diagText(); buildDiag();
-    toast(await copyText(t) ? "Diagnostics copied: no IP addresses or user names" : "Couldn't copy: select the text on the System page instead");
+    let ok = false;
+    try {
+      // the text arrives after the click: a ClipboardItem holding the promise keeps the click's permission (Safari)
+      if (!(Date.now() - diagCache.t < 30000) && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": diagText().then((t) => new Blob([t], { type: "text/plain" })) })]);
+        ok = true;
+      } else ok = await copyText(await diagText());
+    } catch (_) {
+      try { ok = await copyText(await diagText()); } catch (e) { ok = false; }
+    }
+    toast(ok ? "Diagnostics copied: no IP addresses or user names" : "Couldn't copy: download the .txt on the Diagnostics page instead");
+    return ok;
   }
   // Refresh: every card's loader runs now instead of at its next turn
   async function refreshAll() {
@@ -2293,14 +2280,13 @@
   if (S.admin) {
     $("refreshBtn").addEventListener("click", refreshAll);
     $("diagBtn").addEventListener("click", copyDiag);
-    $("diagCopy").addEventListener("click", copyDiag);
     onSection("security", () => requestAnimationFrame(fitF2bList));
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
     onSection("services", () => requestAnimationFrame(fitUpdRows));
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
-    onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); buildDiag(); });
+    onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); });
     onSection("overview", () => loadSpeed());
-    S.refresh = refreshAll; S.copyDiag = copyDiag;
+    S.refresh = refreshAll; S.copyDiag = copyDiag; S.copyText = copyText;
   }
 
   /* ============================================================ command palette (Ctrl+K)

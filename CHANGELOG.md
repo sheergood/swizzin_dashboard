@@ -32,6 +32,40 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
   called out; a rebuild, resync or scrub shows progress, speed and time left. Empty slots are listed too.
 - A member's name opens that drive's SMART detail on Storage & RAID, and Storage links back. The menu shows a
   badge when an array is degraded or rebuilding.
+### Diagnostics, Users, Logs, System Inventory, system packages, restart
+- **Diagnostics** (new page): one report about the panel and the server, in groups you open and close —
+  *Application* (panel and swizzin release and commit, Python and its libraries, when the panel started, its
+  memory, how it's set up, its data folder), *System* (OS, kernel, CPU, memory, swap, load, each disk, uptime,
+  virtualization, time sync and time zone, the hardware), *Services* (nginx, the panel, fail2ban, PHP and every
+  swizzin timer with its last run and whether that run failed; how fresh each collector's data is), *Health*
+  and *Audit*. **Advanced** adds package versions, the kernel command line, sysctl settings, mounts and the
+  panel's own recent warnings. Copy, **.txt**, **.json** and **Bundle** (a .zip with both and the panel's recent
+  log lines) leave out IP addresses and user names; **Full detail** turns Advanced on and opens everything.
+  "Copy diagnostics" in the top bar and in Ctrl+K now copies this same report.
+- **Quick actions** on Diagnostics: refresh everything, copy diagnostics, view logs, check for updates,
+  restart or shut down the server. Next to them, the panel's latest actions from its new audit log.
+- **Restart and shut down** from the panel: you type the server's host name to confirm, the server goes down
+  one minute later (anyone logged in gets a warning naming you), and a banner on every page says when, with
+  **Cancel**. A restart scheduled from a shell shows the banner too. Refused while a package or app upgrade runs.
+- **System packages** on the Updates page: the Debian/Ubuntu packages with an update waiting (installed and
+  new version, repository, security updates marked), searchable and paged, with **Refresh list** (apt-get
+  update, in the background) and **Update packages** (apt-get upgrade as its own job: never removes a package,
+  keeps your config files) with its output live. Says when a restart is needed to finish, and which packages
+  are waiting on it. An upgrade cut off by a restart shows as interrupted.
+- **Users** (new page): the panel's logins with their role, when each was last seen and, on a shared server
+  with quotas, their disk use; the server's own accounts (user id 1000 and up) with their shell and whether
+  they can sign in to the panel; who used the panel lately. Last seen keeps only the time, at most once a
+  minute: no addresses.
+- **Logs** (new page): the panel's own warnings, the system packages upgrade, APT history, dpkg, failed panel
+  logins and each app upgrade's output, with follow mode, a filter, wrap, copy and save. `#/logs/apt-upgrade`
+  opens one directly.
+- **System Inventory** gains a **Software** card: OS, kernel and the version of nginx, PHP, Python, sqlite3,
+  fail2ban, vnStat, smartmontools, FFmpeg, MediaInfo, Mono, .NET, Java, Node.js, Docker, Redis, MariaDB,
+  rclone, WireGuard, OpenSSL, OpenSSH, git, curl, systemd, sudo, quota tools, mdadm and ZFS, or "Not
+  installed". Checked every 10 minutes, or now with its refresh button.
+- Restarting, shutting down, refreshing and upgrading packages need `box update` on the server once (it adds
+  the panel's permission for swizzin's new panel-power and panel-apt helpers); until then the buttons say so
+  and the package list is still read without root.
 
 ## [sheergood-39] — Dec 1 2026
 

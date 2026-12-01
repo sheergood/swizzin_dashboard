@@ -18,7 +18,7 @@
     P.register({ id: "updates", group: "system", order: 80, icon: "download", title: "Updates",
       subtitle: "App updates waiting, apps held at their version, and everything that changed." });
     P.register({ id: "system", group: "system", order: 90, icon: "server", title: "System Inventory",
-      subtitle: "What this server is and runs, its background collectors, and a summary to share." });
+      subtitle: "What this server is and runs: its hardware, software versions and background collectors." });
     P.alias("fail2ban", "security");
     P.alias("cpu", "performance");
     P.alias("inventory", "system");

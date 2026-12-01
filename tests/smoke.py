@@ -31,7 +31,10 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/specs", True), ("/api/plex", True), ("/api/procs", True), ("/api/speedtest", True), ("/api/media", True), ("/api/uptime", True), ("/api/fail2ban", True), ("/api/diskuse", True),
                          ("/api/temps", True), ("/api/temps?range=30d", True), ("/api/health", True), ("/api/health?fresh=1", True), ("/api/temps?range=../../x", True),
                          ("/api/metrics", True), ("/api/metrics?range=7d&series=cpu,net", True), ("/api/metrics?range=5m&end=1700000000", True),
-                         ("/api/hardware/detail", True), ("/api/hardware/detail?fresh=1", True), ("/api/hardware/raid", True)]:
+                         ("/api/hardware/detail", True), ("/api/hardware/detail?fresh=1", True), ("/api/hardware/raid", True),
+                         ("/api/diagnostics", True), ("/api/diagnostics?advanced=1", True), ("/api/diagnostics?format=txt", True),
+                         ("/api/diagnostics?format=zip", True), ("/api/users", True), ("/api/inventory", True), ("/api/apt", True),
+                         ("/api/power", True), ("/api/logs", True), ("/api/logs?name=panel", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
@@ -128,6 +131,21 @@ checks.append(("POST /api/hardware/action bad governor refused", r.get_json().ge
 r = client.post("/api/prefs", headers=xhr, json={"hw_hidden": ["throttle", "../x"]})
 checks.append(("POST /api/prefs keeps valid hidden notices only", r.get_json().get("hw_hidden"), ["throttle"]))
 checks.append(("GET /api/hardware/detail carries hidden notices", client.get("/api/hardware/detail", headers=auth).get_json().get("hidden"), ["throttle"]))
+# System pages: admin only, no login refused, POSTs need our XHR, logs by name only, exports scrubbed
+for path in ("/api/diagnostics", "/api/users", "/api/inventory", "/api/apt", "/api/power", "/api/logs"):
+    checks.append(("GET {} without auth".format(path), client.get(path).status_code in (401, 302), True))
+checks.append(("GET /api/diagnostics shape", [g["id"] for g in client.get("/api/diagnostics", headers=auth).get_json()["groups"]],
+               ["application", "system", "services", "health", "audit"]))
+checks.append(("GET /api/diagnostics bad format", client.get("/api/diagnostics?format=exe", headers=auth).status_code, 400))
+checks.append(("GET /api/diagnostics txt leaves out the user name", b"smoke" in client.get("/api/diagnostics?format=txt", headers=auth).data, False))
+checks.append(("GET /api/logs path refused", client.get("/api/logs?name=../../etc/passwd", headers=auth).status_code, 404))
+checks.append(("GET /api/users counts the login", client.get("/api/users", headers=auth).get_json()["counts"]["dashboard"], 1))
+checks.append(("POST /api/power without XHR", client.post("/api/power", headers=auth, json={"action": "cancel"}).status_code, 403))
+checks.append(("POST /api/power bad action", client.post("/api/power", headers=xhr, json={"action": "halt"}).status_code, 400))
+r = client.post("/api/power", headers=xhr, json={"action": "reboot", "confirm": "not-this-host"})
+checks.append(("POST /api/power reboot without the host name", (r.status_code, r.get_json().get("ok")), (200, False)))
+checks.append(("POST /api/apt without XHR", client.post("/api/apt", headers=auth, json={"action": "refresh"}).status_code, 403))
+checks.append(("POST /api/apt bad action", client.post("/api/apt", headers=xhr, json={"action": "dist-upgrade"}).status_code, 400))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want
