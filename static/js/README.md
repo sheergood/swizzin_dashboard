@@ -89,9 +89,11 @@ module may also put its container where it wants with `<div data-page-slot="<id>
 const ch = new SWZ.TimeChart(el, {
   id: "f2b-bans",                 // remembers which legend entries are switched off
   label: "Bans per hour",         // for screen readers
-  unit: "count",                  // "pct" | "bytes" | "rate" (bytes/s) | "load" | "count"
+  unit: "count",                  // "pct" | "bytes" | "rate" (bytes/s) | "load" | "count" | "mbps" | "ms"
   height: 200, max: null,         // a fixed top (100 for pct), or null to scale
   stacked: false, legend: true, compact: false,
+  points: false,                  // separate readings at uneven times (speed tests): dots, no gap breaks, no "averages"
+  when: null,                     // (t, i) => tooltip title, e.g. "14:00–15:00" for an hourly total
   series: [{ key: "bans", name: "Bans", color: "--c1", type: "area", peak: null, dash: false, info: "…" }],
   refLines: [{ value: 16, label: "16 threads" }],
 });

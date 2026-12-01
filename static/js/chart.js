@@ -15,6 +15,10 @@
     rate: { axis: (v) => (v ? fmt.bytes(v, 0) + "/s" : "0"), full: (v) => (v == null ? "–" : `${fmt.rate(v)} · ${fmt.bits(v)}`), csv: "bytes/s" },
     load: { axis: (v) => (v >= 10 ? Math.round(v) : +v.toFixed(1)) + "", full: (v) => fmt.load(v), csv: "load" },
     count: { axis: (v) => Math.round(v) + "", full: (v) => fmt.num(v), csv: "count" },
+    // speed tests: megabits per second (decimal, as links are sold) and milliseconds
+    mbps: { axis: (v) => (v >= 1000 ? +(v / 1000).toFixed(2) + " Gbit/s" : +v.toFixed(v && v < 10 ? 1 : 0) + " Mbit/s"),
+      full: (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " Gbit/s" : (v >= 100 ? Math.round(v) : (+v).toFixed(1)) + " Mbit/s"), csv: "Mbit/s" },
+    ms: { axis: (v) => +v.toFixed(v && v < 10 ? 1 : 0) + " ms", full: (v) => (v == null ? "–" : (+v).toFixed(1) + " ms"), csv: "ms" },
   };
 
   // a round axis top and step: binary for bytes, decimal otherwise; about 4 gridlines
@@ -72,7 +76,8 @@
   /* ============================================================ TimeChart
      new SWZ.TimeChart(element, {
        id, label, unit: "pct"|"bytes"|"rate"|"load"|"count", height: 200, max: 100 (fixed top) | null,
-       stacked: false, legend: true, compact: false,
+       stacked: false, legend: true, compact: false, points: false (separate readings at uneven times, e.g. speed
+       tests: a dot on each, the line never breaks, the tooltip doesn't call them averages),
        series: [{ key, name, color: "--c-user", type: "area"|"line", peak: "cpu_total_max", dash: false, info }],
        refLines: [{ value, label }], onHover(t|null) })
      .setData({ t: [...unix], data: { key: [...] }, step }, [start, end])   .append(t, { key: v }, [start, end])
@@ -101,6 +106,7 @@
       this.gPeak = el("g", { class: "tc-peaks" }, svg);
       this.gArea = el("g", { class: "tc-areas" }, svg);
       this.gLine = el("g", { class: "tc-lines" }, svg);
+      this.gDots = el("g", { class: "tc-dots" }, svg);
       this.gRef = el("g", { class: "tc-ref" }, svg);
       this.gX = el("g", { class: "tc-x" }, svg);
       this.gCur = el("g", { class: "tc-cursor" }, svg);
@@ -180,7 +186,7 @@
     geom() {
       const W = this.plot.clientWidth, H = this.plot.clientHeight;
       const c = this.o.compact;
-      const left = c ? 0 : this.o.unit === "rate" ? 66 : this.o.unit === "bytes" ? 58 : 38;
+      const left = c ? 0 : this.o.unit === "rate" ? 66 : this.o.unit === "mbps" ? 78 : this.o.unit === "bytes" ? 58 : this.o.unit === "ms" ? 48 : 38;
       return { W, H, l: left, r: c ? 0 : 8, t: c ? 4 : 10, b: c ? 2 : 22 };
     }
     // y value of each visible series at index i (stacked: the running total)
@@ -248,7 +254,7 @@
         return `<line x1="${g.l}" x2="${g.W - g.r}" y1="${y}" y2="${y}"/><text x="${g.W - g.r - 4}" y="${y - 5}">${esc(r.label)}</text>`;
       }).join("");
       // series: segments break at gaps (collector stopped) and missing values
-      const gap = Math.max(f.step || 5, 2) * 2.6;
+      const gap = this.o.points ? Infinity : Math.max(f.step || 5, 2) * 2.6;
       const segs = [];
       let s0 = 0;
       for (let i = 1; i <= n; i++) if (i === n || f.t[i] - f.t[i - 1] > gap) { segs.push([s0, i - 1]); s0 = i; }
@@ -287,6 +293,14 @@
         if (p.peak) p.peak.setAttribute("d", peak || "M0,0");
         if (stacked) below = s.key;
       });
+      let dots = "";
+      if (this.o.points && n <= 800) this.visible().forEach((s) => {
+        for (let i = 0; i < n; i++) {
+          const v = st[i][s.key];
+          if (v != null) dots += `<circle cx="${X(f.t[i]).toFixed(1)}" cy="${Y(v).toFixed(1)}" r="${n > 120 ? 2 : 3}" style="fill:var(${s.color})"/>`;
+        }
+      });
+      this.gDots.innerHTML = dots;
       this.drawCursor();
       this.plot.setAttribute("aria-label", this.summary());
     }
@@ -355,8 +369,8 @@
     }
     tipHTML(i) {
       const f = this.frame, U = UNIT[this.o.unit], t = f.t[i];
-      const when = (f.step || 5) < 60 ? F_FULLS.format(new Date(t * 1000)) : F_FULL.format(new Date(t * 1000));
-      let h = `<div class="t-title">${esc(when)}${f.step > 5 ? ` · ${esc(stepWord(f.step).replace(" averages", " average"))}` : ""}</div>`;
+      const when = (f.step || 5) < 60 && !this.o.points ? F_FULLS.format(new Date(t * 1000)) : F_FULL.format(new Date(t * 1000));
+      let h = `<div class="t-title">${esc(this.o.when ? this.o.when(t, i) : when)}${f.step > 5 && !this.o.points ? ` · ${esc(stepWord(f.step).replace(" averages", " average"))}` : ""}</div>`;
       let total = 0, any = false;
       this.visible().forEach((s) => {
         const v = (f.data[s.key] || [])[i];
