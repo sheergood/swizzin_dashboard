@@ -29,6 +29,9 @@ The web panel for [sheergood/swizzin](https://github.com/sheergood/swizzin). It'
 ## What it shows
 
 - **Server:** CPU, memory, network throughput, Plex now playing, and the media queue.
+- **Telemetry history:** CPU (user, system, iowait…) and load, memory and swap, network and disk I/O
+  from 5 minutes to 30 days, with live charts, zoom, earlier/later and CSV download. Kept by swizzin's
+  metrics collector (5-second samples).
 - **Drives and storage:** SMART health, wear and live I/O, and disk use over 30 days with a "full in
   about" forecast and a breakdown of what's using the disk.
 - **Temperatures:** CPU, chipset, board, memory, drives, network and, on servers with a management
@@ -56,6 +59,9 @@ that swizzin installs; the panel itself runs as the unprivileged `swizzin` user.
 
 Settings live in `/opt/swizzin/swizzin.cfg`; run `systemctl restart panel` after changing them.
 Errors are in `journalctl -u panel`.
+
+Working on the front end? Each page is its own `static/js/page-<name>.js`; the conventions are in
+[static/js/README.md](static/js/README.md).
 
 ## Code quality
 

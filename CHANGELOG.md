@@ -3,6 +3,59 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-39] — Dec 1 2026
+
+### Added
+- **New layout.** A slim icon rail on the left (Dashboard, and Apps for opening your apps) and, next to it,
+  the pages in groups: *App Dashboard* (Applications) and *System Dashboard* (Overview, CPU & Memory,
+  Telemetry History, Storage & RAID, Thermals, Network, Fail2Ban Protection, Updates, System Inventory).
+  Each group folds away with its arrow, and the panel remembers. The menu can be hidden to leave only the
+  rail (the button at the bottom); a rail button then opens the menu over the page. On a phone the rail and
+  menu slide in from ☰. Every address still works (`#/storage`, `#/security`, …); `#/fail2ban` opens
+  Fail2Ban Protection.
+- **Telemetry History:** CPU usage split into user, system, iowait, steal and other, with the peak and the
+  1, 5 and 15-minute load (and a line at your thread count); memory used and cached against the total, and
+  swap; network received and sent, with the live rate, the interface and vnStat's totals under it; disk read
+  and write across the physical disks, with the busiest disks now. Each card has:
+  - a range: 5 minutes, 15 minutes, 1 hour, 6 hours, 24 hours, 7 days or 30 days;
+  - ⏸ to stop it moving, ‹ › to go back or forward one window, and zoom in or out (half or twice the
+    range), with "Back to live";
+  - a pointer (or the arrow keys) that shows every value at that moment, and legend entries that hide or
+    show a line;
+  - CSV download of what's shown, and full screen.
+
+  Up to an hour, the chart moves live every 2 seconds. Short spikes stay visible on long ranges as a
+  lighter peak band. The history comes from swizzin's new metrics collector (5-second samples, kept 48 hours
+  in full, 30 days by the minute and 400 days by the hour); until `box update` installs it, the page says so.
+- **CPU & Memory** (was Performance) starts with the same CPU and memory charts, at 15 minutes.
+- **Overview:**
+  - A row of figures: CPU, memory, the fullest disk, swap, today's traffic and this month's, each with what
+    it's made of underneath (load and threads, available memory, free space, down and up).
+  - Cards for the last speed test, the network right now (down, up, share of the port, interface) and the
+    data sources.
+  - CPU and memory detail: model, cores and threads, clock speed, temperature, iowait, load, uptime; used,
+    cache, available and swap; each with its last 15 minutes.
+  - Under the title: when the numbers were updated, and how old the health check, the history and vnStat's
+    figures are.
+- **Alerts** (the bell in the top bar): a dot when something is a problem or to watch, and the list of what
+  needs attention, each opening its page.
+- **Theme switch** in the top bar (Auto, Light, Dark), as well as in the menu.
+- ⓘ next to figures and charts explains what they mean, and cards say when they were last updated.
+
+### Changed
+- Refresh, Copy diagnostics and Updates moved from the top bar to the page heading, next to the Live mark.
+- Ctrl+K lists the pages by group and can set every Telemetry chart to a range.
+- The disk figure leaves out filesystems mounted read-only (an ISO is always "full"), and counts full the
+  way `df` and the health check do.
+- The CPU, memory and load rings, the network tile, the 3-minute throughput chart and the full data sources
+  list left the Overview (its new cards show the same); they're on CPU & Memory, Network and System Inventory.
+
+### For developers
+- Each page is its own `static/js/page-<name>.js` (and `static/css/page-<name>.css`), linked automatically
+  and registered with `SWZ.pages.register(...)`; shared helpers, a chart component and the conventions are
+  in `static/js/README.md`. CI checks every script's syntax.
+- `/api/metrics?range=5m…30d&series=cpu,load,mem,swap,net,disk&end=` (admin only).
+
 ## [sheergood-38] — Dec 1 2026
 
 ### Added
