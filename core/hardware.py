@@ -654,7 +654,11 @@ def mounts_usage(mounts):
     for m in mounts:
         try:
             u = shutil.disk_usage(m)
-            res.append({"mount": m, "total": u.total, "used": u.used, "free": u.free})
+            try:
+                ro = bool(os.statvfs(m).f_flag & os.ST_RDONLY)   # an ISO or squashfs image is always "full"
+            except (OSError, AttributeError):
+                ro = False
+            res.append({"mount": m, "total": u.total, "used": u.used, "free": u.free, "readonly": ro})
         except Exception:
             pass
     return res
