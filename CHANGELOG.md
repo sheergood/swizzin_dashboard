@@ -3,6 +3,16 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-37] — Dec 1 2026
+
+### Fixed (with swizzin's sheergood-26/27)
+- Drives: a disk behind a RAID controller is named after smartctl's own device type (`megaraid,0`), whether its
+  SMART file has the new name swizzin writes (`hw-bus-0-megaraid-0.json`) or the old one. With two controllers,
+  the name also says which one (`megaraid,0 on /dev/bus/1`); before, both controllers' disk 0 looked the same,
+  and the new file names would have shown as "bus,0-megaraid-0".
+- Updates: a Hold or Release that fails on the server now shows the server's reason ("Couldn't hold jellyfin:
+  …") instead of "Couldn't start the hold (…)".
+
 ## [sheergood-36] — Dec 1 2026
 
 ### Changed

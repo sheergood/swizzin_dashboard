@@ -480,6 +480,22 @@ def _attr(table, *ids):
     return None
 
 
+def _controller_disk_name(tag, j):
+    """(name, controller) for a disk behind a RAID controller: smartctl's own device type ("megaraid,0") and
+    the controller device ("/dev/bus/0"), else read from the file name: "bus-0-megaraid-0" (newer swizzin)
+    or "megaraid-0"."""
+    dev = j.get("device") if isinstance(j.get("device"), dict) else {}
+    dtype, ctrl = dev.get("type"), dev.get("name")
+    dtype = dtype if isinstance(dtype, str) and dtype else None
+    ctrl = ctrl if isinstance(ctrl, str) and ctrl else None
+    m = re.match(r"^(?:(.+)-)?([a-z0-9_+]+)-(\d+)$", tag)
+    if not dtype:
+        dtype = "{},{}".format(m.group(2), m.group(3)) if m else tag
+    if not ctrl and m and m.group(1):
+        ctrl = "/dev/" + m.group(1).replace("-", "/")
+    return dtype, ctrl
+
+
 def _parse_smart(name, j):
     dev = j.get("device", {})
     proto = (dev.get("protocol") or dev.get("type") or "").upper()
@@ -595,18 +611,27 @@ def drives():
         except Exception:
             pass
         out.append(d)
-    # physical disks behind a hardware RAID controller (collector writes hw-<type>-<n>.json)
+    # physical disks behind a hardware RAID controller: the collector writes hw-<controller>-<type>-<n>.json
+    # (hw-<type>-<n>.json before sheergood-26 of swizzin)
+    hw_disks = []
     for path in sorted(glob.glob(os.path.join(SMART_DIR, "hw-*.json"))):
         try:
             with open(path) as f:
                 j = json.load(f)
-            tag = os.path.basename(path)[3:-5]                     # e.g. megaraid-0
-            parsed = _parse_smart(tag, j)
-            parsed.update(smart=True, behind_controller=True, name=tag.replace("-", ",", 1),
+            tag = os.path.basename(path)[3:-5]
+            name, ctrl = _controller_disk_name(tag, j)
+            parsed = _parse_smart(name, j)
+            parsed.update(smart=True, behind_controller=True, name=name,
                           smart_age=round(time.time() - os.path.getmtime(path)))
-            out.append(parsed)
+            hw_disks.append((parsed, ctrl))
         except Exception:
             pass
+    # with more than one controller, say which one a disk is behind (two can both have a "megaraid,0")
+    several = len({c for _, c in hw_disks if c}) > 1
+    for parsed, ctrl in hw_disks:
+        if several and ctrl:
+            parsed["name"] = "{} on {}".format(parsed["name"], ctrl)
+        out.append(parsed)
     r = raid()
     for d in out:
         d["arrays"] = r["member_of"].get(d["name"], [])
