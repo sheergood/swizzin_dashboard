@@ -73,6 +73,29 @@ class Smart(unittest.TestCase):
         self.assertEqual(states[10], "crit")                      # normalized value <= threshold
         self.assertEqual(d["realloc"], 8)
 
+    def test_disks_behind_raid_controllers(self):
+        ata = self.ata([(5, "Reallocated_Sector_Ct", 100, 10, 0)])
+
+        def on(ctrl, t):
+            return dict(ata, device={"protocol": "ATA", "name": ctrl, "type": t})
+
+        def names(files):
+            with tempfile.TemporaryDirectory() as tmp:
+                for fname, j in files.items():
+                    with open(os.path.join(tmp, fname), "w") as f:
+                        json.dump(j, f)
+                with mock.patch.object(hw, "SMART_DIR", tmp):
+                    return sorted(d["name"] for d in hw.drives() if d.get("behind_controller"))
+        # one controller: smartctl's own name, with the old and the new file names
+        self.assertEqual(names({"hw-megaraid-0.json": on("/dev/bus/0", "megaraid,0")}), ["megaraid,0"])
+        self.assertEqual(names({"hw-bus-0-megaraid-0.json": on("/dev/bus/0", "megaraid,0")}), ["megaraid,0"])
+        self.assertEqual(names({"hw-bus-0-megaraid-1.json": ata}), ["megaraid,1"])        # no device block
+        self.assertEqual(names({"hw-megaraid-1.json": ata}), ["megaraid,1"])
+        # two controllers, each with a disk 0: they're told apart
+        self.assertEqual(names({"hw-bus-0-megaraid-0.json": on("/dev/bus/0", "megaraid,0"),
+                                "hw-bus-1-megaraid-0.json": on("/dev/bus/1", "megaraid,0")}),
+                         ["megaraid,0 on /dev/bus/0", "megaraid,0 on /dev/bus/1"])
+
     def test_garbage_smart_file_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:
             with open(os.path.join(tmp, "vda.json"), "w") as f:
@@ -1135,6 +1158,12 @@ class TestUpdateHistoryRollbackHold(unittest.TestCase):
         self.assertEqual(self.calls_made(), ["hold jellyfin --by admin", "release jellyfin --by admin"])
         ok, msg = self.up.hold(self.cfg, "qbittorrent", True)
         self.assertFalse(ok)
+
+    def test_failed_hold_shows_the_servers_reason(self):
+        # panel-upgrade exits 1 with the reason when a hold or release fails (swizzin sheergood-26)
+        self.assertEqual(self.up._root_msg(1, "panel-upgrade: couldn't hold jellyfin: disk full", "hold"),
+                         "Couldn't hold jellyfin: disk full")
+        self.assertEqual(self.up._root_msg(1, "", "hold"), "Couldn't start the hold (1)")
 
     def test_hide_torrent_notice_until_newer(self):
         ok, msg = self.up.hide(self.cfg, "qbittorrent", True)

@@ -388,7 +388,7 @@ def _by(feats, user):
 
 def _root_msg(rc, msg, what):
     msg = (msg or "").replace("panel-upgrade: ", "").strip()
-    if rc in (4, 5, 6) and msg:
+    if rc in (1, 4, 5, 6) and msg:                 # 1: a hold or release that failed, with its reason
         return msg[:1].upper() + msg[1:200]
     if rc == 4:
         return "Something else is running on the server"
