@@ -32,7 +32,8 @@ jobs:
           for f in static/js/*.js tests/tools/*.js; do node --check "$f" || exit 1; done
           node tests/tools/dup_functions.js static/js/*.js
       - name: unit tests (SMART units, RAID parsing, traffic totals, failure handling)
-        run: python -m unittest tests.test_core -v
+        # every tests/test_*.py (test_requirements.py is the upgrade's dependency check, not a unit test)
+        run: python -m unittest -v $(ls tests/test_*.py | grep -v test_requirements | sed 's#/#.#; s#\.py$##')
       - name: smoke test every page and API
         run: sudo mkdir -p /install && python tests/smoke.py
       - name: upstream sync rules (quarantine, approval triggers, conflicts, approvals)
