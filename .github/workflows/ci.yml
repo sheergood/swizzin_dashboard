@@ -27,10 +27,13 @@ jobs:
         run: python -m compileall -q swizzin.py core
       - name: still runs on Python 3.6+
         run: vermin --no-tips -t=3.6- --violations swizzin.py core/*.py
-      - name: javascript syntax
-        run: node --check static/js/glass.js && node tests/tools/dup_functions.js static/js/*.js
+      - name: javascript syntax (every script, and no function declared twice)
+        run: |
+          for f in static/js/*.js tests/tools/*.js; do node --check "$f" || exit 1; done
+          node tests/tools/dup_functions.js static/js/*.js
       - name: unit tests (SMART units, RAID parsing, traffic totals, failure handling)
-        run: python -m unittest tests.test_core -v
+        # every tests/test_*.py (test_requirements.py is the upgrade's dependency check, not a unit test)
+        run: python -m unittest -v $(ls tests/test_*.py | grep -v test_requirements | sed 's#/#.#; s#\.py$##')
       - name: smoke test every page and API
         run: sudo mkdir -p /install && python tests/smoke.py
       - name: upstream sync rules (quarantine, approval triggers, conflicts, approvals)

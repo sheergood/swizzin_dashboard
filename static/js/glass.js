@@ -1,7 +1,10 @@
-/* swizzin glass dashboard — vanilla JS, no dependencies */
+/* swizzin glass dashboard — the cards in templates/index.html (vanilla JS, no dependencies).
+   Navigation, routing and the page registry live in core.js / shell.js; pages built since then live in
+   their own static/js/page-*.js. This file announces what it loads on SWZ.bus ("live", "system", "storage",
+   "traffic", "health", "speedtest", "status", "updates") so those pages don't poll the same endpoints. */
 (() => {
   "use strict";
-  const S = window.SWZ;
+  const S = window.SWZ, P = S.pages, bus = S.bus;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -65,9 +68,6 @@
   }
   const hideTip = () => { tip.hidden = true; };
 
-  // fail2ban jails swizzin sets up, in plain words (any other jail keeps its own name)
-  const JAILS = { sshd: "SSH", "swizzin-panel": "panel login", "swizzin-nginx-auth": "app login", "swizzin-filebrowser": "file login", "swizzin-scan": "scanner" };
-  const jailName = (n) => JAILS[n] || n;
 
   let toastTimer;
   function toast(msg) {
@@ -278,7 +278,7 @@
     threads = sys.cpu_threads || 1;
     $("host").textContent = sys.hostname;
     if ($("sysline")) $("sysline").textContent = `${sys.os} · ${sys.kernel}`;   // non-admin header
-    hostName = sys.hostname; setTitle();
+    hostName = sys.hostname; bus.emit("system", sys);
     renderInventory();
     $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
@@ -298,6 +298,7 @@
     }
     liveAt = now;
     lastLive = d;
+    bus.emit("live", d);
     liveState();
     const c = d.cpu;
     // CPU tile
@@ -456,6 +457,7 @@
   async function loadStorage() {
     const d = await getJSON(S.api.storage);
     drivesCache = d.drives; raidCache = d.raid || { md: [], zfs: [] };
+    bus.emit("storage", d);
     renderArrays();
     $("mounts").innerHTML = d.mounts.map((m) => {
       const p = (m.used / m.total) * 100, l = lvl(p, 85, 95);
@@ -1212,6 +1214,7 @@
   }
   // the same status in the Specs popover, the Network page and the System page's hardware list
   function paintSpeed() {
+    bus.emit("speedtest", speed);
     const html = speedHTML();
     document.querySelectorAll("[data-speedtest]").forEach((el) => {
       const had = el.contains(document.activeElement);
@@ -1224,12 +1227,13 @@
     clearTimeout(speedTimer);
     speedTimer = setTimeout(loadSpeed, ms);
   }
+  S.reloadSpeed = () => loadSpeed();       // Network Performance calls this when a test ends
   async function loadSpeed() {
     try { speed = await getJSON(S.api.speedtest); }
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || page.cur === "network" || page.cur === "system")) pollSpeed(30000);
+    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "system", "overview"].includes(P.current()))) pollSpeed(30000);
   }
   async function runSpeed(btn) {
     btn.disabled = true;
@@ -1258,83 +1262,14 @@
     catch (_) { toast("Copy needs https — select the text instead"); }
   });
 
-  /* ------------------------------------------------------------ fail2ban */
+  /* ------------------------------------------------------------ "x min ago" from an age in seconds
+     (fail2ban moved to its own page: static/js/page-fail2ban.js) */
   function ago(sec) {
     if (sec < 60) return "just now";
     if (sec < 3600) return Math.floor(sec / 60) + " min ago";
     if (sec < 86400) return Math.floor(sec / 3600) + " h ago";
     return Math.floor(sec / 86400) + " d ago";
   }
-  const REGION = (() => { try { return new Intl.DisplayNames(undefined, { type: "region" }); } catch (_) { return null; } })();
-  const countryName = (cc) => { try { return (REGION && REGION.of(cc.toUpperCase())) || cc.toUpperCase(); } catch (_) { return cc.toUpperCase(); } };
-  let banLookupTimer = 0;
-  function renderBanCountries(c) {
-    const wrap = $("f2bCcWrap");
-    if (!c || (!c.top.length && !c.unknown)) { wrap.hidden = true; return; }
-    wrap.hidden = false;
-    $("f2bCcTitle").textContent = c.window === "7d" ? "Bans by country · 7 days" : "Recent bans by country";
-    const max = Math.max(1, ...c.top.map((r) => r.bans));
-    const rows = c.top.slice(0, 6).map((r) => `<div class="ccrow" title="${esc(countryName(r.cc))}: ${r.bans} bans from ${r.ips} address${r.ips === 1 ? "" : "es"}">
-        <span class="ccname">${flagHTML(r.cc, countryName(r.cc))}${esc(countryName(r.cc))}</span>
-        <span class="ccbar"><i style="width:${Math.max(3, (r.bans / max) * 100).toFixed(1)}%"></i></span>
-        <b>${r.bans}</b></div>`).join("");
-    const rest = c.top.slice(6).reduce((a, r) => a + r.bans, 0) + c.other;
-    $("f2bCountries").innerHTML = rows || `<div class="empty">Looking up countries…</div>`;
-    const notes = [];
-    if (rest) notes.push(`${rest} more elsewhere`);
-    if (c.unknown) notes.push(c.lookups ? `${c.unknown} being looked up` : `${c.unknown} unknown (lookups off)`);
-    $("f2bCcNote").textContent = notes.join(" · ");
-    // lookups run in the background a batch at a time: check back soon while some are pending
-    clearTimeout(banLookupTimer);
-    if (c.unknown && c.lookups) banLookupTimer = setTimeout(loadF2b, 15000);
-  }
-  // "Recent bans" fills whatever height the grid row gives the card (Memory & storage beside it is often
-  // taller) and scrolls past that. Its own share is at most 262px and never more than its bans need, so it
-  // never makes the row taller.
-  function fitF2bList() {
-    const l = $("f2bList");
-    l.style.minHeight = "";
-    l.style.minHeight = `${Math.min(262, l.scrollHeight)}px`;
-  }
-  async function loadF2b() {
-    const d = await getJSON(S.api.fail2ban), st = $("f2bState");
-    if (!d.available) {
-      st.className = "badge"; st.textContent = "";
-      $("f2bNote").textContent = "fail2ban";
-      $("f2bStats").innerHTML = "";
-      $("f2bList").innerHTML = `<div class="empty">Ban data appears once <code>swizzin-f2b.timer</code> is running (installed with the panel; run <code>box update</code>).</div>`;
-      fitF2bList();
-      return;
-    }
-    const nowS = Date.now() / 1000;
-    st.className = "badge " + (d.running ? "good" : "crit"); st.textContent = d.running ? "Protecting" : "Not running";
-    $("f2bNote").textContent = `fail2ban · updated ${ago(d.age)}`;
-    const failed = d.jails.reduce((a, j) => a + j.currently_failed, 0);
-    $("f2bStats").innerHTML = [["Banned now", d.banned_now ?? 0], ["Bans 24 h", d.bans_24h], ["Bans 7 d", d.bans_7d], ["Failing now", failed]]
-      .map(([k, v]) => `<div class="metric"><small>${k}</small><b>${v}</b></div>`).join("");
-    $("f2bJails").textContent = d.jails.map((j) => `${jailName(j.name)} ${j.currently_banned}`).join(" · ");
-    // which addresses are behind "Failing now" (collector sheergood-14 and later)
-    const failing = Array.isArray(d.failing) ? d.failing : [];
-    $("f2bFailWrap").hidden = !failing.length;
-    $("f2bFailing").innerHTML = failing.slice(0, 25).map((f) => `<div class="ban"><code title="${esc(f.ip)}${f.cc ? " · " + esc(countryName(f.cc)) : ""}">${f.cc ? flagHTML(f.cc, countryName(f.cc)) : ""}${esc(f.ip)}</code>
-        <span class="when" title="${new Date(Number(f.last) * 1000).toLocaleString()}">${ago(Math.max(0, nowS - Number(f.last)))}</span>
-        <span class="meta"><span class="jail" title="${esc(f.jail)}">${esc(jailName(f.jail))}</span>${Number(f.count) || 0} of ${Number(f.maxretry) || "?"} tries before a ban</span>
-        <span class="st off">Watching</span></div>`).join("");
-    const fTile = $("f2bStats").querySelectorAll(".metric")[3];
-    if (fTile) fTile.title = failing.length ? failing.map((f) => `${f.ip} · ${jailName(f.jail)} · ${f.count}/${f.maxretry}`).join("\n")
-      : "Addresses with a failed login that haven't reached the ban limit";
-    renderBanCountries(d.countries);
-    $("f2bList").innerHTML = d.recent.length ? d.recent.slice(0, 25).map((b) => {
-      const left = b.active && b.bantime > 0 ? b.time + b.bantime - nowS : null;
-      const status = b.active ? (b.bantime < 0 ? "Banned forever" : left > 0 ? `Banned · ${dur(left)} left` : "Banned") : "Expired";
-      return `<div class="ban"><code title="${esc(b.ip)}${b.cc ? " · " + esc(countryName(b.cc)) : ""}">${b.cc ? flagHTML(b.cc, countryName(b.cc)) : ""}${esc(b.ip)}</code>
-        <span class="when" title="${new Date(b.time * 1000).toLocaleString()}">${ago(nowS - b.time)}</span>
-        <span class="meta"><span class="jail" title="${esc(b.jail)}">${esc(jailName(b.jail))}</span>${b.failures ? b.failures + " failures" : ""}${b.count > 1 ? ` · ban #${b.count}` : ""}</span>
-        <span class="st ${b.active ? "on" : "off"}">${status}</span></div>`;
-    }).join("") : `<div class="empty">No bans recorded yet</div>`;
-    fitF2bList();
-  }
-
   document.addEventListener("click", async (e) => {
     const b = e.target.closest(".copy"); if (!b) return;
     const txt = $(b.dataset.copy).textContent;
@@ -1354,6 +1289,7 @@
   async function loadTraffic() {
     const t = await getJSON(S.api.traffic);
     traffic = t;
+    bus.emit("traffic", t);
     $("trafficCard").classList.toggle("no-data", !t.available);
     if (!t.available) {
       $("trafficNote").textContent = t.reason || "vnstat unavailable";
@@ -1487,140 +1423,14 @@
     if (t && t.tagName === "IMG" && t.parentElement && t.parentElement.dataset.letter != null) t.remove();
   }, true);
 
-  /* ============================================================ sidebar */
-  function applySide() {
-    const mini = store.get("side", "full") === "mini";
-    document.documentElement.dataset.side = mini ? "mini" : "full";
-    const t = $("sideToggle"); t.setAttribute("aria-expanded", String(!mini));
-    t.title = mini ? "Expand sidebar" : "Collapse sidebar"; t.setAttribute("aria-label", t.title);
-  }
-  function setDrawer(open) {
-    document.documentElement.dataset.drawer = open ? "open" : "closed"; $("sideBackdrop").hidden = !open;
-  }
-  (function buildSide() {
-    const list = $("sideApps");
-    S.pages.filter((p) => p.url).sort((a, b) => a.pretty_name.localeCompare(b.pretty_name)).forEach((p) => {
-      const a = document.createElement("a");
-      a.className = "side-item"; a.href = p.url; a.target = "_blank"; a.rel = "noopener"; a.title = p.pretty_name; a.dataset.app = p.name;
-      a.innerHTML = iconHTML("side-ico", p).replace("</span>", '<i class="side-dot"></i></span>') + `<span class="side-label">${esc(p.pretty_name)}</span>`;
-      list.appendChild(a);
-    });
-    applySide();
-    $("sideToggle").addEventListener("click", () => { store.set("side", store.get("side", "full") === "mini" ? "full" : "mini"); applySide(); });
-    $("sideOpen").addEventListener("click", () => setDrawer(true));
-    $("sideBackdrop").addEventListener("click", () => setDrawer(false));
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
-  })();
-  /* ============================================================ pages (sections)
-     One grid; each card lists the pages it's on (data-section="overview network"), and only the current
-     page's cards are shown. A class hides the others, never the hidden attribute: cards with nothing to show
-     (Plex, GPU, uptime…) already use hidden for themselves, and both have to keep working. The page is in the
-     address (#/storage), so Back, Forward and reload land on it. Loaders keep running for every page, so a
-     page is current the moment it opens; Processes and Plex poll only while their card is on screen. */
-  const navLinks = [...document.querySelectorAll(".side-sec")];
-  const SECS = navLinks.map((a) => ({ id: a.dataset.sec, name: a.querySelector(".side-label").textContent.trim(), desc: a.dataset.desc || "", link: a }));
-  const page = { cur: null, booted: false };
-  const SEC_SHOWN = {};                                       // page id -> what to do when it opens
-  const onSection = (id, fn) => (SEC_SHOWN[id] = SEC_SHOWN[id] || []).push(fn);
-  const inSec = (el, id) => (el.dataset.section || "").split(" ").includes(id);
-  const secName = (id) => (SECS.find((x) => x.id === id) || {}).name || id;
-  const EMPTY = {
-    thermals: "This server has no temperature sensors the panel can read. Virtual machines usually have none.",
-    performance: "Nothing to show yet.",
-  };
-  function secFromHash() {
-    const m = /^#\/([a-z]+)\/?$/.exec(location.hash || "");
-    return m && SECS.some((x) => x.id === m[1]) ? m[1] : null;
-  }
-  function setTitle() {
-    if (!hostName) return;
-    document.title = (page.cur && page.cur !== SECS[0].id ? secName(page.cur) + " · " : "") + hostName + " · swizzin";
-  }
-  // cards rise into place (fade, 14 px, a little blur), one after another
-  function rise(list) {
-    if (calm()) return;
-    list.forEach((el) => el.classList.remove("rise"));
-    void $("grid").offsetWidth;
-    list.forEach((el, i) => { el.style.setProperty("--i", Math.min(i, 9)); el.classList.add("rise"); });
-  }
-  document.addEventListener("animationend", (e) => { if (e.animationName === "rise") e.target.classList.remove("rise"); });
-  function movePill(instant) {
-    const pill = $("sidePill"), a = navLinks.find((x) => x.dataset.sec === page.cur);
-    if (!pill || !a) return;
-    const first = !pill.classList.contains("on");
-    if (first || instant) pill.style.transition = "none";
-    pill.style.transform = `translateY(${a.offsetTop}px)`; pill.style.height = a.offsetHeight + "px";
-    pill.classList.add("on");
-    if (first || instant) { void pill.offsetWidth; pill.style.transition = ""; }
-  }
-  function checkEmpty() {
-    const box = $("secEmpty"); if (!box || !page.cur) return;
-    const any = [...document.querySelectorAll("#grid [data-section]")].some((el) => !el.hidden && inSec(el, page.cur));
-    box.hidden = any;
-    if (!any) $("secEmptyText").textContent = page.booted ? EMPTY[page.cur] || "Nothing to show here yet." : "Loading…";
-  }
-  function showSection(id, opt) {
-    opt = opt || {};
-    const s = SECS.find((x) => x.id === id) || SECS[0]; if (!s) return;
-    const changed = page.cur !== s.id;
-    page.cur = s.id;
-    document.documentElement.dataset.sec = s.id;
-    const shown = [$("pageHead")];
-    document.querySelectorAll("#grid [data-section]").forEach((el) => {
-      const on = inSec(el, s.id);
-      el.classList.toggle("off-section", !on);
-      if (on && !el.hidden) shown.push(el);
-      else el.classList.remove("rise");                       // hidden mid-animation: no animationend comes
-    });
-    $("phTitle").textContent = s.name; $("phDesc").textContent = s.desc;
-    navLinks.forEach((a) => { if (a === s.link) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
-    movePill();
-    setTitle();
-    checkEmpty();
-    if (changed) {
-      closePop(); hideTip();
-      window.scrollTo(0, 0);
-      if (opt.animate !== false) rise(shown);
-      (SEC_SHOWN[s.id] || []).forEach((fn) => { try { fn(); } catch (e) { console.warn(e); } });
-    }
-    if (opt.target) {
-      const t = opt.target;
-      requestAnimationFrame(() => { t.scrollIntoView({ block: "start", behavior: calm() ? "auto" : "smooth" }); t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); });
-    } else if (opt.focus) $("phTitle").focus({ preventScroll: true });
-  }
-  // open a page: a new history entry (Back returns), and keyboard focus on its heading
-  function go(id, opt) {
-    if (!SECS.some((x) => x.id === id)) id = SECS[0].id;
-    if (location.hash !== "#/" + id) history.pushState(null, "", "#/" + id);
-    showSection(id, Object.assign({ focus: true }, opt || {}));
-  }
-  addEventListener("popstate", () => showSection(secFromHash() || SECS[0].id, { focus: true }));
-  addEventListener("hashchange", () => {
-    const id = secFromHash();
-    if (!id) history.replaceState(null, "", "#/" + SECS[0].id);
-    showSection(id || SECS[0].id, { focus: true });
-  });
-  // links to a page (sidebar, top bar, "Open Storage" buttons): no page load; a new tab still works
-  document.addEventListener("click", (e) => {
-    const a = e.target.closest('a[href^="#/"], [data-go]');
-    if (!a || e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    const id = a.dataset.go || a.getAttribute("href").slice(2);
-    e.preventDefault();
-    if (a.closest("#side")) setDrawer(false);
-    go(id);
-  });
-  if ($("sideNav") && window.ResizeObserver) new ResizeObserver(() => movePill(true)).observe($("sideNav"));
-  // a card that appears or goes away on the current page (Plex starts playing, a GPU is found)
-  if (window.MutationObserver) new MutationObserver((recs) => {
-    let changed = false;
-    recs.forEach((r) => {
-      const el = r.target;
-      if (!el.dataset || el.dataset.section === undefined || (r.oldValue !== null) === el.hidden) return;
-      changed = true;
-      if (!el.hidden && inSec(el, page.cur)) rise([el]);
-    });
-    if (changed) checkEmpty();
-  }).observe($("grid"), { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+  /* ============================================================ pages
+     The shell (shell.js) routes #/<page> and shows the cards whose data-section lists the page; these are the
+     few things the cards here need from it. */
+  const page = { get cur() { return P.current(); } };
+  const go = (id, opt) => S.go(id, opt);
+  const onSection = (id, fn) => P.onShow(id, fn);
+  const secName = (id) => P.title(id);
+  bus.on("page", () => { closePop(); hideTip(); });
 
   function sideDots() {
     document.querySelectorAll(".side-item[data-app]").forEach((a) => {
@@ -1721,7 +1531,7 @@
 
   /* ============================================================ apps */
   let statusMap = {}, updReady = false;
-  const apps = S.pages.slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
+  const apps = (S.apps || []).slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
 
   const cardCache = new Map();
   function appCard(a) {
@@ -1788,6 +1598,7 @@
     try {
       const list = await getJSON(S.api.status);
       statusMap = {}; list.forEach((s) => (statusMap[s.name] = s));
+      bus.emit("status", list);
     } catch (_) { /* keep previous */ }
     renderApps();
     sideDots();
@@ -1963,8 +1774,8 @@
   function updCounts(n) {
     const t = $("topUpdN"); t.hidden = !n; t.textContent = n;
     $("topUpd").setAttribute("aria-label", n ? `Updates: ${n} waiting` : "Updates");
-    const link = navLinks.find((a) => a.dataset.sec === "updates");
-    if (link) sideCount(link, n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
+    S.nav.badge("updates", n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
+    bus.emit("updates", { waiting: n, data: upd.data });
     const a = $("appsUpd"); a.hidden = !n; a.textContent = `${n} update${n === 1 ? "" : "s"} →`;
   }
   // the Updates page: what waits, what's held, what's up to date; the same rows (and buttons) as the app cards
@@ -2284,22 +2095,15 @@
   const H_STATE = { ok: ["good", "OK"], warn: ["warn", "Watch"], crit: ["crit", "Problem"], unknown: ["", "No data"] };
   const H_LEVEL = { crit: ["✕", "Problem"], warn: ["!", "Watch"], info: ["i", "Note"] };
   const AREA_SEC = { cpu: "performance", memory: "performance", drives: "storage", raid: "storage", space: "storage",
-    temps: "thermals", services: "services", fail2ban: "security" };
+    temps: "thermals", services: "services", fail2ban: "fail2ban" };
   const health = { data: null, fresh: false };
   const every_ = (sec) => (sec < 3600 ? `${sec / 60} min` : `${+(sec / 3600).toFixed(1)} h`);
-  // a count next to a sidebar page (and a dot on its icon when the sidebar is narrow)
-  function sideCount(link, n, label, level) {
-    const c = link.querySelector(".side-count"), dot = link.querySelector(".side-badge"); if (!c) return;
-    c.hidden = dot.hidden = !n; c.textContent = n || "";
-    c.className = "side-count" + (level ? " " + level : ""); dot.className = "side-badge" + (level ? " " + level : "");
-    link.title = secName(link.dataset.sec) + (n ? ` · ${label}` : "");
-    link.setAttribute("aria-label", secName(link.dataset.sec) + (n ? `, ${label}` : ""));
-  }
   async function loadHealth() {
     if (!S.admin || !S.api.health) return;
     const fresh = health.fresh; health.fresh = false;
     health.data = await getJSON(S.api.health + (fresh ? "?fresh=1" : ""));
     renderHealth(health.data);
+    bus.emit("health", health.data);
   }
   function renderHealth(h) {
     const all = h.areas || [], items = h.attention || [], known = all.some((a) => a.state !== "unknown");
@@ -2336,9 +2140,7 @@
     }).join("") : `<li class="at-none"><span class="at-ok" aria-hidden="true">✓</span><span>Everything the panel checks looks fine: drives, arrays, space, temperatures, memory, services and its data sources.</span></li>`;
     if (list.dataset.sig !== html) { list.dataset.sig = html; list.innerHTML = html; }
     renderSources(h.sources || []);
-    const ov = navLinks.find((a) => a.dataset.sec === "overview");
-    if (ov) sideCount(ov, n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
-    if (page.cur === "system") buildDiag();
+    S.nav.badge("overview", n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
   }
   const SRC_WORD = { ok: "", warn: "late", crit: "stopped", unknown: "no data yet" };
   function renderSources(list) {
@@ -2355,41 +2157,19 @@
   }
 
   /* ------------------------------------------------------------ diagnostics
-     A plain-text summary to paste into a support request: versions, health, what needs attention, the data
-     sources and the specifications. IP addresses and user names are taken out; the host name stays. */
-  const pad = (t, n) => (t + " ".repeat(n)).slice(0, Math.max(n, t.length));
-  function scrubDiag(t) {
-    t = t.replace(/\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/g, "[IPv4]")
-      // full (8 groups) or shortened with "::"; never a clock time like 14:32:05 (no lookbehind: older Safari)
-      .replace(/(^|[\s(=,;[])((?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?)(?=$|[\s\]),;/%])/gim, "$1[IPv6]")
-      .replace(/\/home\/[^/\s)]+/g, "/home/[user]");
-    if (S.user && S.user.length > 1) t = t.replace(new RegExp(`\\b${S.user.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "gi"), "[user]");
-    return t;
+     The plain-text summary behind every "Copy diagnostics" button is built by the server (core/diag.py,
+     /api/diagnostics?format=txt): versions, the system, services, health and the audit log, with IP addresses
+     and user names taken out (the host name stays). The Diagnostics page (page-diagnostics.js) shows the same
+     report. */
+  let diagCache = { t: 0, text: "" };
+  async function diagText() {
+    if (Date.now() - diagCache.t < 30000 && diagCache.text) return diagCache.text;
+    const r = await fetch(S.url("api/diagnostics?format=txt"), { credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } });
+    if (r.status === 401) { location.reload(); throw new Error("auth"); }
+    if (!r.ok) throw new Error(String(r.status));
+    diagCache = { t: Date.now(), text: await r.text() };
+    return diagCache.text;
   }
-  function diagText() {
-    const L = [], h = health.data, d = specsData || {}, v = d.versions || {};
-    const host = hostName || d.hostname || $("host").textContent;
-    L.push(`swizzin panel diagnostics · ${host} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`);
-    if (d.versions) L.push(`Panel ${verText(v.panel) || "unknown"} · swizzin ${verText(v.swizzin) || "unknown"} · Python ${v.python || "?"}`);
-    if (sys) L.push(`${sys.os} · kernel ${sys.kernel} ${sys.arch || ""}`.trim() + (lastLive ? ` · up ${dur(lastLive.uptime)}` : ""));
-    L.push("");
-    if (h) {
-      L.push(`Health ${h.score}/100`);
-      (h.areas || []).forEach((a) => L.push(`  ${pad(a.name, 13)} ${pad((H_STATE[a.state] || H_STATE.unknown)[1], 8)} ${a.text}`));
-      L.push("", "Needs attention");
-      if (!(h.attention || []).length) L.push("  nothing");
-      (h.attention || []).forEach((i) => L.push(`  [${i.level}] ${i.title}. ${i.detail}`));
-      L.push("", "Data sources");
-      if (!(h.sources || []).length) L.push("  none installed");
-      (h.sources || []).forEach((x) => L.push(`  ${pad(x.name, 16)} ${pad(x.age_s == null ? "no data yet" : ago(x.age_s), 12)} every ${every_(x.every_s)}${x.state !== "ok" ? " · " + (SRC_WORD[x.state] || x.state) : ""}`));
-    } else L.push("Health: not loaded yet");
-    L.push("", "Specifications");
-    if (specsText) specsText.split("\n").forEach((l) => L.push("  " + l));
-    else L.push("  not loaded yet");
-    // the host name is kept even when it contains the user name
-    return L.join("\n").split(host).map(scrubDiag).join(host);
-  }
-  function buildDiag() { const pre = $("diagText"); if (pre) pre.textContent = diagText(); }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); return true; } catch (_) { /* plain http: the old way below */ }
     const ta = document.createElement("textarea");
@@ -2401,8 +2181,18 @@
     return ok;
   }
   async function copyDiag() {
-    const t = diagText(); buildDiag();
-    toast(await copyText(t) ? "Diagnostics copied: no IP addresses or user names" : "Couldn't copy: select the text on the System page instead");
+    let ok = false;
+    try {
+      // the text arrives after the click: a ClipboardItem holding the promise keeps the click's permission (Safari)
+      if (!(Date.now() - diagCache.t < 30000) && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": diagText().then((t) => new Blob([t], { type: "text/plain" })) })]);
+        ok = true;
+      } else ok = await copyText(await diagText());
+    } catch (_) {
+      try { ok = await copyText(await diagText()); } catch (e) { ok = false; }
+    }
+    toast(ok ? "Diagnostics copied: no IP addresses or user names" : "Couldn't copy: download the .txt on the Diagnostics page instead");
+    return ok;
   }
   // Refresh: every card's loader runs now instead of at its next turn
   async function refreshAll() {
@@ -2410,6 +2200,7 @@
     if (b) { b.disabled = true; b.classList.add("spin"); }
     health.fresh = true;
     loops.forEach((run) => run());
+    bus.emit("refresh");
     if (S.api.updates) loadUpdates();
     if (specsData) loadSpecs();
     if (histOpen()) loadHistory();
@@ -2418,12 +2209,12 @@
   if (S.admin) {
     $("refreshBtn").addEventListener("click", refreshAll);
     $("diagBtn").addEventListener("click", copyDiag);
-    $("diagCopy").addEventListener("click", copyDiag);
-    onSection("security", () => requestAnimationFrame(fitF2bList));
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
     onSection("services", () => requestAnimationFrame(fitUpdRows));
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
-    onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); buildDiag(); });
+    onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); });
+    onSection("overview", () => loadSpeed());
+    S.refresh = refreshAll; S.copyDiag = copyDiag; S.copyText = copyText;
   }
 
   /* ============================================================ command palette (Ctrl+K)
@@ -2445,26 +2236,28 @@
       if (st.active) add("Services", `Stop ${a.pretty_name}`, doIt("disable", "Stopped and disabled"), { confirm: true, hint: "stops and disables at boot" });
       else add("Services", `Start ${a.pretty_name}`, doIt("enable", "Started and enabled"), { hint: "starts and enables at boot" });
     });
-    SECS.forEach((x) => add("Pages", `Go to ${x.name}`, () => go(x.id), { hint: x.id === page.cur ? "this page" : x.desc }));
-    document.querySelectorAll("main section.card[data-section]:not([hidden]) h2").forEach((h) => {
-      const sec = h.closest("section"), name = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
-      const on = sec.dataset.section.split(" "), where = on.includes(page.cur) ? page.cur : on[0];
-      if (name) add("Go to", name, () => go(where, { target: sec }), { hint: secName(where) });
+    S.cmdPages().forEach((x) => {
+      const g = P.groupOf(x.id);
+      add("Pages", `Go to ${x.title}`, () => go(x.id), { hint: x.id === page.cur ? "this page" : (g ? g.title + " · " : "") + (x.subtitle || ""), keys: `go to ${x.title} ${x.id} ${g ? g.title : ""}`.toLowerCase() });
+      if (x.commands) { try { x.commands().forEach((c) => add(c.group || x.title, c.label, c.run, { hint: c.hint, confirm: c.confirm })); } catch (e) { console.warn(e); } }
+    });
+    // every card heading, on the page it belongs to (cards drawn by page scripts included)
+    document.querySelectorAll("#grid section.card:not([hidden]) h2").forEach((h) => {
+      const sec = h.closest("section"), holder = sec.closest("[data-section]");
+      const t = h.querySelector(".ch-title"), name = (t ? t.textContent : (h.childNodes[0] && h.childNodes[0].textContent) || h.textContent).trim();
+      if (!holder || !name) return;
+      const on = holder.dataset.section.split(" ").filter((id) => P.get(id)), where = on.includes(page.cur) ? page.cur : on[0];
+      if (where) add("Go to", name, () => go(where, { target: sec }), { hint: secName(where) });
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
-      add("Server", "Run speed test", async () => {
-        go("network", { target: $("speedCard") });
-        await loadSpeed();
-        const b = $("speedCard").querySelector("[data-speedrun]");
-        if (b && !b.disabled) runSpeed(b); else if (speed && speed.cooldown > 0) toast(`The speed test is available again in ${Math.ceil(speed.cooldown / 60)} min`);
-      }, { hint: "M-Lab, about 20 s" });
+      // "Run speed test" comes from Network Performance (page-netperf.js)
       add("Server", "Copy diagnostics", copyDiag, { hint: "no IP addresses or user names" });
       add("Server", "Refresh every card", refreshAll);
       if (S.api.updates) add("Server", "Check for app updates", () => { go("updates"); const b = $("updCheck"); if (b && !b.disabled) b.click(); });
       add("Server", "Copy IPv4 address", () => { const b = document.querySelector('[data-copy="ip4"]'); if (b && !b.hidden) b.click(); });
     }
-    [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { SKY.setMode(m); savePrefs(); }));
+    [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { if (SKY) { SKY.setMode(m); savePrefs(); } }));
     return out;
   }
   function score(q, it) {
@@ -2556,13 +2349,14 @@
   }
   async function loadMedia() {
     const d = await getJSON(S.api.media), card = $("mediaCard");
+    bus.emit("media", d);
     if (!d.available) { card.hidden = true; return; }
     card.hidden = false;
     const bad = d.apps.filter((a) => !a.ok);
     $("mediaNote").textContent = d.apps.map((a) => APPNAME[a.name] || a.name).join(" and ") +
       (bad.length ? ` · ${bad.map((a) => `${APPNAME[a.name]} ${a.error}`).join(", ")}` : " · updates every minute");
     $("mediaLinks").innerHTML = d.apps.map((a) => {
-      const p = (S.pages || []).find((x) => x.name === a.name);
+      const p = (S.apps || []).find((x) => x.name === a.name);
       return p && p.url ? `<a class="pill pop-mini" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(APPNAME[a.name])}</a>` : "";
     }).join("");
     $("mqCount").textContent = d.queue.length ? String(d.queue.length) : "";
@@ -2589,7 +2383,7 @@
   /* ============================================================ app uptime (24 h) */
   let uptimeData = null;
   const HR = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric" });
-  const prettyApp = (n) => ((S.pages || []).find((p) => p.name === n) || {}).pretty_name || n;
+  const prettyApp = (n) => ((S.apps || []).find((p) => p.name === n) || {}).pretty_name || n;
   function cellClass(c) {
     if (!c || !c.expected) return "off";
     const r = c.up / c.expected;
@@ -2645,13 +2439,6 @@
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wakers.forEach((w) => w()); });
   renderApps();
-  // the page in the address, or the first one (an unknown address is replaced, so Back doesn't return to it)
-  {
-    const first = secFromHash();
-    if (!first && location.hash) history.replaceState(null, "", location.pathname + location.search + "#/" + SECS[0].id);
-    showSection(first || SECS[0].id);
-    setTimeout(() => { page.booted = true; checkEmpty(); }, 4000);
-  }
   every(10000, loadStatus);
   if (S.quota) every(60000, loadQuota);
   if (S.admin) {
@@ -2665,7 +2452,6 @@
     every(300000, loadPlace);
     if (store.get("wxMode", "server") === "device") setTimeout(() => deviceWeather(false), 400);
     every(600000, () => store.get("wxMode", "server") === "device" ? deviceWeather(false) : null);
-    every(60000, loadF2b);
     every(60000, loadUptime);
     every(60000, loadMedia);
     every(30000, loadHealth);

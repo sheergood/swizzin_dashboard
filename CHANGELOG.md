@@ -3,6 +3,242 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-40] — Dec 1 2026
+
+Needs swizzin **sheergood-28** on the server (`box update`) for the history charts, the fail2ban record and every
+button that changes the server (fail2ban changes, system package updates, page cache, CPU governor, restart and
+power-off). Without it those parts say so and the rest works.
+
+### Hardware Health
+- **New page: Hardware Health** (System Dashboard), in three columns (one under the other on a phone):
+  - **Platform:** bare metal, virtual machine (and which hypervisor) or container; system and board vendor,
+    product, family, chassis, board revision, BIOS vendor, version and date, and firmware release. Serial
+    numbers aren't shown (only root can read them).
+  - **CPU:** model, microcode, cores and threads online, the frequency governor and power profile with a
+    **Change** button (it asks first; hidden on servers without frequency scaling, which is most VPSes),
+    package and per-core temperatures, fans, thermal throttle events (since boot, and how many in the last 15
+    minutes), known CPU vulnerabilities (mitigated, vulnerable, unknown, with the full list) and kernel crash
+    dumps.
+  - **Memory:** what the kernel sees and what's installed, memory marked corrupted, ECC and its error counts,
+    DIMM temperatures, the modules (slot, size, type, speed, maker, part), and **Drop page cache** (asks first,
+    then says how much was freed).
+  - **Notices** at the top for anything that needs a look: throttling right now, a vulnerable CPU, memory
+    errors, corrupted memory, crash dumps, a sensor past its limit. Each can be dismissed for now or hidden for
+    good (remembered for your login, on any browser); "Hidden notices" brings them back.
+- Changing the governor or power profile and dropping the page cache use swizzin's `panel-power` helper; until
+  `box update` sets it up, the page says so.
+
+### Software RAID
+- **New page: Software RAID** (System Dashboard): one card per mdadm array and ZFS pool with its level,
+  health (Healthy, Degraded, Critical when one more failure would lose data, Failed) and what it's doing
+  (Active, Rebuilding, Resync, Checking…), where it's mounted (also through LVM), its size and active disks.
+  Each member disk shows its state, temperature, age and SMART verdict, with reallocated or pending sectors
+  called out; a rebuild, resync or scrub shows progress, speed and time left. Empty slots are listed too.
+- A member's name opens that drive's SMART detail on Storage & RAID, and Storage links back. The menu shows a
+  badge when an array is degraded or rebuilding.
+### Diagnostics, Users, Logs, System Inventory, system packages, restart
+- **Diagnostics** (new page): one report about the panel and the server, in groups you open and close —
+  *Application* (panel and swizzin release and commit, Python and its libraries, when the panel started, its
+  memory, how it's set up, its data folder), *System* (OS, kernel, CPU, memory, swap, load, each disk, uptime,
+  virtualization, time sync and time zone, the hardware), *Services* (nginx, the panel, fail2ban, PHP and every
+  swizzin timer with its last run and whether that run failed; how fresh each collector's data is), *Health*
+  and *Audit*. **Advanced** adds package versions, the kernel command line, sysctl settings, mounts and the
+  panel's own recent warnings. Copy, **.txt**, **.json** and **Bundle** (a .zip with both and the panel's recent
+  log lines) leave out IP addresses and user names; **Full detail** turns Advanced on and opens everything.
+  "Copy diagnostics" in the top bar and in Ctrl+K now copies this same report.
+- **Quick actions** on Diagnostics: refresh everything, copy diagnostics, view logs, check for updates,
+  restart or shut down the server. Next to them, the panel's latest actions from its new audit log.
+- **Restart and shut down** from the panel: you type the server's host name to confirm, the server goes down
+  one minute later (anyone logged in gets a warning naming you), and a banner on every page says when, with
+  **Cancel**. A restart scheduled from a shell shows the banner too. Refused while a package or app upgrade runs.
+- **System packages** on the Updates page: the Debian/Ubuntu packages with an update waiting (installed and
+  new version, repository, security updates marked), searchable and paged, with **Refresh list** (apt-get
+  update, in the background) and **Update packages** (apt-get upgrade as its own job: never removes a package,
+  keeps your config files) with its output live. Says when a restart is needed to finish, and which packages
+  are waiting on it. An upgrade cut off by a restart shows as interrupted.
+- **Users** (new page): the panel's logins with their role, when each was last seen and, on a shared server
+  with quotas, their disk use; the server's own accounts (user id 1000 and up) with their shell and whether
+  they can sign in to the panel; who used the panel lately. Last seen keeps only the time, at most once a
+  minute: no addresses.
+- **Logs** (new page): the panel's own warnings, the system packages upgrade, APT history, dpkg, failed panel
+  logins and each app upgrade's output, with follow mode, a filter, wrap, copy and save. `#/logs/apt-upgrade`
+  opens one directly.
+- **System Inventory** gains a **Software** card: OS, kernel and the version of nginx, PHP, Python, sqlite3,
+  fail2ban, vnStat, smartmontools, FFmpeg, MediaInfo, Mono, .NET, Java, Node.js, Docker, Redis, MariaDB,
+  rclone, WireGuard, OpenSSL, OpenSSH, git, curl, systemd, sudo, quota tools, mdadm and ZFS, or "Not
+  installed". Checked every 10 minutes, or now with its refresh button.
+- Restarting, shutting down, refreshing and upgrading packages need `box update` on the server once (it adds
+  the panel's permission for swizzin's new panel-power and panel-apt helpers); until then the buttons say so
+  and the package list is still read without root.
+### Network Performance
+- **New page: Network Performance** (System Dashboard, next to Network). Speed tests from the server to M-Lab,
+  by hand or on a schedule, and the history of every test.
+  - **Run a speed test:** pick the test server (Auto lets M-Lab's locate service choose the nearest; the list
+    shows the servers it offers right now), press *Run test now* and watch three gauges fill as it runs:
+    download and upload in Mbit/s and latency in ms. A line says what it's doing (connecting, download, upload,
+    done), and a console underneath shows every step with the time (Copy, Hide, Clear). After the test: the
+    server, its city, when it ran, who started it, how much data it moved.
+  - **Scheduled tests:** switch them on, choose every how many hours (0 = manual only, up to 168) and how many
+    days of results to keep (0 = forever). The card shows the last and the next run and whether the panel's
+    scheduler is running. The schedule counts from the last test of any kind, so a test you run by hand moves
+    the next scheduled one back; tests never overlap; a panel restart keeps the plan, and a run missed while
+    the panel was down happens two minutes after it's back. Shortening the retention asks before it deletes.
+  - **History:** download and upload, latency and jitter over 7 days to all time, and a table of every test
+    (failed ones too, with why) with paging, a Manual / Scheduled filter and CSV download of the whole history.
+  - Figures at the top: the last download, upload, latency and jitter with the 30-day medians, the best
+    download of the month and how many tests ran. Before the first test, the page says so.
+  - Jitter is new: how much the round-trip time moves between the M-Lab server's readings during the download.
+  - The page says plainly where the tests go: M-Lab (Measurement Lab) publishes every result, including the
+    server's IP address. Nothing runs unless you press the button or turn on the schedule.
+- The Overview's speed test card and Ctrl+K "Run speed test" open Network Performance. The test in Specs and on
+  System Inventory is the same test and lands in the same history.
+
+### Network
+- **Network throughput** over 5 minutes to 30 days with the Telemetry toolbar (pause, earlier / later, zoom,
+  CSV, full screen), live every 2 seconds up to an hour. Under it, three columns:
+  - *Live throughput:* received, sent and total, in bytes and bits per second and as a share of the port; since
+    boot; errors and drops.
+  - *Interface:* name and state, link speed and duplex, MTU, MAC, IPv4 and IPv6 addresses and the gateway
+    (hidden until you press *Show addresses*), driver, TCP congestion control, where the numbers come from, and
+    the last speed test.
+  - *Traffic totals* from vnStat: today received and sent, yesterday, this month, last month, all time.
+- **Data transferred** (vnStat): hourly for the last 24 hours, daily for 30 days, monthly for 12 months and the
+  top days, each as a chart and a table with totals, averages and a bar per row. Times are the server's.
+- The 3-minute chart, the 7-day bars and the speed test card left the Network page (the new cards show the same
+  and more).
+
+### For developers (Network)
+- `GET /api/netperf` (state, schedule, `?page=&per=&trigger=`, `?only=run`, `?chart=7d|30d|90d|365d|all`,
+  `?servers=1`), `POST /api/netperf` (`run`, `schedule`), `GET /api/netperf/history.csv`, `GET /api/netinfo`.
+- `core/netperf.py` (history in `netperf.sqlite3`, schedule in `netperf.json`, next to `speedtest.json`; one
+  scheduler per server through a lock file, started by `python swizzin.py` and `wsgi.py`), `core/netinfo.py`.
+  `core/speedtest.py` takes a server and a trigger, keeps a console and holds a run lock across processes.
+- TimeChart: units `mbps` and `ms`, and `points: true` for readings at uneven times (dots, no gap breaks).
+### App Dashboard
+- **App Dashboard** replaces the Applications page (`#/services` still opens it). At the top:
+  - **Storage**: space used of the total, a usage bar, free space and the filesystem (pick another from the
+    list); with swizzin's quota installed, a **Quota** tab with every user's quota.
+  - **CPU and memory** gauges, live every 2 seconds, with temperature, threads, load and memory used.
+  - **Downloads**: what Sonarr and Radarr are downloading, by download client, with the installed clients and
+    whether they're running. "View all" opens the new **Media queue** page. (The panel can't sign in to the
+    torrent and Usenet clients themselves, so downloads you add there directly aren't counted.)
+- **Application Control**: every installed app in one table, with its category (Media servers, Media
+  management, Download clients, Indexers…), Running / Stopped / Failed, the version from the update check and
+  an Update mark, its address (port and path, hidden until you show it, with copy), and the memory and CPU its
+  service uses. Start, stop, restart and open in a new tab; each asks first. Filter by All / Running / Stopped
+  / Updates (with counts), search, sort, and 10, 25 or 50 per page. Open a row for its last 24 hours, CPU,
+  memory, file cache and processes, when it was last (re)started and how often systemd restarted it, Start at
+  boot, and its update status with a link to Updates.
+- **Package Management**: every app swizzin can install, installed or available, by category, with the exact
+  `sudo box install <app>` to copy. Installing stays in a terminal on the server: the panel never runs it.
+- A red count next to App Dashboard in the menu when an app that should start at boot isn't running.
+
+### Streaming Dashboard
+- **Streaming Dashboard**: live active, playing, paused and transcoding streams and the bandwidth, the GPU's
+  clock and load, and whether Plex, Jellyfin and Emby are installed and answering. Your Plex libraries' movies,
+  series and episodes (and music), each library on request.
+- **Now playing** cards: title, who, on which device, local or remote, quality, direct play / direct stream /
+  transcode (and why), progress and time left. "No active streams" when nobody's watching.
+- **Recently added** from every Plex library, newest first; "Show all" opens the whole list.
+- **Watch history**: the last 7 or 30 days of plays from Plex's own history: plays per day, who watched,
+  the most played title and the busiest day, and every play with search.
+- Jellyfin and Emby keep their API keys in their own databases, which the panel can't read, so they show as
+  up (with their version) or not, and their streams stay in their own apps. Posters aren't shown: the panel
+  doesn't pass Plex's artwork through.
+
+### For developers
+- `/api/apps/overview?filter=all|running|stopped|updates&q=&sort=name|status|category|version|cpu|mem&desc=1&page=&per=10|25|50`,
+  `/api/apps/catalogue`, `/api/streaming` and `/api/streaming?history=1&days=1..30` (admin only;
+  `core/appdash.py`, `core/streaming.py`, tests in `tests/test_appdash.py`). CPU and memory per app come from
+  the service's cgroup (`/sys/fs/cgroup`, v2 or v1), no root needed. Start / stop / restart stay on
+  `/apps/service`.
+- `SWZ.pages.title()` follows page aliases; glass.js announces `media` (the `/api/media` answer) on the bus.
+### Fail2Ban Protection
+- **Fail2Ban Protection is its own page now** (`#/fail2ban`; `#/security` still opens it), replacing the Security card.
+  At the top: whether fail2ban is protecting the server, when swizzin's collector last reported (Live while it's
+  under 5 minutes old), a 24 h / 7 d / 30 d window for every windowed figure, and **Configure**.
+- **Permanent record** (all-time, never resets): how many different addresses fail2ban has ever banned, the
+  permanent bans in force, and the date of the first ban recorded. It comes from swizzin's new ban record, which
+  keeps every ban even after fail2ban forgets it.
+- **Live & recent activity**: banned right now, bans in the window, the busiest jail and the number of different
+  addresses, each with ⓘ saying what it counts.
+- **Active bans**: every address banned right now with its country and flag, jail, when it was banned (point at it
+  for the exact time), when the ban ends (or *permanent*), the failures behind it, and **Unban**. Search by the
+  start of an address, a country (its name in your language, or its code) or a jail; 10, 25 or 50 rows a page.
+  The search and paging run on the server, so a server with thousands of bans stays quick.
+- **Bans by country** (different addresses per country in the window, with the leading country's share),
+  **Top blocked IPs** (most bans in the window, searchable and paged), **Access-vector breakdown** (bans per jail in
+  the window next to what each jail blocks now; pick a jail to open its settings) and **Ban events** (per hour for
+  24 hours, per day in your own time zone for 7 and 30 days, stacked by jail).
+- **Jails**: every jail with banned / failing now, bans in the window, since fail2ban started and all-time, ban
+  time, find time and max retry in plain units ("1 h", "permanent"), filter and backend.
+- **Configure**: change a jail's ban time, find time and max retry (checked as you type: 1 minute to 365 days, or
+  permanent; 1 to 100 failures), add addresses or networks to the never-ban list for the web jails and SSH (or remove them)
+  (networks no wider than /8, or /32 for IPv6), and ban an address in a jail by hand. Every change asks first;
+  fail2ban checks the new settings and reloads only that jail, and the old ones come back if it doesn't accept them.
+  An unban or a ban shows straight away, before the collector's next run.
+- The panel never bans the address you're using it from (it reads it from nginx's headers, trusted only from the
+  server itself), and says which address that is.
+- Clear messages instead of an empty page when fail2ban isn't installed or isn't running, when swizzin's collector
+  isn't there yet or is too old for this page (run `box update`), when the ban record is busy, and when the panel
+  isn't allowed to make changes yet (`box update` adds the rule for swizzin's `panel-f2b` helper).
+- For developers: `/api/f2b?range=24h|7d|30d&tz=`, `/api/f2b/active?q=&cc=&page=&per=`,
+  `/api/f2b/top?range=&q=&cc=&page=&per=`, `/api/f2b/ignore` and `POST /api/f2b/action`
+  (`unban`, `ban`, `set`, `ignore_add`, `ignore_remove`); logic in `core/f2b.py`, tests in `tests/test_f2b.py`.
+
+## [sheergood-39] — Dec 1 2026
+
+### Added
+- **New layout.** A slim icon rail on the left (Dashboard, and Apps for opening your apps) and, next to it,
+  the pages in groups: *App Dashboard* (Applications) and *System Dashboard* (Overview, CPU & Memory,
+  Telemetry History, Storage & RAID, Thermals, Network, Fail2Ban Protection, Updates, System Inventory).
+  Each group folds away with its arrow, and the panel remembers. The menu can be hidden to leave only the
+  rail (the button at the bottom); a rail button then opens the menu over the page. On a phone the rail and
+  menu slide in from ☰. Every address still works (`#/storage`, `#/security`, …); `#/fail2ban` opens
+  Fail2Ban Protection.
+- **Telemetry History:** CPU usage split into user, system, iowait, steal and other, with the peak and the
+  1, 5 and 15-minute load (and a line at your thread count); memory used and cached against the total, and
+  swap; network received and sent, with the live rate, the interface and vnStat's totals under it; disk read
+  and write across the physical disks, with the busiest disks now. Each card has:
+  - a range: 5 minutes, 15 minutes, 1 hour, 6 hours, 24 hours, 7 days or 30 days;
+  - ⏸ to stop it moving, ‹ › to go back or forward one window, and zoom in or out (half or twice the
+    range), with "Back to live";
+  - a pointer (or the arrow keys) that shows every value at that moment, and legend entries that hide or
+    show a line;
+  - CSV download of what's shown, and full screen.
+
+  Up to an hour, the chart moves live every 2 seconds. Short spikes stay visible on long ranges as a
+  lighter peak band. The history comes from swizzin's new metrics collector (5-second samples, kept 48 hours
+  in full, 30 days by the minute and 400 days by the hour); until `box update` installs it, the page says so.
+- **CPU & Memory** (was Performance) starts with the same CPU and memory charts, at 15 minutes.
+- **Overview:**
+  - A row of figures: CPU, memory, the fullest disk, swap, today's traffic and this month's, each with what
+    it's made of underneath (load and threads, available memory, free space, down and up).
+  - Cards for the last speed test, the network right now (down, up, share of the port, interface) and the
+    data sources.
+  - CPU and memory detail: model, cores and threads, clock speed, temperature, iowait, load, uptime; used,
+    cache, available and swap; each with its last 15 minutes.
+  - Under the title: when the numbers were updated, and how old the health check, the history and vnStat's
+    figures are.
+- **Alerts** (the bell in the top bar): a dot when something is a problem or to watch, and the list of what
+  needs attention, each opening its page.
+- **Theme switch** in the top bar (Auto, Light, Dark), as well as in the menu.
+- ⓘ next to figures and charts explains what they mean, and cards say when they were last updated.
+
+### Changed
+- Refresh, Copy diagnostics and Updates moved from the top bar to the page heading, next to the Live mark.
+- Ctrl+K lists the pages by group and can set every Telemetry chart to a range.
+- The disk figure leaves out filesystems mounted read-only (an ISO is always "full"), and counts full the
+  way `df` and the health check do.
+- The CPU, memory and load rings, the network tile, the 3-minute throughput chart and the full data sources
+  list left the Overview (its new cards show the same); they're on CPU & Memory, Network and System Inventory.
+
+### For developers
+- Each page is its own `static/js/page-<name>.js` (and `static/css/page-<name>.css`), linked automatically
+  and registered with `SWZ.pages.register(...)`; shared helpers, a chart component and the conventions are
+  in `static/js/README.md`. CI checks every script's syntax.
+- `/api/metrics?range=5m…30d&series=cpu,load,mem,swap,net,disk&end=` (admin only).
+
 ## [sheergood-38] — Dec 1 2026
 
 ### Added

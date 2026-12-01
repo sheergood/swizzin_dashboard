@@ -1741,3 +1741,217 @@ class TestVersions(unittest.TestCase):
             v = specs.versions()
         self.assertIsNone(v["swizzin"])
         self.assertTrue(v["python"])
+
+
+# ----------------------------------------------------------------------------- metrics history (/api/metrics)
+import sqlite3  # noqa: E402
+import core.metrics as metrics  # noqa: E402
+
+M_COLS = ["cpu_user", "cpu_system", "cpu_iowait", "cpu_steal", "cpu_other", "cpu_total", "cpu_total_max",
+          "load1", "load5", "load15", "mem_total", "mem_used", "mem_cached", "mem_buffers", "mem_available",
+          "swap_total", "swap_used", "net_rx", "net_tx", "net_rx_max", "net_tx_max",
+          "disk_read", "disk_write", "disk_read_max", "disk_write_max", "procs_running", "procs_blocked"]
+
+
+def metrics_db(path, now, tiers=None, started=None, cols=M_COLS):
+    """A database laid out like swizzin's collector writes it (contract C1); tiers: {name: (step, seconds)}."""
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=DELETE")
+    for tb in ("raw", "m1", "h1", "d1"):
+        con.execute("CREATE TABLE {} (t INTEGER PRIMARY KEY, {})".format(tb, ", ".join(c + " REAL" for c in cols)))
+    con.execute("CREATE TABLE meta (k TEXT PRIMARY KEY, v TEXT)")
+    con.executemany("INSERT INTO meta VALUES (?, ?)", [("version", "1"), ("iface", "eth0"), ("ncpu", "8"),
+                                                      ("started", str(started or now - 90 * 86400))])
+    for tb, (step, span) in (tiers or {}).items():
+        rows = []
+        for t in range((now - span) // step * step, now + 1, step):
+            v = dict((c, 10.0) for c in cols)
+            v["cpu_total"] = 20.0 + (t // step) % 3            # 20, 21, 22, ...
+            v["cpu_total_max"] = 50.0 if (t // step) % 50 == 0 else v["cpu_total"]
+            v["net_rx"] = 1000.0
+            rows.append([t] + [v[c] for c in cols])
+        con.executemany("INSERT INTO {} (t, {}) VALUES (?, {})".format(tb, ", ".join(cols), ", ".join("?" * len(cols))), rows)
+    con.commit()
+    con.close()
+
+
+class TestMetrics(unittest.TestCase):
+    NOW = 1_800_000_000 - 1_800_000_000 % 86400 + 43210
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.db = os.path.join(self.d, "metrics.sqlite3")
+        metrics._cache.clear()
+
+    def cfg(self):
+        return {"METRICS_DB": self.db}
+
+    def test_ranges(self):
+        self.assertEqual([metrics.parse_range(r) for r in ("5m", "15m", "1h", "6h", "24h", "7d", "30d")],
+                         [300, 900, 3600, 21600, 86400, 604800, 2592000])
+        self.assertEqual(metrics.parse_range("90m"), 5400)              # zoom halves / doubles freely
+        self.assertEqual(metrics.parse_range("2h"), 7200)
+        for bad in ("", None, "0m", "30s", "999d", "1y", "-5m", "5 m", "1e3s", "../x", "x" * 50):
+            self.assertIsNone(metrics.parse_range(bad), bad)
+
+    def test_series(self):
+        self.assertEqual(metrics.parse_series("net,cpu,nope"), ["cpu", "net"])
+        self.assertEqual(metrics.parse_series(""), list(metrics.SERIES))
+        self.assertEqual(metrics.parse_series("nope"), list(metrics.SERIES))
+
+    def test_tier_per_range(self):
+        now = self.NOW
+
+        def tier(r, started=None):
+            span = metrics.parse_range(r)
+            return metrics.pick_tier(span, now - span, now, now, started=started)
+        self.assertEqual([tier(r) for r in ("5m", "15m", "1h", "6h", "24h", "7d", "30d")],
+                         ["raw", "raw", "raw", "m1", "m1", "m1", "h1"])
+        self.assertEqual(tier("90d"), "h1")
+        self.assertEqual(tier("400d"), "h1")
+        # only the part the collector has been running for counts: 30 days of a two-hour-old install
+        self.assertEqual(tier("30d", started=now - 7200), "m1")
+
+    def test_tier_follows_retention(self):
+        now = self.NOW
+        # an hour three days ago: raw samples are kept 48 h, so minute buckets
+        self.assertEqual(metrics.pick_tier(3600, now - 3 * 86400 - 3600, now - 3 * 86400, now), "m1")
+        # a day 40 days ago: minute buckets are kept 30 days
+        self.assertEqual(metrics.pick_tier(86400, now - 41 * 86400, now - 40 * 86400, now), "h1")
+        self.assertEqual(metrics.pick_tier(86400, now - 500 * 86400, now - 499 * 86400, now), "d1")
+
+    def test_bucket_width(self):
+        self.assertEqual(metrics.bucket_width(3600, 5), 5)              # 720 raw samples: as they are
+        self.assertEqual(metrics.bucket_width(86400, 60), 120)
+        self.assertEqual(metrics.bucket_width(604800, 60), 900)
+        self.assertEqual(metrics.bucket_width(2592000, 3600), 3600)
+        for span, step in ((300, 5), (86400, 60), (604800, 60), (2592000, 3600), (400 * 86400, 3600)):
+            w = metrics.bucket_width(span, step)
+            self.assertEqual(w % step, 0)
+            self.assertLessEqual(span / w, metrics.MAX_POINTS)
+
+    def test_downsample_keeps_spikes(self):
+        rows = [(t, 10.0, 10.0 if t != 1030 else 95.0) for t in range(1000, 1120, 5)]
+        ts, out = metrics.downsample(rows, ["cpu_total", "cpu_total_max"], 60, peaks=["cpu_total_max"])
+        self.assertEqual(ts, [960, 1020, 1080])                          # aligned to the clock, not the first row
+        self.assertEqual(out["cpu_total"], [10.0, 10.0, 10.0])
+        self.assertEqual(out["cpu_total_max"], [10.0, 95.0, 10.0])        # the 5-second spike survives as the peak
+
+    def test_downsample_mean_and_gaps(self):
+        rows = [(0, 1.0, None), (5, 3.0, None), (600, None, 4.0)]
+        ts, out = metrics.downsample(rows, ["a", "b"], 60)
+        self.assertEqual(ts, [0, 600])                                     # empty buckets are left out
+        self.assertEqual(out["a"], [2.0, None])
+        self.assertEqual(out["b"], [None, 4.0])
+        self.assertEqual(metrics.downsample([], ["a"], 60), ([], {"a": []}))
+
+    def test_window(self):
+        self.assertEqual(metrics.window(3600, None, 10000), (6400, 10000, True))
+        self.assertEqual(metrics.window(3600, "5000", 10000), (1400, 5000, False))
+        self.assertEqual(metrics.window(3600, "99999", 10000), (6400, 10000, True))   # the future is now
+        self.assertEqual(metrics.window(3600, "junk", 10000), (6400, 10000, True))
+
+    def test_missing_db(self):
+        out = metrics.get(self.cfg(), "1h", now=self.NOW)
+        self.assertFalse(out["available"])
+        self.assertEqual(out["reason"], "missing")
+        self.assertIn("box update", out["message"])
+
+    def test_bad_range_is_400(self):
+        body, status = metrics.get(self.cfg(), "forever", now=self.NOW)
+        self.assertEqual(status, 400)
+
+    def test_not_a_database(self):
+        with open(self.db, "w") as f:
+            f.write("garbage" * 100)
+        out = metrics.get(self.cfg(), "1h", now=self.NOW)
+        self.assertFalse(out["available"])
+        self.assertEqual(out["reason"], "unreadable")
+
+    def test_empty_database(self):
+        metrics_db(self.db, self.NOW)
+        out = metrics.get(self.cfg(), "1h", now=self.NOW)
+        self.assertTrue(out["available"])
+        self.assertTrue(out["empty"])
+        self.assertEqual(out["t"], [])
+        self.assertIn("hasn't written", out["message"])
+
+    def test_every_range_stays_within_budget(self):
+        now = self.NOW
+        metrics_db(self.db, now, {"raw": (5, 48 * 3600), "m1": (60, 30 * 86400), "h1": (3600, 60 * 86400)})
+        for r in ("5m", "15m", "1h", "6h", "24h", "7d", "30d"):
+            out = metrics.get(self.cfg(), r, "cpu,net", now=now)
+            self.assertTrue(out["available"], r)
+            n = len(out["t"])
+            self.assertGreater(n, 10, r)
+            self.assertLessEqual(n, metrics.MAX_POINTS + 2, r)
+            self.assertEqual(sorted(out["data"]), sorted(metrics.SERIES["cpu"] + metrics.SERIES["net"]))
+            self.assertTrue(all(len(v) == n for v in out["data"].values()), r)
+            self.assertGreaterEqual(out["t"][0], out["start"] - out["step"])
+            self.assertLessEqual(out["t"][-1], out["end"])
+        out = metrics.get(self.cfg(), "7d", "cpu", now=now)
+        self.assertEqual((out["tier"], out["step"]), ("m1", 900))
+        self.assertEqual(max(out["data"]["cpu_total_max"]), 50.0)           # peaks kept through downsampling
+        self.assertLess(max(out["data"]["cpu_total"]), 23)
+        self.assertEqual(out["meta"]["iface"], "eth0")
+        self.assertEqual(out["meta"]["ncpu"], 8)
+
+    def test_older_collector_without_a_column(self):
+        cols = [c for c in M_COLS if c not in ("cpu_steal", "net_rx_max")]
+        metrics_db(self.db, self.NOW, {"raw": (5, 3600)}, cols=cols)
+        out = metrics.get(self.cfg(), "15m", "cpu,net", now=self.NOW)
+        self.assertTrue(all(v is None for v in out["data"]["cpu_steal"]))
+        self.assertEqual(out["data"]["net_rx_max"][-1], 1000.0)             # falls back to the mean column
+
+    def test_shifted_window_and_cache(self):
+        now = self.NOW
+        metrics_db(self.db, now, {"raw": (5, 48 * 3600), "m1": (60, 30 * 86400)})
+        out = metrics.get(self.cfg(), "1h", "cpu", end_arg=now - 3 * 86400, now=now)
+        self.assertFalse(out["live"])
+        self.assertEqual(out["tier"], "m1")
+        self.assertEqual(out["end"], now - 3 * 86400)
+        live = metrics.get(self.cfg(), "1h", "cpu", now=now)
+        self.assertIs(metrics.get(self.cfg(), "1h", "cpu", now=now), live)    # cached for a few seconds
+
+    def test_locked_database(self):
+        now = self.NOW
+        metrics_db(self.db, now, {"raw": (5, 3600)})
+        first = metrics.get(self.cfg(), "15m", "cpu", now=now)
+        self.assertTrue(first["available"])
+        w = sqlite3.connect(self.db, timeout=0)
+        w.execute("BEGIN EXCLUSIVE")                                        # the collector mid-write
+        try:
+            with mock.patch.object(metrics, "_connect", lambda p, timeout=1.0: sqlite3.connect(
+                    "file:{}?mode=ro".format(p), uri=True, timeout=0.05)), mock.patch.object(metrics.time, "sleep"):
+                for k in list(metrics._cache):                              # the cached answer has expired
+                    metrics._cache[k] = (0, metrics._cache[k][1])
+                stale = metrics.get(self.cfg(), "15m", "cpu", now=now)
+                self.assertTrue(stale["stale"])                             # serves what it had
+                self.assertEqual(stale["t"], first["t"])
+                metrics._cache.clear()
+                busy = metrics.get(self.cfg(), "15m", "cpu", now=now)
+                self.assertFalse(busy["available"])
+                self.assertEqual(busy["reason"], "busy")
+        finally:
+            w.rollback()
+            w.close()
+        self.assertTrue(metrics.get(self.cfg(), "15m", "cpu", now=now)["available"])
+
+    def test_read_only(self):
+        now = self.NOW
+        metrics_db(self.db, now, {"raw": (5, 3600)})
+        before = os.stat(self.db).st_mtime_ns
+        metrics.get(self.cfg(), "1h", now=now)
+        self.assertEqual(os.stat(self.db).st_mtime_ns, before)
+        self.assertEqual(sorted(os.listdir(self.d)), ["metrics.sqlite3"])  # no -journal / -wal / -shm left behind
+
+
+class TestMountsReadOnly(unittest.TestCase):
+    def test_read_only_filesystems_are_marked(self):
+        d = tempfile.mkdtemp()
+        usage = mock.Mock(total=100, used=100, free=0)
+        with mock.patch.object(hw.shutil, "disk_usage", return_value=usage), \
+                mock.patch.object(hw.os, "statvfs", return_value=mock.Mock(f_flag=os.ST_RDONLY)):
+            self.assertTrue(hw.mounts_usage([d])[0]["readonly"])     # an ISO / squashfs image: always "full"
+        self.assertFalse(hw.mounts_usage([d])[0]["readonly"])
+        self.assertEqual(hw.mounts_usage([os.path.join(d, "gone")]), [])

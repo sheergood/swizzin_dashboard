@@ -29,12 +29,19 @@ The web panel for [sheergood/swizzin](https://github.com/sheergood/swizzin). It'
 ## What it shows
 
 - **Server:** CPU, memory, network throughput, Plex now playing, and the media queue.
+- **Telemetry history:** CPU (user, system, iowait…) and load, memory and swap, network and disk I/O
+  from 5 minutes to 30 days, with live charts, zoom, earlier/later and CSV download. Kept by swizzin's
+  metrics collector (5-second samples).
 - **Drives and storage:** SMART health, wear and live I/O, and disk use over 30 days with a "full in
   about" forecast and a breakdown of what's using the disk.
 - **Temperatures:** CPU, chipset, board, memory, drives, network and, on servers with a management
   controller (Dell, HPE, Supermicro), its air, power-supply and other sensors; now and over 1 hour to
   30 days, with real lowest and highest readings.
-- **Traffic:** today, the last 7 days, the month and all time, from vnstat.
+- **Network:** throughput over time, the interface (link speed, MTU, addresses), and data transferred
+  by hour, day and month and the busiest days, from vnstat.
+- **Network performance:** speed tests from the server to M-Lab, by hand or every few hours, with live
+  gauges, a console, and the history of every test (CSV). M-Lab publishes every result, including the
+  server's IP address.
 - **Security:** fail2ban bans by country, addresses failing right now, and recent bans.
 - **Applications:** start, stop and restart. Updates (one at a time or all) come with release
   notes, a history of every change, one-step rollback, and holding an app at its version.
@@ -56,6 +63,9 @@ that swizzin installs; the panel itself runs as the unprivileged `swizzin` user.
 
 Settings live in `/opt/swizzin/swizzin.cfg`; run `systemctl restart panel` after changing them.
 Errors are in `journalctl -u panel`.
+
+Working on the front end? Each page is its own `static/js/page-<name>.js`; the conventions are in
+[static/js/README.md](static/js/README.md).
 
 ## Code quality
 
