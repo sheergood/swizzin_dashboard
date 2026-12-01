@@ -44,7 +44,9 @@
   }
   const F_HMS = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const F_HM = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
-  const F_WD = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric" });
+  // "Tue 1": some locales put the day first when weekday and day share one format
+  const F_WDAY = new Intl.DateTimeFormat([], { weekday: "short" }), F_DAY = new Intl.DateTimeFormat([], { day: "numeric" });
+  const F_WD = { format: (d) => `${F_WDAY.format(d)} ${F_DAY.format(d)}` };
   const F_DM = new Intl.DateTimeFormat([], { day: "numeric", month: "short" });
   const F_FULL = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const F_FULLS = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -224,10 +226,19 @@
       // time axis
       let xs = "";
       if (!this.o.compact) {
-        const { iv, ticks } = timeTicks(d0, d1, pw);
+        // labels are about 6.3 px a character: thin the ticks so none overlap or leave the chart
+        const probe = tickLabel(d0, timeTicks(d0, d1, pw).iv).length * 6.3 + 16;
+        const { iv, ticks } = timeTicks(d0, d1, Math.min(pw, pw * 96 / probe));
+        let right = -1e9;
         ticks.forEach((t) => {
-          const x = Math.round(X(t)) + .5;
-          xs += `<line x1="${x}" x2="${x}" y1="${g.t}" y2="${g.t + ph}"/><text x="${x}" y="${g.H - 6}">${esc(tickLabel(t, iv))}</text>`;
+          const x = Math.round(X(t)) + .5, lab = tickLabel(t, iv), w = lab.length * 6.3;
+          let left = x - w / 2, anchor = "middle";
+          if (left < g.l - 6) { anchor = "start"; left = x; }
+          if (left + w > g.W) { anchor = "end"; left = x - w; }
+          xs += `<line x1="${x}" x2="${x}" y1="${g.t}" y2="${g.t + ph}"/>`;
+          if (left < right + 10) return;
+          right = left + w;
+          xs += `<text x="${x}" y="${g.H - 6}" text-anchor="${anchor}">${esc(lab)}</text>`;
         });
       }
       this.gX.innerHTML = xs;

@@ -59,6 +59,10 @@
           ] },
       ],
       live: (d) => ({ mem_used: d.mem.used, mem_cache: d.mem.cache, mem_total: d.mem.total, swap_used: d.mem.swap_used, swap_total: d.mem.swap_total }),
+      onData: (r, mp) => {
+        const tot = r.available && r.data ? (r.data.swap_total || []).filter((v) => v) : [1];
+        if (r.available && !r.empty && !tot.length) mp.charts[1].message("No swap on this server in this window.");
+      },
     }, o || {}),
     net: (o) => Object.assign({
       title: "Network throughput", subtitle: "Received and sent on the main interface", icon: "network", tone: "green", series: "net",
