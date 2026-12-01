@@ -1,6 +1,6 @@
 /* The pages whose cards live in templates/index.html (drawn by glass.js). Each is registered like any other
    page; its cards say which pages they're on with data-section. Pages with their own script register there
-   (page-overview.js, page-performance.js, page-telemetry.js, …). Addresses never change: #/storage stays. */
+   (page-overview.js, page-performance.js, page-telemetry.js, page-network.js, …). Addresses never change: #/storage stays. */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages;
@@ -11,8 +11,6 @@
       subtitle: "Filesystems, how fast they fill, what's using them, arrays, and each drive's health." });
     P.register({ id: "thermals", group: "system", order: 50, icon: "thermo", title: "Thermals",
       subtitle: "Every temperature sensor the server has, now and over the last month." });
-    P.register({ id: "network", group: "system", order: 60, icon: "network", title: "Network",
-      subtitle: "Live throughput, data transferred by day and month, and the line's speed." });
     P.register({ id: "security", group: "system", order: 70, icon: "shield", title: "Fail2Ban Protection",
       subtitle: "fail2ban: who's being blocked from logging in, and from where." });
     P.register({ id: "updates", group: "system", order: 80, icon: "download", title: "Updates",

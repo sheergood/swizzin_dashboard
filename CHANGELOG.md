@@ -3,6 +3,53 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-40] — Dec 1 2026
+
+### Network Performance
+- **New page: Network Performance** (System Dashboard, next to Network). Speed tests from the server to M-Lab,
+  by hand or on a schedule, and the history of every test.
+  - **Run a speed test:** pick the test server (Auto lets M-Lab's locate service choose the nearest; the list
+    shows the servers it offers right now), press *Run test now* and watch three gauges fill as it runs:
+    download and upload in Mbit/s and latency in ms. A line says what it's doing (connecting, download, upload,
+    done), and a console underneath shows every step with the time (Copy, Hide, Clear). After the test: the
+    server, its city, when it ran, who started it, how much data it moved.
+  - **Scheduled tests:** switch them on, choose every how many hours (0 = manual only, up to 168) and how many
+    days of results to keep (0 = forever). The card shows the last and the next run and whether the panel's
+    scheduler is running. The schedule counts from the last test of any kind, so a test you run by hand moves
+    the next scheduled one back; tests never overlap; a panel restart keeps the plan, and a run missed while
+    the panel was down happens two minutes after it's back. Shortening the retention asks before it deletes.
+  - **History:** download and upload, latency and jitter over 7 days to all time, and a table of every test
+    (failed ones too, with why) with paging, a Manual / Scheduled filter and CSV download of the whole history.
+  - Figures at the top: the last download, upload, latency and jitter with the 30-day medians, the best
+    download of the month and how many tests ran. Before the first test, the page says so.
+  - Jitter is new: how much the round-trip time moves between the M-Lab server's readings during the download.
+  - The page says plainly where the tests go: M-Lab (Measurement Lab) publishes every result, including the
+    server's IP address. Nothing runs unless you press the button or turn on the schedule.
+- The Overview's speed test card and Ctrl+K "Run speed test" open Network Performance. The test in Specs and on
+  System Inventory is the same test and lands in the same history.
+
+### Network
+- **Network throughput** over 5 minutes to 30 days with the Telemetry toolbar (pause, earlier / later, zoom,
+  CSV, full screen), live every 2 seconds up to an hour. Under it, three columns:
+  - *Live throughput:* received, sent and total, in bytes and bits per second and as a share of the port; since
+    boot; errors and drops.
+  - *Interface:* name and state, link speed and duplex, MTU, MAC, IPv4 and IPv6 addresses and the gateway
+    (hidden until you press *Show addresses*), driver, TCP congestion control, where the numbers come from, and
+    the last speed test.
+  - *Traffic totals* from vnStat: today received and sent, yesterday, this month, last month, all time.
+- **Data transferred** (vnStat): hourly for the last 24 hours, daily for 30 days, monthly for 12 months and the
+  top days, each as a chart and a table with totals, averages and a bar per row. Times are the server's.
+- The 3-minute chart, the 7-day bars and the speed test card left the Network page (the new cards show the same
+  and more).
+
+### For developers (Network)
+- `GET /api/netperf` (state, schedule, `?page=&per=&trigger=`, `?only=run`, `?chart=7d|30d|90d|365d|all`,
+  `?servers=1`), `POST /api/netperf` (`run`, `schedule`), `GET /api/netperf/history.csv`, `GET /api/netinfo`.
+- `core/netperf.py` (history in `netperf.sqlite3`, schedule in `netperf.json`, next to `speedtest.json`; one
+  scheduler per server through a lock file, started by `python swizzin.py` and `wsgi.py`), `core/netinfo.py`.
+  `core/speedtest.py` takes a server and a trigger, keeps a console and holds a run lock across processes.
+- TimeChart: units `mbps` and `ms`, and `points: true` for readings at uneven times (dots, no gap breaks).
+
 ## [sheergood-39] — Dec 1 2026
 
 ### Added

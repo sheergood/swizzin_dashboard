@@ -37,7 +37,11 @@ The web panel for [sheergood/swizzin](https://github.com/sheergood/swizzin). It'
 - **Temperatures:** CPU, chipset, board, memory, drives, network and, on servers with a management
   controller (Dell, HPE, Supermicro), its air, power-supply and other sensors; now and over 1 hour to
   30 days, with real lowest and highest readings.
-- **Traffic:** today, the last 7 days, the month and all time, from vnstat.
+- **Network:** throughput over time, the interface (link speed, MTU, addresses), and data transferred
+  by hour, day and month and the busiest days, from vnstat.
+- **Network performance:** speed tests from the server to M-Lab, by hand or every few hours, with live
+  gauges, a console, and the history of every test (CSV). M-Lab publishes every result, including the
+  server's IP address.
 - **Security:** fail2ban bans by country, addresses failing right now, and recent bans.
 - **Applications:** start, stop and restart. Updates (one at a time or all) come with release
   notes, a history of every change, one-step rollback, and holding an app at its version.
