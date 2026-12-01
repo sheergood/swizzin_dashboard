@@ -19,3 +19,9 @@ alerts-state.json
 alerts-state.json.tmp
 update-jobs.json
 update-jobs.json.tmp
+netperf.json
+netperf.json.tmp
+netperf.sqlite3
+netperf.sqlite3-journal
+.netperf-scheduler.lock
+.speedtest.lock

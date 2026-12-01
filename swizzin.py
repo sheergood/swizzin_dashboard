@@ -614,9 +614,12 @@ def api_netinfo(user):
     and top-day tables (core/netinfo.py; vnStat cached 60 s, ?fresh=1 from the Refresh button)."""
     return netinfo.get(fresh=flask.request.args.get('fresh') == '1')
 
-# one scheduler per server: every panel process starts one, only the holder of the lock file acts
-if app.config.get('NETPERF_SCHEDULER', True):
-    netperf.ensure_scheduler(app.config, socketio.start_background_task)
+def start_netperf_scheduler():
+    """The speed test schedule's checker. Started by the server entry points (below, and wsgi.py), not on
+    import, so tests and tools that import the panel don't run it. Every panel process starts one; only
+    the holder of the lock file acts (core/netperf.py)."""
+    if app.config.get('NETPERF_SCHEDULER', True):
+        netperf.ensure_scheduler(app.config, socketio.start_background_task)
 
 
 def _uptime_loop():
@@ -883,6 +886,7 @@ def logout(user):
 if __name__ == '__main__':
     if app.config.get('UPTIME_SAMPLER', True):
         socketio.start_background_task(_uptime_loop)
+    start_netperf_scheduler()
     socketio.run(app, host=app.config['HOST'], port=app.config['PORT'])
 
     #app.run(debug=True,host='0.0.0.0', port=8333)
