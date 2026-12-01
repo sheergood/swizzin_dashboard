@@ -1,0 +1,9 @@
+/* System Inventory: the Software card (static/js/page-inventory.js) */
+#invSwCard .card-body { display: flex; flex-direction: column; gap: 4px; }
+#invOs .kvl { margin-bottom: 2px; }
+#invOs .kvl > div:first-child, #invOs .kvl > div:nth-child(2) { border-top: 0; }
+.inv-sw .kvl dd .muted { color: var(--ink-2); }
+.inv-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.inv-sw .kvl { grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr)); column-gap: 18px; }
+.inv-sw .kvl dt { white-space: normal; }
+.inv-sw .kvl dd .muted { white-space: nowrap; }

@@ -256,7 +256,7 @@
       const tid = "dlg" + Math.random().toString(36).slice(2, 8);
       back.innerHTML = `<div class="glass upd-dlg swz-dlg" role="alertdialog" aria-modal="true" aria-labelledby="${tid}-t" aria-describedby="${tid}-b">
         <h3 id="${tid}-t">${esc(o.title || "Are you sure?")}</h3><div class="swz-dlg-body" id="${tid}-b">${o.html || esc(o.body || "")}</div>
-        ${o.typeToConfirm ? `<label class="swz-dlg-type">Type <b>${esc(o.typeToConfirm)}</b> to confirm<input type="text" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` : ""}
+        ${o.typeToConfirm ? `<label class="swz-dlg-type"><span>Type <b>${esc(o.typeToConfirm)}</b> to confirm</span><input type="text" autocomplete="off" spellcheck="false" autocapitalize="off"></label>` : ""}
         <div class="row"><span class="grow"></span><button class="ghost" type="button" data-a="no">${esc(o.cancel || "Cancel")}</button>
         <button class="go${o.danger ? " danger" : ""}" type="button" data-a="yes">${esc(o.confirm || "Continue")}</button></div></div>`;
       document.body.appendChild(back);
