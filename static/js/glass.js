@@ -1254,6 +1254,7 @@
   async function loadTraffic() {
     const t = await getJSON(S.api.traffic);
     traffic = t;
+    $("trafficCard").classList.toggle("no-data", !t.available);
     if (!t.available) {
       $("trafficNote").textContent = t.reason || "vnstat unavailable";
       $("periods").innerHTML = `<div class="empty" style="grid-column:1/-1">No traffic history yet — vnstat collects it every 5 minutes once it's running (<code>systemctl enable --now vnstat</code>).</div>`;

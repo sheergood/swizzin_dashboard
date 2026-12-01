@@ -3,6 +3,19 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-36] — Dec 1 2026
+
+### Changed
+- **Font:** Inter now ships with the panel (static/fonts, SIL OFL 1.1) instead of being used only when the
+  computer already had it, so Windows and Android see the same type as everywhere else rather than Segoe UI or
+  Roboto. It's one variable file per character set (48 KB for Latin, 85 KB for accented Latin), preloaded so
+  the first paint is already in Inter, and a page only downloads the set it uses.
+
+### Fixed
+- Data transferred: with no vnstat history, the message now spans the card, and the empty chart, legend and
+  view tabs are hidden. The card used to stay about 250 px tall with nothing in it.
+- Processes: the table says "Loading processes…" until the first list arrives, instead of being blank.
+
 ## [sheergood-35] — Nov 29 2026
 
 ### Changed
