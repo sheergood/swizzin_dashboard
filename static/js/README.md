@@ -67,7 +67,8 @@ module may also put its container where it wants with `<div data-page-slot="<id>
   on 401, reject with the server's own `error` text. `url("api/x")` honours the panel's URL base; known URLs
   are in `SWZ.api` (add yours in index.html's `api` block, or use `url()`).
 - `bus.on(name, fn)` → unsubscribe function, `bus.emit`, `bus.last(name)` → `{t, data}`. glass.js emits
-  `live` (/api/live, every 2 s), `system`, `storage`, `traffic`, `health`, `speedtest`, `status`, `updates`;
+  `live` (/api/live, every 2 s), `system`, `storage`, `traffic`, `health`, `speedtest`, `status`, `updates`,
+  `media` (/api/media, every minute);
   the shell emits `page`, `boot`, `refresh` (the header's Refresh button). **Listen instead of polling the
   same endpoint again.**
 - `toast(msg)`, `tip.show(html, x, y)` / `tip.near(html, el)` / `tip.hide()`.

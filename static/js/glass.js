@@ -2440,6 +2440,7 @@
   }
   async function loadMedia() {
     const d = await getJSON(S.api.media), card = $("mediaCard");
+    bus.emit("media", d);
     if (!d.available) { card.hidden = true; return; }
     card.hidden = false;
     const bad = d.apps.filter((a) => !a.ok);

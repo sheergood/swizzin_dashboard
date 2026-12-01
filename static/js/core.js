@@ -322,7 +322,7 @@
         .filter((g) => g.pages.length);
     },
     groupOf: (id) => groups.find((g) => byId[id] && g.id === byId[id].group) || null,
-    title: (id) => (byId[id] ? byId[id].title : id),
+    title: (id) => { const r = registry.resolve(id); return r ? byId[r].title : id; },
     current: () => registry.cur || null,
     // legacy cards (glass.js) hook into a page opening / closing without registering it
     onShow(id, fn) { (showHooks[id] = showHooks[id] || []).push(fn); },

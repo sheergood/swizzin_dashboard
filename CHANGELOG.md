@@ -3,6 +3,48 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-40] — Dec 1 2026
+
+### App Dashboard
+- **App Dashboard** replaces the Applications page (`#/services` still opens it). At the top:
+  - **Storage**: space used of the total, a usage bar, free space and the filesystem (pick another from the
+    list); with swizzin's quota installed, a **Quota** tab with every user's quota.
+  - **CPU and memory** gauges, live every 2 seconds, with temperature, threads, load and memory used.
+  - **Downloads**: what Sonarr and Radarr are downloading, by download client, with the installed clients and
+    whether they're running. "View all" opens the new **Media queue** page. (The panel can't sign in to the
+    torrent and Usenet clients themselves, so downloads you add there directly aren't counted.)
+- **Application Control**: every installed app in one table, with its category (Media servers, Media
+  management, Download clients, Indexers…), Running / Stopped / Failed, the version from the update check and
+  an Update mark, its address (port and path, hidden until you show it, with copy), and the memory and CPU its
+  service uses. Start, stop, restart and open in a new tab; each asks first. Filter by All / Running / Stopped
+  / Updates (with counts), search, sort, and 10, 25 or 50 per page. Open a row for its last 24 hours, CPU,
+  memory, file cache and processes, when it was last (re)started and how often systemd restarted it, Start at
+  boot, and its update status with a link to Updates.
+- **Package Management**: every app swizzin can install, installed or available, by category, with the exact
+  `sudo box install <app>` to copy. Installing stays in a terminal on the server: the panel never runs it.
+- A red count next to App Dashboard in the menu when an app that should start at boot isn't running.
+
+### Streaming Dashboard
+- **Streaming Dashboard**: live active, playing, paused and transcoding streams and the bandwidth, the GPU's
+  clock and load, and whether Plex, Jellyfin and Emby are installed and answering. Your Plex libraries' movies,
+  series and episodes (and music), each library on request.
+- **Now playing** cards: title, who, on which device, local or remote, quality, direct play / direct stream /
+  transcode (and why), progress and time left. "No active streams" when nobody's watching.
+- **Recently added** from every Plex library, newest first; "Show all" opens the whole list.
+- **Watch history**: the last 7 or 30 days of plays from Plex's own history: plays per day, who watched,
+  the most played title and the busiest day, and every play with search.
+- Jellyfin and Emby keep their API keys in their own databases, which the panel can't read, so they show as
+  up (with their version) or not, and their streams stay in their own apps. Posters aren't shown: the panel
+  doesn't pass Plex's artwork through.
+
+### For developers
+- `/api/apps/overview?filter=all|running|stopped|updates&q=&sort=name|status|category|version|cpu|mem&desc=1&page=&per=10|25|50`,
+  `/api/apps/catalogue`, `/api/streaming` and `/api/streaming?history=1&days=1..30` (admin only;
+  `core/appdash.py`, `core/streaming.py`, tests in `tests/test_appdash.py`). CPU and memory per app come from
+  the service's cgroup (`/sys/fs/cgroup`, v2 or v1), no root needed. Start / stop / restart stay on
+  `/apps/service`.
+- `SWZ.pages.title()` follows page aliases; glass.js announces `media` (the `/api/media` answer) on the bus.
+
 ## [sheergood-39] — Dec 1 2026
 
 ### Added
