@@ -277,19 +277,6 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 #mounts { max-height: 172px; overflow-y: auto; margin-right: -6px; padding-right: 6px; }
 #tpCard .sensors .badge { font-size: 11px; padding: 2px 8px; }
 
-/* fail2ban */
-.f2b-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.f2b-stats .metric b { font-size: 18px; }
-.f2b-list { display: flex; flex-direction: column; max-height: 262px; overflow: auto; margin-right: -6px; padding-right: 6px; }
-.ban { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
-.ban:first-child { border-top: 0; }
-.ban code { font-family: var(--mono); font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ban .when { color: var(--ink-2); text-align: right; white-space: nowrap; }
-.ban .meta { color: var(--ink-2); font-size: 11.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.ban .jail { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: rgba(var(--hl), .08); color: var(--ink-2); }
-.ban .st { text-align: right; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
-.ban .st.on { color: var(--serious); } .ban .st.off { color: var(--ink-3); }
-
 /* status badge — color always paired with icon + text */
 .badge { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; display: inline-flex; gap: 5px; align-items: center;
   background: rgba(var(--hl), .07); border: 1px solid var(--line); color: var(--ink); white-space: nowrap; }
@@ -868,15 +855,6 @@ html[data-theme="light"] .plex-tag, html[data-theme="light"] .np-ico { color: #b
 }
 
 
-/* ---------------------------------------------------------------- bans by country */
-.f2b-cc { display: grid; gap: 6px; }
-.f2b-cc-note { font-size: 12px; margin: 6px 0 14px; min-height: 1px; }
-.ccrow { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 3.2em; align-items: center; gap: 10px; font-size: 13px; }
-.ccname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ccbar { height: 6px; border-radius: 6px; background: rgba(var(--hl), .08); overflow: hidden; }
-.ccbar i { display: block; height: 100%; border-radius: 6px; background: var(--accent, var(--s1)); }
-.ccrow b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }
-.ban code .flag { width: 15px; height: 11px; margin-right: 6px; vertical-align: -1px; }
 
 /* ---------------------------------------------------------------- app uptime */
 .up-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 8px 28px; }
@@ -1103,8 +1081,6 @@ html[data-theme="dark"] .side-item.active, html[data-auto="obsidian"][data-theme
 .upd.tight .vn { display: inline; }
 .upd.tighter .vn, .upd.tighter .hn { display: none; }
 .upd.major .dot { background: var(--warn); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 25%, transparent); }
-.f2b-fail { max-height: 160px; margin-bottom: 6px; }
-#f2bList { flex: 1 1 0; max-height: none; }   /* height set by fitF2bList(): fills the row, scrolls past it */
 
 /* ------------------------------------------------------------ Memory & storage: disk history + usage
    Category colours: the validated eight-hue palette, light steps on the light theme and dark steps on

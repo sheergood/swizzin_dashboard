@@ -13,13 +13,11 @@
       subtitle: "Every temperature sensor the server has, now and over the last month." });
     P.register({ id: "network", group: "system", order: 60, icon: "network", title: "Network",
       subtitle: "Live throughput, data transferred by day and month, and the line's speed." });
-    P.register({ id: "security", group: "system", order: 70, icon: "shield", title: "Fail2Ban Protection",
-      subtitle: "fail2ban: who's being blocked from logging in, and from where." });
     P.register({ id: "updates", group: "system", order: 80, icon: "download", title: "Updates",
       subtitle: "App updates waiting, apps held at their version, and everything that changed." });
     P.register({ id: "system", group: "system", order: 90, icon: "server", title: "System Inventory",
       subtitle: "What this server is and runs, its background collectors, and a summary to share." });
-    P.alias("fail2ban", "security");
+    // Fail2Ban Protection (#/fail2ban, #/security) registers in page-fail2ban.js
     P.alias("cpu", "performance");
     P.alias("inventory", "system");
   } else {
