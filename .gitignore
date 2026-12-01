@@ -19,3 +19,8 @@ alerts-state.json
 alerts-state.json.tmp
 update-jobs.json
 update-jobs.json.tmp
+lastseen.json
+lastseen.json.tmp
+audit.jsonl
+audit.jsonl.1
+audit.jsonl.2
