@@ -222,7 +222,11 @@
           btn.disabled = false;
           // ?next=/fbquantum/ etc: go back to the app that sent you here (same site only)
           var nx = new URLSearchParams(location.search).get("next");
-          if (x.status === 200) location.href = nx && /^\/(?![\/\\])/.test(nx) ? nx : url;
+          // resolve it like the browser will (it drops tabs and newlines, so "/\t/evil.example" is another
+          // site) and only follow it when it stays on this origin
+          var dest = url;
+          if (nx) { try { var t = new URL(nx, location.href); if (t.origin === location.origin) dest = t.pathname + t.search + t.hash; } catch (e) {} }
+          if (x.status === 200) location.href = dest;
           else if (x.status === 429) err.textContent = "Too many attempts — try again in a minute.";
           else err.textContent = "Incorrect username or password.";
         };

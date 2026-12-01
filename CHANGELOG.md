@@ -15,6 +15,25 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 - Data transferred: with no vnstat history, the message now spans the card, and the empty chart, legend and
   view tabs are hidden. The card used to stay about 250 px tall with nothing in it.
 - Processes: the table says "Loading processes…" until the first list arrives, instead of being blank.
+- Login: `?next=` could send you to another site after signing in (`/login?next=/%09/evil.example`; the
+  browser drops the tab and reads `//evil.example`). The address is now resolved the way the browser does, and
+  it's only followed when it stays on this server.
+- Applications: after ↻ Restart the button kept spinning and stayed disabled until the page was reloaded.
+- Updates: Escape in a log or update dialog also closed the History panel behind it, and lost keyboard focus.
+  A slow log that arrived after its dialog was closed could also replace the release notes of the next one.
+- Temperatures: switching range quickly (30 days, then 24 h) could chart the older, slower answer under the
+  newer range's buttons and time labels.
+- Ctrl+K: clicking "Show server specifications" or "Run speed test" with the mouse opened the popover and
+  closed it again at once; the speed test then ran with nothing on screen. Enter already worked.
+- Drives: an open drive's SMART popover closed every minute when storage refreshed, and keyboard focus on a
+  drive row was lost. Both now stay. The read/write sparklines no longer get repeated samples from those
+  refreshes or from opening a drive.
+- Coming back to a background tab: every card refreshes straight away instead of waiting out the slower
+  background timer (up to 25 minutes for traffic, place and disk use). The CPU, network, per-core and disk
+  charts restart after a gap rather than drawing minutes of history as seconds.
+- User menu: Escape now resets its expanded state for screen readers and puts focus back on the menu button.
+- Classic dashboard: a failed request (server error, network blip, panel restart) stopped that widget for
+  good; each one now keeps polling.
 
 ## [sheergood-35] — Nov 29 2026
 

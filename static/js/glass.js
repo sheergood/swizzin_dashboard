@@ -231,7 +231,11 @@
   const menu = $("menu"), menuBtn = $("menuBtn");
   menuBtn.addEventListener("click", (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; menuBtn.setAttribute("aria-expanded", String(!menu.hidden)); });
   document.addEventListener("click", (e) => { if (!menu.contains(e.target)) { menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); } });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { menu.hidden = true; hideTip(); } });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    hideTip();
+    if (!menu.hidden) { const back = menu.contains(document.activeElement); menu.hidden = true; menuBtn.setAttribute("aria-expanded", "false"); if (back) menuBtn.focus(); }
+  });
 
   /* ============================================================ ADMIN: system + live */
   let sys = null, threads = 1, drivesCache = [], lastLive = null;
@@ -259,7 +263,16 @@
     $("netCc").textContent = [sys.tcp_cc, sys.qdisc].filter(Boolean).join(" · ") || "–";
   }
 
+  let liveAt = 0;
   function renderLive(d) {
+    // the charts and sparklines assume one point every LIVE_MS; after a gap (hidden tab, sleep, outage)
+    // start them again rather than drawing minutes of history as seconds
+    const now = Date.now();
+    if (liveAt && now - liveAt > LIVE_MS * 4) {
+      [cpuChart, netChart].forEach((ch) => { if (ch) ch.data = ch.data.map(() => []); });
+      coreHist.length = 0; Object.keys(diskHist).forEach((k) => delete diskHist[k]);
+    }
+    liveAt = now;
     lastLive = d;
     const c = d.cpu;
     // CPU tile
@@ -325,7 +338,7 @@
     renderGpus(d.gpus);
     renderMem(m);
     renderSensors(d.sensors, c.temp);
-    renderDriveIO(d.disk_io);
+    renderDriveIO(d.disk_io, true);
   }
 
   const CORE_HIST = 60, coreHist = [];
@@ -567,8 +580,11 @@
 
   async function loadTemps() {
     if (!S.api.temps || !$("tpCard")) return;
-    try { tp.data = await getJSON(`${S.api.temps}?range=${encodeURIComponent(tp.range)}`); } catch (e) { return; }
-    renderTemps();
+    const rng = tp.range;
+    let d;
+    try { d = await getJSON(`${S.api.temps}?range=${encodeURIComponent(rng)}`); } catch (e) { return; }
+    if (rng !== tp.range) return;   // the range changed while this was loading; the newer request draws
+    tp.data = d; renderTemps();
   }
   function tpPath(ts, vals, X, Y) {
     // a null is a gap: the line stops and starts again; a lone reading between gaps is drawn as a dot
@@ -781,6 +797,8 @@
     const anySmart = drivesCache.some((d) => d.smart);
     $("smartNote").textContent = anySmart ? "Click a drive for wear level (SSD) or SMART attributes (HDD)"
       : "Live I/O only — enable swizzin-smart.timer for wear level and SMART";
+    const keepPop = openPop && openPop.pop.id === "popDrive" ? openPop.btn.dataset.dev : null;
+    const keepFocus = box.contains(document.activeElement) ? document.activeElement.dataset.dev : null;
     box.innerHTML = drivesCache.map((dr, i) => {
       const h = driveHealth(dr), hot = dr.kind === "NVMe" ? [70, 80] : dr.kind === "HDD" ? [50, 60] : [60, 70];
       const tl = lvl(dr.temp, hot[0], hot[1]);
@@ -803,7 +821,10 @@
         <span class="badge ${h.cls}">${h.text}</span>
       </button>`;
     }).join("") || `<div class="empty">No physical drives found</div>`;
-    if (openPop && openPop.pop.id === "popDrive") closePop();
+    // the rows were rebuilt: point an open drive popover (and focus) at the new row for the same disk
+    const rowFor = (dev) => dev != null && box.querySelector(`.drive-row[data-dev="${CSS.escape(dev)}"]`);
+    if (keepPop != null) { const nb = rowFor(keepPop); if (nb) { openPop.btn = nb; nb.setAttribute("aria-expanded", "true"); } else closePop(); }
+    if (keepFocus != null) { const f = rowFor(keepFocus); if (f) f.focus({ preventScroll: true }); }
     if (lastLive) renderDriveIO(lastLive.disk_io);
   }
 
@@ -851,14 +872,16 @@
     }
     return `<svg viewBox="0 0 ${n * (w + gap)} 22" preserveAspectRatio="none" aria-hidden="true">${out}</svg>`;
   }
-  function renderDriveIO(io) {
+  function renderDriveIO(io, record = false) {
     let tr = 0, tw = 0;
     const physical = new Set(drivesCache.map((d) => d.name));
     for (const [dev, d] of Object.entries(io)) {
       if (!physical.has(dev) && !dev.startsWith("md")) continue;
       const h = diskHist[dev] || (diskHist[dev] = { r: [], w: [] });
-      h.r.push(d.read || 0); h.w.push(d.write || 0);
-      if (h.r.length > DISK_HIST) { h.r.shift(); h.w.shift(); }
+      if (record) {   // one sample per live tick (repaints from storage reloads or a popover don't add any)
+        h.r.push(d.read || 0); h.w.push(d.write || 0);
+        if (h.r.length > DISK_HIST) { h.r.shift(); h.w.shift(); }
+      }
       if (physical.has(dev)) { tr += d.read || 0; tw += d.write || 0; }   // arrays would double count
     }
     document.querySelectorAll(".array[data-md]").forEach((el) => {
@@ -1577,6 +1600,7 @@
     const btn = e.target.closest('[data-act="restart"]'); if (!btn) return;
     const app = btn.closest(".app").dataset.app; btn.classList.add("spin"); btn.disabled = true;
     try { await service(app, "restart"); toast(`Restarted ${app}`); } catch (err) { toast(`Restart failed: ${err.message}`); }
+    finally { btn.classList.remove("spin"); btn.disabled = false; }   // a restart doesn't change the card, so nothing repaints it
     setTimeout(loadStatus, 1500);
   });
   $("apps").addEventListener("change", async (e) => {
@@ -1809,9 +1833,10 @@
       $("updWhat").textContent = mode === "hlog" ? [whenTs(e.finished), e.message].filter(Boolean).join(" · ") : a.job && a.job.message ? a.job.message : "";
       notes.textContent = "Loading…"; go.hidden = true; $("updCancel").textContent = "Close";
       const url = mode === "hlog" ? S.api.updates + "?hlog=" + encodeURIComponent(e.id) : S.api.updates + "?log=" + encodeURIComponent(name);
+      const tok = upd.dlg;   // a log that arrives after this dialog closed or changed is dropped
       getJSON(url)
-        .then((d) => { if (upd.dlg && upd.dlg.name === name) { notes.textContent = d.log || "No log was kept."; notes.scrollTop = notes.scrollHeight; } })
-        .catch(() => { notes.textContent = "Couldn't load the log."; });
+        .then((d) => { if (upd.dlg === tok) { notes.textContent = d.log || "No log was kept."; notes.scrollTop = notes.scrollHeight; } })
+        .catch(() => { if (upd.dlg === tok) notes.textContent = "Couldn't load the log."; });
     } else if (mode === "manage") {
       const prev = a.rollback && a.rollback.previous;
       $("updTitle").textContent = `${P} ${vtxt(vshort(a.installed))}`;
@@ -1947,7 +1972,7 @@
       if (m) { hist.expanded = hist.expanded === m.dataset.hid ? null : m.dataset.hid; renderHistory(); const again = $("uhList").querySelector(`[data-hid="${CSS.escape(m.dataset.hid)}"]`); if (again) again.focus(); }
     });
     $("uhApp").addEventListener("change", (e) => { hist.app = e.target.value; renderHistory(); });
-    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && hist.open && $("updDlg").hidden) showHistory(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && hist.open && $("updDlg").hidden && cmdk.el.hidden) showHistory(false); });
   }
   function closeUpd() {
     const dlg = $("updDlg"); if (dlg.hidden) return;
@@ -1993,7 +2018,7 @@
     $("updCancel").addEventListener("click", closeUpd);
     $("updDlg").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeUpd(); });
     $("updDlg").addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { e.preventDefault(); closeUpd(); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeUpd(); return; }
       if (e.key !== "Tab") return;                       // keep focus inside the dialog
       const f = [...$("updDlg").querySelectorAll("button:not([hidden]):not(:disabled), a:not([hidden]), pre")];
       if (!f.length) return;
@@ -2092,7 +2117,8 @@
     else if (e.key === "Tab") { e.preventDefault(); cmdk.input.focus(); }
   });
   cmdk.input.addEventListener("input", () => { cmdk.sel = 0; cmdk.arm = null; cmdRender(); });
-  cmdk.list.addEventListener("click", (e) => { const li = e.target.closest("[data-i]"); if (li) cmdRun(+li.dataset.i); });
+  // stopPropagation: an item that opens a popover (Specs, speed test) would otherwise be closed by this same click
+  cmdk.list.addEventListener("click", (e) => { const li = e.target.closest("[data-i]"); if (li) { e.stopPropagation(); cmdRun(+li.dataset.i); } });
   cmdk.list.addEventListener("mousemove", (e) => { const li = e.target.closest("[data-i]"); if (li && +li.dataset.i !== cmdk.sel && !cmdk.arm) { cmdk.sel = +li.dataset.i; cmdRender(); } });
   cmdk.el.addEventListener("mousedown", (e) => { if (e.target === cmdk.el) cmdClose(); });
   $("cmdOpen").addEventListener("click", cmdOpen);
@@ -2194,11 +2220,16 @@
   }
 
   /* ============================================================ loops */
+  // Loops slow down 5x in a hidden tab. Coming back runs each slowed loop at once instead of leaving the
+  // page up to 25 minutes stale.
+  const wakers = [];
   function every(ms, fn) {
-    let t;
-    const run = async () => { try { await fn(); } catch (e) { console.warn(e); } t = setTimeout(run, document.hidden ? ms * 5 : ms); };
+    let t, slow = false;
+    const run = async () => { slow = false; try { await fn(); } catch (e) { console.warn(e); } slow = document.hidden; t = setTimeout(run, slow ? ms * 5 : ms); };
+    wakers.push(() => { if (slow) { clearTimeout(t); run(); } });
     run(); return () => clearTimeout(t);
   }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) wakers.forEach((w) => w()); });
   renderApps();
   every(10000, loadStatus);
   if (S.quota) every(60000, loadQuota);
