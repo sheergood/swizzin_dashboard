@@ -7,6 +7,7 @@
   <meta name="color-scheme" content="dark">
   <title>{{ title }}</title>
   <link rel="shortcut icon" href="{{ url_for('static', filename='img/favicon/favicon.ico') }}">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/inter-latin.woff2').split('?')[0] }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}">
   <style>
     body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; overflow-x: hidden; perspective: 1200px; }
