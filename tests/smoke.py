@@ -29,11 +29,14 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/live", True), ("/api/storage", True), ("/api/traffic", True), ("/api/place", True),
                          ("/api/fail2ban", True), ("/api/weather?lat=1&lon=2", True), ("/apps/status", True),
                          ("/api/specs", True), ("/api/plex", True), ("/api/procs", True), ("/api/speedtest", True), ("/api/media", True), ("/api/uptime", True), ("/api/fail2ban", True), ("/api/diskuse", True),
-                         ("/api/temps", True), ("/api/temps?range=30d", True), ("/api/temps?range=../../x", True)]:
+                         ("/api/temps", True), ("/api/temps?range=30d", True), ("/api/health", True), ("/api/health?fresh=1", True), ("/api/temps?range=../../x", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
     bad += not ok
+r = client.get("/api/health")
+print("{:4} /api/health without auth (expect 401/302)".format(r.status_code))
+bad += r.status_code not in (401, 302)
 r = client.get("/api/system")
 print("{:4} /api/system without auth (expect 401/302)".format(r.status_code))
 bad += r.status_code not in (401, 302)
@@ -90,6 +93,9 @@ r = client.get("/", headers=auth)
 checks.append(("X-Frame-Options", r.headers.get("X-Frame-Options"), "SAMEORIGIN"))
 checks.append(("nosniff", r.headers.get("X-Content-Type-Options"), "nosniff"))
 checks.append(("signing secret is not the public default", swizzin.app.config["FLASK_SECRET"] != "What's the password?" and len(swizzin.app.config["FLASK_SECRET"]) >= 32, True))
+h = client.get("/api/health", headers=auth).get_json()
+checks.append(("GET /api/health shape", sorted(h) if isinstance(h, dict) else h, ["areas", "attention", "score", "sources", "state", "t"]))
+checks.append(("GET /api/health score is 0..100", isinstance(h.get("score"), int) and 0 <= h["score"] <= 100, True))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

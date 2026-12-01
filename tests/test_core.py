@@ -1475,3 +1475,269 @@ class TestTemperatures(unittest.TestCase):
         self.assertEqual(d["series"]["lines"]["cpu"], [None, 41.0] if len(d["series"]["t"]) == 2 else [41.0])
         self.assertEqual((d["groups"][0]["low"], d["groups"][0]["high"]), (41, 41))
         self.assertEqual(self.temps.get("bogus", self.now)["range"], "24h")
+
+
+# ----------------------------------------------------------------------------- server health (Overview)
+import core.health as health  # noqa: E402
+
+
+class TestHealth(unittest.TestCase):
+    NOW = 1800000000
+
+    def base(self, **over):
+        """A healthy server: every area OK, every collector fresh."""
+        d = {
+            "load": [0.5, 0.6, 0.7], "threads": 8,
+            "mem": {"total": 16 * 2 ** 30, "used": 6 * 2 ** 30},
+            "drives": [{"name": "sda", "model": "WDC", "smart": True, "healthy": True, "realloc": 0, "pending": 0,
+                        "uncorrectable": 0, "media_errors": None, "wear_used": None, "spare": None},
+                       {"name": "nvme0n1", "model": "Samsung", "smart": True, "healthy": True, "wear_used": 12, "spare": 100,
+                        "media_errors": 0}],
+            "raid": {"md": [{"name": "md0", "health": "healthy", "action": None, "members": []}], "zfs": []},
+            "space": {"mounts": {"/": {"size": 100, "used": 40 * 2 ** 30, "avail": 60 * 2 ** 30,
+                                       "forecast": {"full_days": None, "per_day": 10}}}},
+            "temps": {"available": True, "stale": False,
+                      "groups": [{"key": "cpu", "label": "CPU", "now": 52.0, "limit": 95, "level": "ok"}],
+                      "sensors": [{"id": "a", "group": "cpu", "label": "Package id 0", "c": 52.0, "limit": 95, "level": "ok"}]},
+            "apps": [{"name": "sonarr", "active": True, "enabled": True}, {"name": "plex", "active": False, "enabled": False}],
+            "names": {"sonarr": "Sonarr", "plex": "Plex"},
+            "updates": {"apps": {}},
+            "f2b": {"available": True, "running": True, "banned_now": 3},
+            "uptime": 5 * 86400,
+            "sources": [{"id": "sensors", "name": "Temperatures", "age_s": 60, "every_s": 120, "unit": "x", "state": "ok"}],
+        }
+        d.update(over)
+        return d
+
+    def run_(self, **over):
+        return health.evaluate(self.base(**over), now=self.NOW)
+
+    def area(self, r, aid):
+        return next(a for a in r["areas"] if a["id"] == aid)
+
+    def test_healthy_server_scores_100(self):
+        r = self.run_()
+        self.assertEqual(r["score"], 100)
+        self.assertEqual(r["state"], "ok")
+        self.assertEqual([a["state"] for a in r["areas"]], ["ok"] * 8)
+        self.assertEqual(r["attention"], [])
+        self.assertEqual(self.area(r, "services")["text"], "1 of 2 running")   # Plex stopped on purpose is fine
+
+    def test_score_formula(self):
+        self.assertEqual(health.score([{"id": "drives", "state": "crit"}]), 55)           # 100 - 30 x 1.5
+        self.assertEqual(health.score([{"id": "space", "state": "crit"}]), 64)            # 100 - 30 x 1.2
+        self.assertEqual(health.score([{"id": "services", "state": "warn"}]), 90)
+        self.assertEqual(health.score([{"id": "cpu", "state": "warn"}]), 95)
+        self.assertEqual(health.score([{"id": "drives", "state": "unknown"}, {"id": "temps", "state": "ok"}]), 100)
+        bad = [{"id": a, "state": "crit"} for a in health.WEIGHT]
+        self.assertEqual(health.score(bad), 0)                                            # clamped
+        stale = [{"state": "warn"}] * 3 + [{"state": "crit"}] * 3
+        self.assertEqual(health.score([], stale), 90)                                     # 6 + 12, capped at 10
+        self.assertEqual(health.score([], [{"state": "warn"}]), 98)
+
+    def test_unknown_never_warns_or_costs(self):
+        r = self.run_(drives=[{"name": "vda", "model": "QEMU", "smart": False}], raid={"md": [], "zfs": []},
+                      temps={"available": False}, apps=[], f2b={"available": False, "reason": "collector not installed"},
+                      load=None, mem=None, space=None)
+        self.assertEqual(r["score"], 100)
+        self.assertEqual(r["attention"], [])
+        states = {a["id"]: a["state"] for a in r["areas"]}
+        self.assertEqual(set(states.values()), {"unknown"})
+        self.assertNotIn("fail2ban", states)                    # not installed: no row at all
+        self.assertEqual(r["state"], "unknown")
+
+    def test_drive_failing_is_crit(self):
+        drives = self.base()["drives"]
+        drives[0]["healthy"] = False
+        r = self.run_(drives=drives)
+        self.assertEqual(self.area(r, "drives")["state"], "crit")
+        self.assertEqual(r["attention"][0]["level"], "crit")
+        self.assertEqual(r["attention"][0]["section"], "storage")
+        self.assertEqual(r["score"], 55)
+
+    def test_drive_sectors_wear_and_spare_warn(self):
+        for key, val in (("realloc", 8), ("pending", 1), ("uncorrectable", 2)):
+            drives = self.base()["drives"]
+            drives[0][key] = val
+            r = self.run_(drives=drives)
+            self.assertEqual(self.area(r, "drives")["state"], "warn", key)
+            self.assertIn("sector", r["attention"][0]["detail"])
+        for key, val, want in (("wear_used", 90, "warn"), ("wear_used", 89, "ok"), ("spare", 10, "warn"), ("spare", 11, "ok"),
+                               ("media_errors", 1, "warn")):
+            drives = self.base()["drives"]
+            drives[1][key] = val
+            self.assertEqual(self.area(self.run_(drives=drives), "drives")["state"], want, (key, val))
+
+    def test_raid_rules(self):
+        def md(health_, action=None):
+            return {"md": [{"name": "md0", "health": health_, "action": action, "progress": 41.5,
+                            "members": [{"dev": "sdb1", "failed": health_ == "degraded"}]}], "zfs": []}
+        self.assertEqual(self.area(self.run_(raid=md("degraded")), "raid")["state"], "crit")
+        self.assertEqual(self.area(self.run_(raid=md("inactive")), "raid")["state"], "crit")
+        self.assertEqual(self.area(self.run_(raid=md("rebuilding", "recovery")), "raid")["state"], "warn")
+        self.assertEqual(self.area(self.run_(raid=md("checking", "resync")), "raid")["state"], "warn")
+        self.assertEqual(self.area(self.run_(raid=md("checking", "check")), "raid")["state"], "ok")   # monthly scrub
+        r = self.run_(raid=md("degraded"))
+        self.assertIn("sdb1", r["attention"][0]["detail"])
+        zfs = lambda h: {"md": [], "zfs": [{"name": "tank", "health": h}]}  # noqa: E731
+        self.assertEqual(self.area(self.run_(raid=zfs("DEGRADED")), "raid")["state"], "crit")
+        self.assertEqual(self.area(self.run_(raid=zfs("ONLINE")), "raid")["state"], "ok")
+        vol = [{"name": "sdc", "hw_raid": True, "healthy": False, "smart": True}]
+        r = self.run_(drives=self.base()["drives"] + vol)
+        self.assertEqual(self.area(r, "raid")["state"], "crit")
+        self.assertEqual(self.area(r, "drives")["state"], "ok")                 # counted once, under RAID
+        self.assertEqual(self.area(self.run_(raid={"md": [], "zfs": []}), "raid")["state"], "unknown")
+
+    def test_disk_space_rules(self):
+        def fs(used_pct, days):
+            return {"mounts": {"/home": {"used": used_pct, "avail": 100 - used_pct,
+                                         "forecast": {"full_days": days, "per_day": 2 ** 30}}}}
+        self.assertEqual(self.area(self.run_(space=fs(96, None)), "space")["state"], "crit")
+        self.assertEqual(self.area(self.run_(space=fs(94, None)), "space")["state"], "ok")
+        self.assertEqual(self.area(self.run_(space=fs(50, 29)), "space")["state"], "crit")
+        self.assertEqual(self.area(self.run_(space=fs(50, 60)), "space")["state"], "warn")
+        self.assertEqual(self.area(self.run_(space=fs(50, 120)), "space")["state"], "ok")
+        r = self.run_(space=fs(50, 60))
+        self.assertEqual(r["attention"][0]["title"], "/home will be full in about 60 days")
+        # a read-only filesystem (an ISO) is always "full": ignored
+        r = health.evaluate(self.base(space=fs(100, None), readonly={"/home"}), now=self.NOW)
+        self.assertEqual(self.area(r, "space")["state"], "unknown")
+
+    def test_memory_and_cpu(self):
+        g = 2 ** 30
+        self.assertEqual(self.area(self.run_(mem={"total": 100 * g, "used": 96 * g}), "memory")["state"], "crit")
+        self.assertEqual(self.area(self.run_(mem={"total": 100 * g, "used": 91 * g}), "memory")["state"], "warn")
+        self.assertEqual(self.area(self.run_(mem={"total": 100 * g, "used": 89 * g}), "memory")["state"], "ok")
+        self.assertEqual(self.area(self.run_(load=[30, 20, 16.0]), "cpu")["state"], "warn")       # 2 x 8 threads
+        self.assertEqual(self.area(self.run_(load=[30, 20, 15.9]), "cpu")["state"], "ok")         # a spike isn't a problem
+
+    def test_temperatures(self):
+        def t(level, c):
+            return {"available": True, "stale": False,
+                    "groups": [{"key": "drives", "label": "Drives", "now": c, "limit": 60, "level": level}],
+                    "sensors": [{"id": "s", "group": "drives", "label": "sdb", "c": c, "limit": 60, "level": level}]}
+        r = self.run_(temps=t("hot", 61))
+        self.assertEqual(self.area(r, "temps")["state"], "crit")
+        self.assertEqual(r["attention"][0]["title"], "Drives is hot: 61°C")
+        self.assertEqual(r["attention"][0]["section"], "thermals")
+        self.assertEqual(self.area(self.run_(temps=t("warm", 52)), "temps")["state"], "warn")
+        stale = dict(t("hot", 61), stale=True)
+        self.assertEqual(self.area(self.run_(temps=stale), "temps")["state"], "unknown")
+        # no collector: the live CPU package against its own limit, else the collector's default
+        r = self.run_(temps={"available": False}, cpu_temp=(90.0, None))
+        self.assertEqual(self.area(r, "temps")["state"], "warn")
+        r = self.run_(temps={"available": False}, cpu_temp=(80.0, 80.0))
+        self.assertEqual(self.area(r, "temps")["state"], "crit")
+        self.assertEqual(self.area(self.run_(temps={"available": False}, cpu_temp=None), "temps")["state"], "unknown")
+
+    def test_enabled_service_down_warns(self):
+        apps = [{"name": "sonarr", "active": False, "enabled": True}, {"name": "plex", "active": False, "enabled": False}]
+        r = self.run_(apps=apps)
+        self.assertEqual(self.area(r, "services")["state"], "warn")
+        self.assertEqual([i["title"] for i in r["attention"]], ["Sonarr isn't running"])
+        self.assertEqual(r["attention"][0]["section"], "services")
+        self.assertEqual(r["score"], 90)
+
+    def test_updates_are_info_only(self):
+        u = {"apps": {"sonarr": {"available": True}, "plex": {"available": True, "held": {"version": "1"}},
+                      "qbittorrent": {"available": True, "hidden": True},
+                      "autobrr": {"available": False, "job": {"state": "failed"}}}}
+        r = self.run_(updates=u, names={"sonarr": "Sonarr", "autobrr": "autobrr"})
+        self.assertEqual(r["score"], 100)
+        titles = [(i["level"], i["title"]) for i in r["attention"]]
+        self.assertEqual(titles, [("info", "1 app update waiting"), ("info", "The last update of autobrr failed")])
+        self.assertEqual(r["attention"][0]["section"], "updates")
+
+    def test_fail2ban_not_running(self):
+        r = self.run_(f2b={"available": True, "running": False})
+        self.assertEqual(self.area(r, "fail2ban")["state"], "warn")
+        self.assertEqual(r["attention"][0]["section"], "security")
+        self.assertEqual(r["score"], 95)
+
+    def test_attention_sorted_worst_first(self):
+        drives = self.base()["drives"]
+        drives[0]["realloc"] = 4
+        r = self.run_(drives=drives, apps=[{"name": "sonarr", "active": False, "enabled": True}],
+                      mem={"total": 100, "used": 99}, uptime=600)
+        self.assertEqual([i["level"] for i in r["attention"]], ["crit", "warn", "warn", "info"])
+
+    def test_sources_ages_and_states(self):
+        d = tempfile.mkdtemp()
+        smart, sensors = os.path.join(d, "smart"), os.path.join(d, "sensors")
+        os.makedirs(smart)
+        os.makedirs(sensors)
+        now = self.NOW
+
+        def touch(path, age):
+            open(path, "a").close()
+            os.utime(path, (now - age, now - age))
+        touch(os.path.join(smart, "sda.json"), 300)
+        os.utime(smart, (now - 4000, now - 4000))
+        touch(os.path.join(sensors, "current.json"), 7 * 60)                 # 3x 2 min is 6 min: stale
+        f2b = os.path.join(d, "fail2ban.json")
+        touch(f2b, 2 * 86400)                                                # dead for two days
+        hist = os.path.join(d, "hist.json")
+        touch(hist, 3600)
+        cfg = {"DISK_HISTORY_FILE": hist, "DISK_USAGE_FILE": os.path.join(d, "none.json"),
+               "UPDATES_FILE": os.path.join(d, "none.json")}
+        with mock.patch.object(health.hw, "SMART_DIR", smart), mock.patch.object(health.temps_mod, "BASE", sensors), \
+                mock.patch.object(health.hw, "F2B_FILE", f2b), mock.patch.object(health.specs, "HOSTINFO", os.path.join(d, "x")), \
+                mock.patch.object(health, "VNSTAT_DIR", os.path.join(d, "vnstat")):
+            got = {s["id"]: s for s in health.sources(cfg, now)}
+        self.assertEqual(sorted(got), ["disk", "fail2ban", "sensors", "smart"])   # not installed: left out
+        self.assertEqual((got["smart"]["age_s"], got["smart"]["state"]), (300, "ok"))
+        self.assertEqual((got["sensors"]["age_s"], got["sensors"]["state"]), (420, "warn"))
+        self.assertEqual(got["fail2ban"]["state"], "crit")
+        self.assertEqual(got["disk"]["state"], "ok")
+        r = self.run_(sources=list(got.values()))
+        self.assertEqual(r["score"], 100 - 2 - 4)
+        stale = [i for i in r["attention"] if i["section"] == "system"]
+        self.assertEqual([i["level"] for i in stale], ["warn", "warn"])
+        self.assertIn("swizzin-sensors.timer", stale[0]["detail"] + stale[1]["detail"])
+        # a collector folder with nothing in it yet: unknown, never a warning
+        empty = tempfile.mkdtemp()
+        os.rmdir(empty)
+        os.makedirs(empty)
+        with mock.patch.object(health.hw, "SMART_DIR", empty), mock.patch.object(health.os.path, "getmtime", side_effect=OSError):
+            got = {s["id"]: s for s in health.sources({"DISK_HISTORY_FILE": "/nonexistent", "DISK_USAGE_FILE": "/nonexistent",
+                                                         "UPDATES_FILE": "/nonexistent"}, now)}
+        self.assertEqual((got["smart"]["age_s"], got["smart"]["state"]), (None, "unknown"))
+        self.assertEqual(health.score([], list(got.values())), 100)
+
+    def test_get_caches_and_survives_broken_readers(self):
+        calls = []
+
+        def apps():
+            calls.append(1)
+            raise RuntimeError("ps failed")
+        health._cache.update(t=0, data=None)
+        with mock.patch.object(health.hw, "drives", side_effect=OSError("boom")), \
+                mock.patch.object(health.upd, "status", return_value={"apps": {}}):
+            a = health.get({}, ["/"], apps, lambda: {})
+            b = health.get({}, ["/"], apps, lambda: {})
+        self.assertIs(a, b)
+        self.assertEqual(len(calls), 1)
+        st = {x["id"]: x["state"] for x in a["areas"]}
+        self.assertEqual(st["drives"], "unknown")
+        self.assertEqual(st["services"], "unknown")
+        health._cache.update(t=0, data=None)
+
+
+class TestVersions(unittest.TestCase):
+    def test_release_and_commit_from_a_checkout(self):
+        import core.specs as specs
+        d = tempfile.mkdtemp()
+        open(os.path.join(d, "CHANGELOG.md"), "w").write("# Changelog\n\nintro\n\n## [sheergood-38] — Dec 1 2026\n\n## [sheergood-37]\n")
+        os.makedirs(os.path.join(d, ".git", "refs", "heads"))
+        open(os.path.join(d, ".git", "HEAD"), "w").write("ref: refs/heads/master\n")
+        open(os.path.join(d, ".git", "packed-refs"), "w").write("# pack-refs\n" + "a" * 40 + " refs/heads/master\n")
+        self.assertEqual(specs._release(d), ("sheergood-38", "aaaaaaa"))          # from packed-refs
+        open(os.path.join(d, ".git", "refs", "heads", "master"), "w").write("b" * 40 + "\n")
+        self.assertEqual(specs._release(d), ("sheergood-38", "bbbbbbb"))          # a loose ref wins
+        open(os.path.join(d, ".git", "HEAD"), "w").write("c" * 40 + "\n")        # detached
+        self.assertEqual(specs._release(d)[1], "ccccccc")
+        self.assertEqual(specs._release(os.path.join(d, "missing")), (None, None))  # unreadable: nothing, no error
+        with mock.patch.object(specs, "SWIZZIN_DIR", os.path.join(d, "missing")):
+            v = specs.versions()
+        self.assertIsNone(v["swizzin"])
+        self.assertTrue(v["python"])
