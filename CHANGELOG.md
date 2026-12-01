@@ -3,6 +3,36 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-40] — Dec 1 2026
+
+### Hardware Health
+- **New page: Hardware Health** (System Dashboard), in three columns (one under the other on a phone):
+  - **Platform:** bare metal, virtual machine (and which hypervisor) or container; system and board vendor,
+    product, family, chassis, board revision, BIOS vendor, version and date, and firmware release. Serial
+    numbers aren't shown (only root can read them).
+  - **CPU:** model, microcode, cores and threads online, the frequency governor and power profile with a
+    **Change** button (it asks first; hidden on servers without frequency scaling, which is most VPSes),
+    package and per-core temperatures, fans, thermal throttle events (since boot, and how many in the last 15
+    minutes), known CPU vulnerabilities (mitigated, vulnerable, unknown, with the full list) and kernel crash
+    dumps.
+  - **Memory:** what the kernel sees and what's installed, memory marked corrupted, ECC and its error counts,
+    DIMM temperatures, the modules (slot, size, type, speed, maker, part), and **Drop page cache** (asks first,
+    then says how much was freed).
+  - **Notices** at the top for anything that needs a look: throttling right now, a vulnerable CPU, memory
+    errors, corrupted memory, crash dumps, a sensor past its limit. Each can be dismissed for now or hidden for
+    good (remembered for your login, on any browser); "Hidden notices" brings them back.
+- Changing the governor or power profile and dropping the page cache use swizzin's `panel-power` helper; until
+  `box update` sets it up, the page says so.
+
+### Software RAID
+- **New page: Software RAID** (System Dashboard): one card per mdadm array and ZFS pool with its level,
+  health (Healthy, Degraded, Critical when one more failure would lose data, Failed) and what it's doing
+  (Active, Rebuilding, Resync, Checking…), where it's mounted (also through LVM), its size and active disks.
+  Each member disk shows its state, temperature, age and SMART verdict, with reallocated or pending sectors
+  called out; a rebuild, resync or scrub shows progress, speed and time left. Empty slots are listed too.
+- A member's name opens that drive's SMART detail on Storage & RAID, and Storage links back. The menu shows a
+  badge when an array is degraded or rebuilding.
+
 ## [sheergood-39] — Dec 1 2026
 
 ### Added
