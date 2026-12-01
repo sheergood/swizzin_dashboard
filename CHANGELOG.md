@@ -5,6 +5,10 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 
 ## [sheergood-40] — Dec 1 2026
 
+Needs swizzin **sheergood-28** on the server (`box update`) for the history charts, the fail2ban record and every
+button that changes the server (fail2ban changes, system package updates, page cache, CPU governor, restart and
+power-off). Without it those parts say so and the rest works.
+
 ### Hardware Health
 - **New page: Hardware Health** (System Dashboard), in three columns (one under the other on a phone):
   - **Platform:** bare metal, virtual machine (and which hypervisor) or container; system and board vendor,
