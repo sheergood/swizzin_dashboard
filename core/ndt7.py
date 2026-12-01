@@ -5,10 +5,17 @@ Run as its own process by the panel (core/speedtest.py) so a 1 Gbit/s transfer n
 panel's event loop. Prints one JSON object per line on stdout:
 
     {"phase": "locate"}                      looking up the nearest M-Lab server
-    {"phase": "download", "mbps": 812.3}    live progress, about twice a second
-    {"phase": "upload", "mbps": 401.0}
-    {"done": true, "download": .., "upload": .., "latency_ms": .., "server": {...}}
+    {"note": "..."}                          something worth saying in the panel's console
+    {"phase": "download", "mbps": 812.3, "rtt_ms": 12.1}   live progress, about twice a second
+    {"phase": "upload", "mbps": 401.0, "rtt_ms": 14.0}     (rtt_ms: the server's smoothed RTT, when it says)
+    {"done": true, "download": .., "upload": .., "latency_ms": .., "jitter_ms": .., "server": {...}}
     {"error": "..."}                         and exit code 1
+
+NDT7_SERVER=<machine> asks for one of the machines the locate service offers (the panel's server picker);
+when the locate service doesn't offer it this time, the nearest one is used and a note says so.
+
+Latency is the lowest round-trip time the server's TCP stack saw (MinRTT). Jitter is the mean change
+between consecutive smoothed RTT readings the server reports during the download (about 4 a second).
 
 Protocol: https://github.com/m-lab/ndt-server/blob/main/spec/ndt7-protocol.md
   - locate: GET https://locate.measurementlab.net/v2/nearest/ndt/ndt7 -> URLs with access tokens
@@ -22,6 +29,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import select
 import socket
 import ssl
@@ -190,30 +198,46 @@ def _measurement(data):
         return None
 
 
+def _rtt_ms(m):
+    v = ((m or {}).get("TCPInfo") or {}).get("RTT")
+    return round(v / 1000.0, 1) if isinstance(v, (int, float)) and v > 0 else None
+
+
+def jitter_ms(samples):
+    """Mean absolute change between consecutive RTT readings (ms); None with fewer than 3 readings."""
+    s = [x for x in samples if isinstance(x, (int, float))]
+    if len(s) < 3:
+        return None
+    return round(sum(abs(b - a) for a, b in zip(s, s[1:])) / (len(s) - 1), 2)
+
+
 def download(url):
     ws = WS(url)
     start = last = time.time()
-    total, server = 0, None
+    total, server, rtts = 0, None, []
     try:
         while time.time() - start < HARD_LIMIT:
             op, data = ws.read_frame()
             if op == 0x2:
                 total += data
             elif op == 0x1:
-                server = _measurement(data) or server
+                m = _measurement(data)
+                server = m or server
+                if _rtt_ms(m) is not None:
+                    rtts.append(_rtt_ms(m))
             elif op == 0x8:
                 ws.close()
                 break
             now = time.time()
             if now - last >= 0.5:
                 last = now
-                emit(phase="download", mbps=round(total * 8 / (now - start) / 1e6, 1))
+                emit(phase="download", mbps=round(total * 8 / (now - start) / 1e6, 1), rtt_ms=rtts[-1] if rtts else None)
     except (EOFError, socket.timeout, ssl.SSLError, OSError):
         pass                                      # the server may just close: keep what we measured
     elapsed = time.time() - start
     ws.shutdown()
     return {"mbps": round(total * 8 / elapsed / 1e6, 1) if elapsed > 0 else None, "bytes": total,
-            "seconds": round(elapsed, 2), "server": server}
+            "seconds": round(elapsed, 2), "server": server, "rtts": rtts}
 
 
 def upload(url):
@@ -238,7 +262,7 @@ def upload(url):
             now = time.time()
             if now - last >= 0.5:
                 last = now
-                emit(phase="upload", mbps=_upload_mbps(server, sent, now - start))
+                emit(phase="upload", mbps=_upload_mbps(server, sent, now - start), rtt_ms=_rtt_ms(server))
         ws.close()
         end = time.time()
         while time.time() - end < 3 and ws.readable(0.5):   # collect the server's final count
@@ -280,10 +304,17 @@ def _min_rtt_ms(*ms):
     return round(min(vals) / 1000.0, 1) if vals else None
 
 
-def locate():
-    req = Request(LOCATE, headers={"User-Agent": UA, "Accept": "application/json"})
+def site_of(machine):
+    """'mlab1-lga03.mlab-oti.measurement-lab.org' (or 'ndt-mlab1-lga03…') -> 'lga03'."""
+    m = re.search(r"mlab\d+-([a-z]{3}\d+)", str(machine or ""))
+    return m.group(1) if m else None
+
+
+def locate_all(url=None, timeout=10):
+    """Every machine the locate service offers, nearest first: [(download_url, upload_url, info)]."""
+    req = Request(url or LOCATE, headers={"User-Agent": UA, "Accept": "application/json"})
     try:
-        r = urlopen(req, timeout=10)
+        r = urlopen(req, timeout=timeout)
     except HTTPError as e:
         raise IOError("the M-Lab locate service answered HTTP {}".format(e.code))
     except (URLError, socket.timeout, OSError) as e:
@@ -292,13 +323,32 @@ def locate():
         if r.status == 204:
             raise IOError("M-Lab has no free server right now; try again in a minute")
         data = json.loads(r.read().decode("utf-8"))
+    out = []
     for res in data.get("results") or []:
         urls = res.get("urls") or {}
         dl, ul = urls.get("wss:///ndt/v7/download"), urls.get("wss:///ndt/v7/upload")
         if dl and ul:
             loc = res.get("location") or {}
-            return dl, ul, {"machine": res.get("machine"), "city": loc.get("city"), "country": loc.get("country")}
-    raise IOError("M-Lab returned no test server")
+            out.append((dl, ul, {"machine": res.get("machine"), "site": site_of(res.get("machine")),
+                                 "city": loc.get("city"), "country": loc.get("country")}))
+    if not out:
+        raise IOError("M-Lab returned no test server")
+    return out
+
+
+def locate(prefer=None):
+    """(download_url, upload_url, info, note): the preferred machine when it's offered, else the nearest."""
+    found = locate_all()
+    if prefer:
+        for dl, ul, info in found:
+            if info["machine"] == prefer:
+                return dl, ul, info, None
+        site = site_of(prefer)
+        for dl, ul, info in found:
+            if site and info["site"] == site:
+                return dl, ul, info, "{} isn't offered right now; using {} at the same site".format(prefer, info["machine"])
+        return found[0] + ("{} isn't offered right now; using the nearest server instead".format(prefer),)
+    return found[0] + (None,)
 
 
 def _direction(name, fn, url):
@@ -315,7 +365,9 @@ def _direction(name, fn, url):
 def main():
     try:
         emit(phase="locate")
-        dl_url, ul_url, server = locate()
+        dl_url, ul_url, server, note = locate(os.environ.get("NDT7_SERVER") or None)
+        if note:
+            emit(note=note)
         emit(phase="download", mbps=0, server=server)
         d = _direction("download", download, dl_url)
         emit(phase="upload", mbps=0)
@@ -324,7 +376,7 @@ def main():
         emit(error=str(e) or e.__class__.__name__)
         return 1
     emit(done=True, download=d["mbps"], upload=u["mbps"], latency_ms=_min_rtt_ms(d["server"], u["server"]),
-         server=server, upload_measured_by=u["measured_by"], bytes=d["bytes"] + u["bytes"], at=int(time.time()))
+         jitter_ms=jitter_ms(d["rtts"]), server=server, upload_measured_by=u["measured_by"], bytes=d["bytes"] + u["bytes"], at=int(time.time()))
     return 0
 
 
