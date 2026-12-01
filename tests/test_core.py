@@ -1944,3 +1944,14 @@ class TestMetrics(unittest.TestCase):
         metrics.get(self.cfg(), "1h", now=now)
         self.assertEqual(os.stat(self.db).st_mtime_ns, before)
         self.assertEqual(sorted(os.listdir(self.d)), ["metrics.sqlite3"])  # no -journal / -wal / -shm left behind
+
+
+class TestMountsReadOnly(unittest.TestCase):
+    def test_read_only_filesystems_are_marked(self):
+        d = tempfile.mkdtemp()
+        usage = mock.Mock(total=100, used=100, free=0)
+        with mock.patch.object(hw.shutil, "disk_usage", return_value=usage), \
+                mock.patch.object(hw.os, "statvfs", return_value=mock.Mock(f_flag=os.ST_RDONLY)):
+            self.assertTrue(hw.mounts_usage([d])[0]["readonly"])     # an ISO / squashfs image: always "full"
+        self.assertFalse(hw.mounts_usage([d])[0]["readonly"])
+        self.assertEqual(hw.mounts_usage([os.path.join(d, "gone")]), [])
