@@ -39,7 +39,9 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/netperf?chart=30d", True), ("/api/netperf/history.csv", True), ("/api/netinfo", True),
                          ("/api/apps/overview", True), ("/api/apps/overview?filter=stopped&q=x&sort=mem&desc=1&page=9&per=25", True),
                          ("/api/apps/overview?filter=../../x&per=abc", True), ("/api/apps/catalogue", True), ("/api/streaming", True),
-                         ("/api/streaming?history=1", True), ("/api/streaming?history=1&days=abc", True)]:
+                         ("/api/streaming?history=1", True), ("/api/streaming?history=1&days=abc", True),
+                         ("/api/f2b", True), ("/api/f2b?range=24h&tz=330", True), ("/api/f2b?range=30d", True), ("/api/f2b/active", True),
+                         ("/api/f2b/active?q=198.51&page=2&per=25", True), ("/api/f2b/top?range=7d&q=sshd&cc=CN,RU", True), ("/api/f2b/ignore", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
@@ -179,6 +181,22 @@ checks.append(("GET /api/apps/catalogue lists apps with commands", bool(c.get("a
 s_ = client.get("/api/streaming", headers=auth).get_json()
 checks.append(("GET /api/streaming shape", sorted(k for k in s_ if k in ("plex", "servers", "stats")), ["plex", "servers", "stats"]))
 checks.append(("GET /api/streaming never sends the Plex token", "X-Plex-Token" not in client.get("/api/streaming", headers=auth).get_data(as_text=True), True))
+# Fail2Ban Protection: missing data is a state, never an error; changes only from our own XHR, checked first
+f = client.get("/api/f2b?range=7d", headers=auth).get_json()
+checks.append(("GET /api/f2b explains its state", (f.get("state") in ("not_installed", "no_collector", "ok", "not_running", "old", "stale", "error"), bool(f.get("ledger"))), (True, True)))
+checks.append(("GET /api/f2b bad range", client.get("/api/f2b?range=../../etc", headers=auth).status_code, 400))
+checks.append(("GET /api/f2b/top bad range", client.get("/api/f2b/top?range=1y", headers=auth).status_code, 400))
+for p_ in ("/api/f2b", "/api/f2b/active", "/api/f2b/top", "/api/f2b/ignore"):
+    checks.append(("GET {} without auth".format(p_), client.get(p_).status_code in (401, 302), True))
+checks.append(("POST /api/f2b/action without XHR", client.post("/api/f2b/action", headers=auth, json={"action": "unban", "ip": "198.51.100.1"}).status_code, 403))
+checks.append(("POST /api/f2b/action without auth", client.post("/api/f2b/action", json={"action": "unban"}).status_code in (401, 302), True))
+r = client.post("/api/f2b/action", headers=xhr, json={"action": "ban", "ip": "not-an-ip", "jail": "sshd"})
+checks.append(("POST /api/f2b/action bad address refused", (r.get_json().get("status"), r.get_json().get("ok")), (400, False)))
+r = client.post("/api/f2b/action", headers=dict(xhr, **{"X-Real-IP": "203.0.113.50"}), json={"action": "ban", "ip": "203.0.113.50", "jail": "sshd"},
+                environ_base={"REMOTE_ADDR": "127.0.0.1"})
+checks.append(("POST /api/f2b/action refuses your own address", (r.get_json().get("ok"), "lock you out" in (r.get_json().get("error") or "")), (False, True)))
+r = client.post("/api/f2b/action", headers=xhr, json={"action": "flush"})
+checks.append(("POST /api/f2b/action unknown action", (r.status_code, r.get_json().get("status")), (200, 400)))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

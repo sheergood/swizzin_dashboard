@@ -68,9 +68,6 @@
   }
   const hideTip = () => { tip.hidden = true; };
 
-  // fail2ban jails swizzin sets up, in plain words (any other jail keeps its own name)
-  const JAILS = { sshd: "SSH", "swizzin-panel": "panel login", "swizzin-nginx-auth": "app login", "swizzin-filebrowser": "file login", "swizzin-scan": "scanner" };
-  const jailName = (n) => JAILS[n] || n;
 
   let toastTimer;
   function toast(msg) {
@@ -1265,83 +1262,14 @@
     catch (_) { toast("Copy needs https — select the text instead"); }
   });
 
-  /* ------------------------------------------------------------ fail2ban */
+  /* ------------------------------------------------------------ "x min ago" from an age in seconds
+     (fail2ban moved to its own page: static/js/page-fail2ban.js) */
   function ago(sec) {
     if (sec < 60) return "just now";
     if (sec < 3600) return Math.floor(sec / 60) + " min ago";
     if (sec < 86400) return Math.floor(sec / 3600) + " h ago";
     return Math.floor(sec / 86400) + " d ago";
   }
-  const REGION = (() => { try { return new Intl.DisplayNames(undefined, { type: "region" }); } catch (_) { return null; } })();
-  const countryName = (cc) => { try { return (REGION && REGION.of(cc.toUpperCase())) || cc.toUpperCase(); } catch (_) { return cc.toUpperCase(); } };
-  let banLookupTimer = 0;
-  function renderBanCountries(c) {
-    const wrap = $("f2bCcWrap");
-    if (!c || (!c.top.length && !c.unknown)) { wrap.hidden = true; return; }
-    wrap.hidden = false;
-    $("f2bCcTitle").textContent = c.window === "7d" ? "Bans by country · 7 days" : "Recent bans by country";
-    const max = Math.max(1, ...c.top.map((r) => r.bans));
-    const rows = c.top.slice(0, 6).map((r) => `<div class="ccrow" title="${esc(countryName(r.cc))}: ${r.bans} bans from ${r.ips} address${r.ips === 1 ? "" : "es"}">
-        <span class="ccname">${flagHTML(r.cc, countryName(r.cc))}${esc(countryName(r.cc))}</span>
-        <span class="ccbar"><i style="width:${Math.max(3, (r.bans / max) * 100).toFixed(1)}%"></i></span>
-        <b>${r.bans}</b></div>`).join("");
-    const rest = c.top.slice(6).reduce((a, r) => a + r.bans, 0) + c.other;
-    $("f2bCountries").innerHTML = rows || `<div class="empty">Looking up countries…</div>`;
-    const notes = [];
-    if (rest) notes.push(`${rest} more elsewhere`);
-    if (c.unknown) notes.push(c.lookups ? `${c.unknown} being looked up` : `${c.unknown} unknown (lookups off)`);
-    $("f2bCcNote").textContent = notes.join(" · ");
-    // lookups run in the background a batch at a time: check back soon while some are pending
-    clearTimeout(banLookupTimer);
-    if (c.unknown && c.lookups) banLookupTimer = setTimeout(loadF2b, 15000);
-  }
-  // "Recent bans" fills whatever height the grid row gives the card (Memory & storage beside it is often
-  // taller) and scrolls past that. Its own share is at most 262px and never more than its bans need, so it
-  // never makes the row taller.
-  function fitF2bList() {
-    const l = $("f2bList");
-    l.style.minHeight = "";
-    l.style.minHeight = `${Math.min(262, l.scrollHeight)}px`;
-  }
-  async function loadF2b() {
-    const d = await getJSON(S.api.fail2ban), st = $("f2bState");
-    if (!d.available) {
-      st.className = "badge"; st.textContent = "";
-      $("f2bNote").textContent = "fail2ban";
-      $("f2bStats").innerHTML = "";
-      $("f2bList").innerHTML = `<div class="empty">Ban data appears once <code>swizzin-f2b.timer</code> is running (installed with the panel; run <code>box update</code>).</div>`;
-      fitF2bList();
-      return;
-    }
-    const nowS = Date.now() / 1000;
-    st.className = "badge " + (d.running ? "good" : "crit"); st.textContent = d.running ? "Protecting" : "Not running";
-    $("f2bNote").textContent = `fail2ban · updated ${ago(d.age)}`;
-    const failed = d.jails.reduce((a, j) => a + j.currently_failed, 0);
-    $("f2bStats").innerHTML = [["Banned now", d.banned_now ?? 0], ["Bans 24 h", d.bans_24h], ["Bans 7 d", d.bans_7d], ["Failing now", failed]]
-      .map(([k, v]) => `<div class="metric"><small>${k}</small><b>${v}</b></div>`).join("");
-    $("f2bJails").textContent = d.jails.map((j) => `${jailName(j.name)} ${j.currently_banned}`).join(" · ");
-    // which addresses are behind "Failing now" (collector sheergood-14 and later)
-    const failing = Array.isArray(d.failing) ? d.failing : [];
-    $("f2bFailWrap").hidden = !failing.length;
-    $("f2bFailing").innerHTML = failing.slice(0, 25).map((f) => `<div class="ban"><code title="${esc(f.ip)}${f.cc ? " · " + esc(countryName(f.cc)) : ""}">${f.cc ? flagHTML(f.cc, countryName(f.cc)) : ""}${esc(f.ip)}</code>
-        <span class="when" title="${new Date(Number(f.last) * 1000).toLocaleString()}">${ago(Math.max(0, nowS - Number(f.last)))}</span>
-        <span class="meta"><span class="jail" title="${esc(f.jail)}">${esc(jailName(f.jail))}</span>${Number(f.count) || 0} of ${Number(f.maxretry) || "?"} tries before a ban</span>
-        <span class="st off">Watching</span></div>`).join("");
-    const fTile = $("f2bStats").querySelectorAll(".metric")[3];
-    if (fTile) fTile.title = failing.length ? failing.map((f) => `${f.ip} · ${jailName(f.jail)} · ${f.count}/${f.maxretry}`).join("\n")
-      : "Addresses with a failed login that haven't reached the ban limit";
-    renderBanCountries(d.countries);
-    $("f2bList").innerHTML = d.recent.length ? d.recent.slice(0, 25).map((b) => {
-      const left = b.active && b.bantime > 0 ? b.time + b.bantime - nowS : null;
-      const status = b.active ? (b.bantime < 0 ? "Banned forever" : left > 0 ? `Banned · ${dur(left)} left` : "Banned") : "Expired";
-      return `<div class="ban"><code title="${esc(b.ip)}${b.cc ? " · " + esc(countryName(b.cc)) : ""}">${b.cc ? flagHTML(b.cc, countryName(b.cc)) : ""}${esc(b.ip)}</code>
-        <span class="when" title="${new Date(b.time * 1000).toLocaleString()}">${ago(nowS - b.time)}</span>
-        <span class="meta"><span class="jail" title="${esc(b.jail)}">${esc(jailName(b.jail))}</span>${b.failures ? b.failures + " failures" : ""}${b.count > 1 ? ` · ban #${b.count}` : ""}</span>
-        <span class="st ${b.active ? "on" : "off"}">${status}</span></div>`;
-    }).join("") : `<div class="empty">No bans recorded yet</div>`;
-    fitF2bList();
-  }
-
   document.addEventListener("click", async (e) => {
     const b = e.target.closest(".copy"); if (!b) return;
     const txt = $(b.dataset.copy).textContent;
@@ -2167,7 +2095,7 @@
   const H_STATE = { ok: ["good", "OK"], warn: ["warn", "Watch"], crit: ["crit", "Problem"], unknown: ["", "No data"] };
   const H_LEVEL = { crit: ["✕", "Problem"], warn: ["!", "Watch"], info: ["i", "Note"] };
   const AREA_SEC = { cpu: "performance", memory: "performance", drives: "storage", raid: "storage", space: "storage",
-    temps: "thermals", services: "services", fail2ban: "security" };
+    temps: "thermals", services: "services", fail2ban: "fail2ban" };
   const health = { data: null, fresh: false };
   const every_ = (sec) => (sec < 3600 ? `${sec / 60} min` : `${+(sec / 3600).toFixed(1)} h`);
   async function loadHealth() {
@@ -2281,7 +2209,6 @@
   if (S.admin) {
     $("refreshBtn").addEventListener("click", refreshAll);
     $("diagBtn").addEventListener("click", copyDiag);
-    onSection("security", () => requestAnimationFrame(fitF2bList));
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
     onSection("services", () => requestAnimationFrame(fitUpdRows));
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
@@ -2525,7 +2452,6 @@
     every(300000, loadPlace);
     if (store.get("wxMode", "server") === "device") setTimeout(() => deviceWeather(false), 400);
     every(600000, () => store.get("wxMode", "server") === "device" ? deviceWeather(false) : null);
-    every(60000, loadF2b);
     every(60000, loadUptime);
     every(60000, loadMedia);
     every(30000, loadHealth);

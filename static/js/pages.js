@@ -10,13 +10,11 @@
       subtitle: "Filesystems, how fast they fill, what's using them, arrays, and each drive's health." });
     P.register({ id: "thermals", group: "system", order: 50, icon: "thermo", title: "Thermals",
       subtitle: "Every temperature sensor the server has, now and over the last month." });
-    P.register({ id: "security", group: "system", order: 70, icon: "shield", title: "Fail2Ban Protection",
-      subtitle: "fail2ban: who's being blocked from logging in, and from where." });
     P.register({ id: "updates", group: "system", order: 80, icon: "download", title: "Updates",
       subtitle: "App updates waiting, apps held at their version, and everything that changed." });
     P.register({ id: "system", group: "system", order: 90, icon: "server", title: "System Inventory",
       subtitle: "What this server is and runs: its hardware, software versions and background collectors." });
-    P.alias("fail2ban", "security");
+    // Fail2Ban Protection (#/fail2ban, #/security) registers in page-fail2ban.js; Network in page-network.js
     P.alias("cpu", "performance");
     P.alias("inventory", "system");
   } else {
