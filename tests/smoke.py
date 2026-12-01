@@ -30,7 +30,8 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/fail2ban", True), ("/api/weather?lat=1&lon=2", True), ("/apps/status", True),
                          ("/api/specs", True), ("/api/plex", True), ("/api/procs", True), ("/api/speedtest", True), ("/api/media", True), ("/api/uptime", True), ("/api/fail2ban", True), ("/api/diskuse", True),
                          ("/api/temps", True), ("/api/temps?range=30d", True), ("/api/health", True), ("/api/health?fresh=1", True), ("/api/temps?range=../../x", True),
-                         ("/api/metrics", True), ("/api/metrics?range=7d&series=cpu,net", True), ("/api/metrics?range=5m&end=1700000000", True)]:
+                         ("/api/metrics", True), ("/api/metrics?range=7d&series=cpu,net", True), ("/api/metrics?range=5m&end=1700000000", True),
+                         ("/api/hardware/detail", True), ("/api/hardware/detail?fresh=1", True), ("/api/hardware/raid", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
@@ -114,6 +115,19 @@ checks.append(("GET /api/metrics answers with available + span", ("available" in
 checks.append(("GET /api/metrics without its database explains", bool(m.get("available") or m.get("message")), True))
 checks.append(("GET /api/metrics bad range", client.get("/api/metrics?range=../../etc", headers=auth).status_code, 400))
 checks.append(("GET /api/metrics without auth", client.get("/api/metrics").status_code in (401, 302), True))
+# Hardware Health / Software RAID: shapes, admin only, root actions only from our own XHR and only known ones
+hd_ = client.get("/api/hardware/detail", headers=auth).get_json()
+checks.append(("GET /api/hardware/detail shape", sorted(hd_), ["actions", "cpu", "hidden", "memory", "notices", "platform", "t"]))
+checks.append(("GET /api/hardware/raid shape", sorted(client.get("/api/hardware/raid", headers=auth).get_json()), ["arrays", "hw_volumes", "mdstat", "smart", "t"]))
+checks.append(("GET /api/hardware/detail without auth", client.get("/api/hardware/detail").status_code in (401, 302), True))
+checks.append(("GET /api/hardware/raid without auth", client.get("/api/hardware/raid").status_code in (401, 302), True))
+checks.append(("POST /api/hardware/action without XHR", client.post("/api/hardware/action", headers=auth, json={"action": "drop-caches"}).status_code, 403))
+checks.append(("POST /api/hardware/action unknown action", client.post("/api/hardware/action", headers=xhr, json={"action": "reboot"}).status_code, 400))
+r = client.post("/api/hardware/action", headers=xhr, json={"action": "governor", "value": "x; rm -rf /"})
+checks.append(("POST /api/hardware/action bad governor refused", r.get_json().get("ok"), False))
+r = client.post("/api/prefs", headers=xhr, json={"hw_hidden": ["throttle", "../x"]})
+checks.append(("POST /api/prefs keeps valid hidden notices only", r.get_json().get("hw_hidden"), ["throttle"]))
+checks.append(("GET /api/hardware/detail carries hidden notices", client.get("/api/hardware/detail", headers=auth).get_json().get("hidden"), ["throttle"]))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

@@ -540,6 +540,49 @@ def api_uptime(user):
     return uptime.report(app.config, installed)
 
 
+# --- Hardware Health & Software RAID ---
+import core.hwdetail as hwdetail
+_hw_sampler = {"on": False}
+
+@app.route('/api/hardware/detail')
+@htpasswd.required
+@_api
+def api_hardware_detail(user):
+    """Hardware Health: platform, CPU (governor, temperatures, fans, throttling, vulnerabilities, crash dumps),
+    memory (modules, ECC, page cache) and notices, plus the notices this user hid (core/hwdetail.py; 10 s cache)."""
+    if not _hw_sampler["on"] and app.config.get("HW_SAMPLER", True):
+        _hw_sampler["on"] = True      # from now on, one throttle-counter sample a minute (15-minute counts)
+        socketio.start_background_task(hwdetail.sampler_loop, socketio.sleep)
+    d = dict(hwdetail.detail(fresh=flask.request.args.get("fresh") == "1"))
+    d["hidden"] = prefs.get(app.config, user).get("hw_hidden", [])
+    return d
+
+@app.route('/api/hardware/raid')
+@htpasswd.required
+@_api
+def api_hardware_raid(user):
+    """Software RAID: every md array and ZFS pool with its members' state and SMART, and rebuild progress."""
+    return hwdetail.raid_detail(fresh=flask.request.args.get("fresh") == "1")
+
+@app.route('/api/hardware/action', methods=['POST'])
+@htpasswd.required
+@_api
+def api_hardware_action(user):
+    """POST {"action": "governor" | "profile", "value": name} or {"action": "drop-caches"}: runs swizzin's
+    panel-power helper as root (sudo). The page asks for confirmation first."""
+    if not _same_site_xhr():
+        return {"error": "forbidden"}, 403
+    data = flask.request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    act = data.get("action")
+    if act not in ("governor", "profile", "drop-caches"):
+        return {"error": "unknown action"}, 400
+    value = data.get("value")
+    body, status = hwdetail.action(app.config, act, str(value)[:40] if value is not None else None)
+    app.logger.info("hardware action %s %s by %s: %s", act, value if act != "drop-caches" else "",
+                    user, body.get("message"))
+    return body, status
+
 def _uptime_loop():
     """Once a minute: which installed apps are running (for the 24-hour uptime strips)."""
     while True:
