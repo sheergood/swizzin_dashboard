@@ -248,7 +248,8 @@
 
   /* ------------------------------------------------------------ confirm dialog
      confirm({title, body, confirm: "Restart", danger: true, typeToConfirm: "myhost"}) -> Promise<boolean>.
-     Root actions always ask here first; typeToConfirm makes the user type a word (reboot: the host name). */
+     Root actions always ask here first; typeToConfirm makes the user type a word (reboot: the host name).
+     html: a body with form fields; read(dialog) -> what to resolve with instead of true (their values). */
   function confirmDlg(o) {
     return new Promise((resolve) => {
       const back = document.createElement("div");
@@ -260,14 +261,17 @@
         <div class="row"><span class="grow"></span><button class="ghost" type="button" data-a="no">${esc(o.cancel || "Cancel")}</button>
         <button class="go${o.danger ? " danger" : ""}" type="button" data-a="yes">${esc(o.confirm || "Continue")}</button></div></div>`;
       document.body.appendChild(back);
-      const prev = document.activeElement, yes = back.querySelector('[data-a="yes"]'), input = back.querySelector("input");
+      const prev = document.activeElement, yes = back.querySelector('[data-a="yes"]'), input = back.querySelector(".swz-dlg-type input");
       const check = () => { if (input) yes.disabled = input.value.trim() !== o.typeToConfirm; };
       check();
-      const done = (v) => { document.removeEventListener("keydown", key, true); back.remove(); if (prev && prev.focus) prev.focus(); resolve(v); };
+      const done = (v) => {
+        const out = v && o.read ? o.read(back) : v;
+        document.removeEventListener("keydown", key, true); back.remove(); if (prev && prev.focus) prev.focus(); resolve(out);
+      };
       const key = (e) => {
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); }
         else if (e.key === "Tab") {                                 // keep focus inside the dialog
-          const f = [...back.querySelectorAll("button:not(:disabled), input")];
+          const f = [...back.querySelectorAll("button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href]")];
           const i = f.indexOf(document.activeElement);
           if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
           else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
@@ -278,7 +282,7 @@
       back.addEventListener("mousedown", (e) => { if (e.target === back) done(false); });
       back.querySelector('[data-a="no"]').addEventListener("click", () => done(false));
       yes.addEventListener("click", () => done(true));
-      (input || back.querySelector('[data-a="no"]')).focus();
+      (input || back.querySelector(".swz-dlg-body input, .swz-dlg-body select") || back.querySelector('[data-a="no"]')).focus();
     });
   }
 
