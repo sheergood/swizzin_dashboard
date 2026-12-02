@@ -164,7 +164,9 @@ html[data-motion="off"] .ph-btn.spin .ico { animation: none; }
 @media (max-width: 640px) { .grid, .page-body { gap: 12px; } }
 /* tabbed pages (SWZ.pages.tabbed): the tab bar, then each tab's panel is a 12-column grid like the page */
 .page-tabs { grid-column: 1 / -1; display: flex; min-width: 0; }
-.page-tabs-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.page-tabs-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 4px; border-radius: 999px; }
+/* on the bare sky (Auto) the bar is frosted glass like the cards, so its text keeps its contrast at every phase */
+.page-tabs-seg.glass { background: linear-gradient(rgba(var(--glass-tint-rgb, 6, 10, 24), var(--glass-tint)), rgba(var(--glass-tint-rgb, 6, 10, 24), var(--glass-tint))), var(--glass-fill); }
 .page-tabs-seg::-webkit-scrollbar { display: none; }
 .page-tabs-seg button { display: inline-flex; align-items: center; gap: 7px; padding: 8px 16px; font-size: 13.5px; font-weight: 550; white-space: nowrap; }
 .page-tabs-seg button[aria-selected="true"] { color: var(--ink); }

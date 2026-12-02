@@ -401,7 +401,7 @@
         T.list = registry.tabs(pageId);
         T.bar = document.createElement("div");
         T.bar.className = "page-tabs"; T.bar.dataset.span = "12";
-        T.bar.innerHTML = `<div class="seg page-tabs-seg" role="tablist" aria-label="${esc(o.label || registry.title(pageId))}">${T.list.map((t) =>
+        T.bar.innerHTML = `<div class="seg glass page-tabs-seg" role="tablist" aria-label="${esc(o.label || registry.title(pageId))}">${T.list.map((t) =>
           `<button type="button" role="tab" id="tab-${pageId}-${t.id}" data-tab="${t.id}" aria-controls="tp-${pageId}-${t.id}" aria-selected="false" tabindex="-1">${t.icon ? icon(t.icon, 15) : ""}<span>${esc(t.title)}</span></button>`).join("")}</div>`;
         el.appendChild(T.bar);
         T.list.forEach((t) => {
