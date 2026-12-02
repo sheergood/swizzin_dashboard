@@ -701,7 +701,7 @@ def api_logs(user):
     return out
 
 
-# --- Hardware Health & Software RAID ---
+# --- Hardware and RAID arrays (Storage) ---
 import core.hwdetail as hwdetail
 _hw_sampler = {"on": False}
 
@@ -709,7 +709,7 @@ _hw_sampler = {"on": False}
 @htpasswd.required
 @_api
 def api_hardware_detail(user):
-    """Hardware Health: platform, CPU (governor, temperatures, fans, throttling, vulnerabilities, crash dumps),
+    """Hardware: platform, CPU (governor, temperatures, fans, throttling, vulnerabilities, crash dumps),
     memory (modules, ECC, page cache) and notices, plus the notices this user hid (core/hwdetail.py; 10 s cache)."""
     if not _hw_sampler["on"] and app.config.get("HW_SAMPLER", True):
         _hw_sampler["on"] = True      # from now on, one throttle-counter sample a minute (15-minute counts)

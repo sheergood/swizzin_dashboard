@@ -3,7 +3,7 @@
    API and examples: static/js/README.md. */
 (() => {
   "use strict";
-  const S = window.SWZ, { esc, fmt, store, icon, ui } = S;
+  const S = window.SWZ, { esc, fmt, store, icon, ui, bus } = S;
   const NS = "http://www.w3.org/2000/svg";
   let uid = 0;
 
@@ -576,4 +576,115 @@
   }
 
   Object.assign(S, { TimeChart, MetricPanel, chartUnits: UNIT, niceScale, timeTicks, METRIC_RANGES: RANGES });
+
+  /* ------------------------------------------------------------ the standard history panels
+     SWZ.telemetry.panel("cpu" | "mem" | "net" | "disk", overrides) builds a MetricPanel from these: CPU & Memory,
+     Storage (disk I/O) and Network use them, so a chart reads the same wherever it is. */
+  const threads = () => (((bus.last("system") || {}).data || {}).cpu_threads) || null;
+  const disksSum = (io, k) => Object.keys(io || {}).filter((n) => !/^md/.test(n)).reduce((a, n) => a + (io[n][k] || 0), 0);
+
+  const DEF = {
+    cpu: (o) => Object.assign({
+      title: "CPU metrics", subtitle: "Usage breakdown and load averages", icon: "cpu", tone: "blue", series: "cpu,load",
+      info: "Where processor time went (stacked: user + system + iowait + steal + other = total busy), and how many programs wanted to run.",
+      charts: [
+        { title: "CPU usage", unit: "pct", max: 100, stacked: true, height: 220,
+          info: "Share of all threads. Each colour is a kind of work; together they make the total. The dotted line is the peak within each point.",
+          series: [
+            { key: "cpu_user", name: "User", color: "--c-user", info: "Programs: torrent clients, media servers, everything you run." },
+            { key: "cpu_system", name: "System", color: "--c-system", info: "The kernel working for programs: networking, file systems." },
+            { key: "cpu_iowait", name: "iowait", color: "--c-iowait", info: "Idle, waiting for the disks. High iowait means storage is the bottleneck." },
+            { key: "cpu_steal", name: "Steal", color: "--c-steal", info: "Time the virtual machine's host gave to someone else. Only on VMs." },
+            { key: "cpu_other", name: "Other", color: "--c-other", info: "Low-priority (nice) programs and hardware interrupts." },
+            { key: "cpu_total_max", name: "Peak", color: "--c-peak", type: "line", dash: true, info: "The highest 5-second total inside each point of the chart." },
+          ] },
+        { title: "CPU load", unit: "load", height: 150, label: "CPU load averages",
+          info: "Programs running or waiting for a turn, averaged over 1, 5 and 15 minutes. Up to the number of threads, the server keeps up.",
+          series: [
+            { key: "load1", name: "1 min", color: "--c-load1" },
+            { key: "load5", name: "5 min", color: "--c-load5", type: "line" },
+            { key: "load15", name: "15 min", color: "--c-load15", type: "line" },
+          ] },
+      ],
+      live: (d) => {
+        const s = d.cpu.split || {}, peak = d.cpu.total;
+        return { cpu_user: s.user, cpu_system: s.system, cpu_iowait: s.iowait, cpu_steal: s.steal, cpu_other: s.other, cpu_total_max: peak,
+          load1: d.load[0], load5: d.load[1], load15: d.load[2] };
+      },
+      onData: (r, mp) => { const n = (r.meta && r.meta.ncpu) || threads(); mp.charts[1].o.refLines = n ? [{ value: n, label: `${n} threads` }] : []; mp.charts[1].draw(); },
+    }, o || {}),
+    mem: (o) => Object.assign({
+      title: "Memory & swap", subtitle: "Used and cached memory against the total, then swap", icon: "memory", tone: "violet", series: "mem,swap",
+      info: "Used is what programs hold (total minus available). Cache is file data Linux keeps to speed up reads and gives back when needed.",
+      derive: (r) => ({ mem_cache: (r.mem_cached || 0) + (r.mem_buffers || 0) }),
+      charts: [
+        { title: "Memory", unit: "bytes", stacked: true, height: 220,
+          series: [
+            { key: "mem_used", name: "Used", color: "--c-used", info: "Held by programs." },
+            { key: "mem_cache", name: "Cache & buffers", color: "--c-cache", info: "File data kept in memory; freed at once when a program needs it." },
+            { key: "mem_total", name: "Total", color: "--c-total", type: "line", dash: true },
+          ] },
+        { title: "Swap", unit: "bytes", height: 130, label: "Swap usage",
+          info: "Memory pages moved to disk. A steady amount is fine; a lot that keeps growing means memory is short.",
+          series: [
+            { key: "swap_used", name: "Swap used", color: "--c-swap" },
+            { key: "swap_total", name: "Swap total", color: "--c-total", type: "line", dash: true },
+          ] },
+      ],
+      live: (d) => ({ mem_used: d.mem.used, mem_cache: d.mem.cache, mem_total: d.mem.total, swap_used: d.mem.swap_used, swap_total: d.mem.swap_total }),
+      onData: (r, mp) => {
+        const tot = r.available && r.data ? (r.data.swap_total || []).filter((v) => v) : [1];
+        if (r.available && !r.empty && !tot.length) mp.charts[1].message("No swap on this server in this window.");
+      },
+    }, o || {}),
+    net: (o) => Object.assign({
+      title: "Network throughput", subtitle: "Received and sent on the main interface", icon: "network", tone: "green", series: "net",
+      info: "Bytes per second on the interface with the default route. The lighter band above each line is the peak inside each point.",
+      charts: [
+        { title: "", unit: "rate", height: 240, label: "Network throughput",
+          series: [
+            { key: "net_rx", name: "Received (RX)", color: "--s1", peak: "net_rx_max" },
+            { key: "net_tx", name: "Sent (TX)", color: "--s2", peak: "net_tx_max" },
+          ] },
+      ],
+      live: (d) => { const i = (d.net.ifaces || {})[d.net.iface] || {}; return { net_rx: i.rx, net_tx: i.tx }; },
+    }, o || {}),
+    disk: (o) => Object.assign({
+      title: "Disk I/O", subtitle: "Read and written across the physical disks", icon: "disk", tone: "amber", series: "disk",
+      info: "Bytes per second read from and written to whole disks (not partitions or RAID devices, so nothing is counted twice).",
+      charts: [
+        { title: "", unit: "rate", height: 200, label: "Disk read and write",
+          series: [
+            { key: "disk_read", name: "Read", color: "--c-read", peak: "disk_read_max" },
+            { key: "disk_write", name: "Write", color: "--c-write", peak: "disk_write_max" },
+          ] },
+      ],
+      live: (d) => ({ disk_read: disksSum(d.disk_io, "read"), disk_write: disksSum(d.disk_io, "write") }),
+    }, o || {}),
+  };
+
+  // Disk I/O: right now and the busiest disks under the chart (Storage)
+  function diskFooter(el) {
+    el.classList.add("tm-cols");
+    el.innerHTML = `<div class="tm-col"><h3>Right now</h3><div class="tmd-now"></div></div><div class="tm-col tm-wide"><h3>Busiest disks ${ui.info("Share of the last 2 seconds each disk was busy with requests (like iostat's %util).", "Busiest disks")}</h3><div class="tmd-list"></div></div>`;
+    const paint = () => {
+      const d = (bus.last("live") || {}).data; if (!d) return;
+      const io = d.disk_io || {}, names = Object.keys(io).filter((n) => !/^md/.test(n));
+      el.querySelector(".tmd-now").innerHTML = ui.kv([["Read", `<b>${fmt.rate(disksSum(io, "read"))}</b>`], ["Write", `<b>${fmt.rate(disksSum(io, "write"))}</b>`], ["Disks", String(names.length)]]);
+      const top = names.map((n) => [n, io[n]]).sort((a, b) => (b[1].busy || 0) - (a[1].busy || 0)).slice(0, 4);
+      el.querySelector(".tmd-list").innerHTML = top.length ? top.map(([n, x]) => `<div class="row"><span class="name">${esc(n)}</span><span class="bar"><i style="width:${Math.max(.5, x.busy || 0)}%;background:var(--c-read)"></i></span><span class="val" title="${esc(n)}: ${fmt.pct(x.busy, 0)} busy, reading ${fmt.rate(x.read)}, writing ${fmt.rate(x.write)}"><b>${fmt.pct(x.busy, 0)}</b> · ↓ ${fmt.rate(x.read, 0)} ↑ ${fmt.rate(x.write, 0)}</span></div>`).join("") : `<p class="muted">No disks reported.</p>`;
+    };
+    let last = 0;
+    bus.on("live", () => { if (Date.now() - last > 1900 && el.isConnected && !el.closest(".off-section")) { last = Date.now(); paint(); } });
+    paint();
+  }
+
+  // make a panel; remembers its last answer for the footers
+  function panel(kind, o) {
+    const def = DEF[kind](o);
+    const user = def.onData;
+    def.onData = (r, mp) => { mp.card._resp = r; if (user) user(r, mp); };
+    return new S.MetricPanel(def);
+  }
+  S.telemetry = { panel, DEF, diskFooter };
 })();

@@ -3,6 +3,61 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-41] — Dec 2 2026
+
+### Changed
+- **The System Dashboard has nine pages instead of fifteen**, and each card is on one page only. Nothing was
+  removed: what used to show two or three times now has one place.
+  - **Overview:** the time / IP / weather bar, the figures at the top (click a label: CPU, memory and swap open
+    CPU & Memory, disk opens Storage, today and this month open Network), Server health, Needs attention,
+    Network live, the last speed test (with *Speed tests →*), Applications at a glance and Plex now playing.
+    The CPU, Memory and Data sources cards left the Overview: the figures, CPU & Memory and Diagnostics show
+    the same and more.
+  - **CPU & Memory:** the live tiles, the CPU and Memory & swap history charts (5 minutes to 30 days, with
+    pause, earlier / later, zoom, full screen and CSV), per-core load, memory right now and the processes.
+    The 3-minute CPU chart went (the history chart shows the same live) and the GPU moved to Hardware.
+  - **Storage** (was Storage & RAID): filesystems, then **RAID arrays** in full (what the Software RAID page
+    showed: each mdadm array and ZFS pool, its health, rebuild progress, speed and time left, and every member
+    disk with temperature, age and SMART; now also each array's live read and write; one line when the server
+    has no arrays), drives, disk space over time, **Disk I/O history** (from Telemetry History) and your quota.
+    The short arrays list inside the Drives card went. The menu shows the arrays badge on Storage.
+  - **Hardware** (was Hardware Health): platform, CPU and memory, the notices, then **Temperatures** (what the
+    Thermals page showed: every sensor with its history; the processor cores are one row there, since the CPU
+    column lists each core) and the GPU.
+  - **Network** has two tabs: **Traffic** (throughput history, live, interface, totals and vnStat's tables) and
+    **Speed tests** (what Network Performance showed: run a test, the schedule and the history). Speed tests
+    run there (and from Specs in the top bar, the same test).
+  - **Fail2Ban**, **Updates** and **Users** are unchanged.
+  - **Diagnostics** has four tabs: **Report** (the report, Copy / .txt / .json / Bundle / Full detail, quick
+    actions and recent panel actions), **Inventory** (what the server is and runs: the host, the panel's and
+    swizzin's release, the OS, the kernel and every program's version, once; the board and BIOS are on
+    Hardware), **Data sources** (the background collectors and how fresh their data is) and **Logs** (the log
+    viewer).
+  - Gone from the menu, with their content in the pages above: Telemetry History, Software RAID, Thermals,
+    Network Performance, Logs and System Inventory.
+- **Old links still work** and open the right place: `#/raid` the RAID arrays on Storage, `#/thermals` the
+  temperatures on Hardware, `#/telemetry` CPU & Memory, `#/netperf` Network's Speed tests, `#/logs` and
+  `#/logs/<name>` Diagnostics' Logs with that log, `#/system` and `#/inventory` Diagnostics' Inventory; the
+  older ones (`#/security`, `#/services`, `#/plex`, `#/cpu`, …) too. Tabs are in the address
+  (`#/network/speed`, `#/diagnostics/logs`), so a tab can be bookmarked; the last one you used opens next time.
+- Needs attention and the Alerts bell send an array problem to Storage's RAID arrays, a temperature to
+  Hardware's Temperatures and a late data source to Diagnostics' Data sources.
+- Ctrl+K: *Go to Network: Speed tests* and the other tabs, *RAID arrays*, *Temperatures*, and *CPU & memory
+  history: last …* (in place of the Telemetry ranges).
+
+### Fixed
+- The time, IP address and weather bar sits at the top of the Overview again (it had slipped below the health
+  cards).
+
+### For developers
+- `SWZ.pages.tab()` / `SWZ.pages.tabbed()` for pages made of tabs, `SWZ.pages.tabNow()`, and aliases that point
+  at a tab or section (`alias("netperf", "network/speed")`); see static/js/README.md.
+- `SWZ.telemetry` (the standard history panels) moved to chart.js; page-telemetry.js and page-raid.js are gone
+  (the arrays are in page-storage.js). Cards no page showed any more (the old network tile and chart, the 7-day
+  traffic bars, the old speed test card) were removed with their code.
+- core/health.py: attention items for arrays use the section `raid` and a late collector `sources` (both
+  aliases), so their links land on the right section.
+
 ## [sheergood-40] — Dec 1 2026
 
 Needs swizzin **sheergood-28** on the server (`box update`) for the history charts, the fail2ban record and every

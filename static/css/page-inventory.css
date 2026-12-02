@@ -1,5 +1,7 @@
-/* System Inventory: the Software card (static/js/page-inventory.js) */
-#invSwCard .card-body { display: flex; flex-direction: column; gap: 4px; }
+/* Diagnostics, Inventory tab (static/js/page-inventory.js): identity, then the software versions */
+#invCard .card-body { display: flex; flex-direction: column; gap: 4px; }
+#invCard .card-tools { gap: 6px; }
+#invCard .sub-head { margin-top: 10px; }
 #invOs .kvl { margin-bottom: 2px; }
 #invOs .kvl > div:first-child, #invOs .kvl > div:nth-child(2) { border-top: 0; }
 .inv-sw .kvl dd .muted { color: var(--ink-2); }

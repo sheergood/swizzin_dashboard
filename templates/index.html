@@ -133,9 +133,6 @@
     </header>
     <section class="glass card sec-empty" data-span="12" id="secEmpty" hidden><p id="secEmptyText"></p></section>
     {% if admin %}
-    <!-- Overview: KPI row, health cards and CPU / memory detail (static/js/page-overview.js) -->
-    <div data-page-slot="overview"></div>
-
     <div class="pop pop-wide glass" id="popDrive" role="dialog" aria-label="Drive health" hidden></div>
     <div class="pop pop-wide pop-specs glass" id="popSpecs" role="dialog" aria-label="Server specifications" hidden>
       <div class="pop-head"><span class="label">Server specifications</span>
@@ -162,25 +159,8 @@
       <p class="muted pop-note">📍 switches between the server's location and this device's.</p>
     </div>
 
-    <!-- Overview: health score and what needs a look (core/health.py) -->
-    <section class="glass card" data-span="5" id="healthCard" data-section="overview">
-      <div class="card-head"><div><h2>Server health</h2><p class="muted" id="healthNote">Checking…</p></div></div>
-      <div class="health-top">
-        <div class="health-ring">
-          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" id="healthArc" cx="60" cy="60" r="50"/></svg>
-          <div class="ring-val"><b id="healthScore">–</b><small>of 100</small></div>
-        </div>
-        <div class="health-sum"><span class="badge" id="healthBadge"></span><p id="healthSum">The score starts at 100 and drops for each area with a problem; areas the panel can't see don't count.</p></div>
-      </div>
-      <ul class="health-areas" id="healthAreas" aria-label="Status by area"></ul>
-    </section>
-
-    <section class="glass card" data-span="7" id="attnCard" data-section="overview">
-      <div class="card-head"><div><h2>Needs attention</h2><p class="muted" id="attnNote">Checking…</p></div></div>
-      <ul class="attn" id="attnList"></ul>
-    </section>
-
-    <!-- Server identity: one slim bar; details open in popovers -->
+    <!-- Overview: the time / IP / weather bar first, then the KPI row (page-overview.js), the health cards, the
+         live network and the last speed test (page-overview.js puts those two after Needs attention) -->
     <section class="statusbar glass liquid" data-span="12" data-section="overview" aria-label="Server time, IP address and weather">
       <button class="sb" data-pop="popClock" aria-haspopup="dialog" aria-expanded="false">
         <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -201,74 +181,24 @@
       </div>
     </section>
 
+    <div data-page-slot="overview"></div>
 
-    <!-- Hero tiles -->
-    <section class="glass tile liquid" id="tCpu" data-span="3" data-section="performance">
-      <div class="tile-head"><span class="label">CPU</span><span class="badge" id="cpuTempBadge"></span></div>
-      <div class="tile-body">
-        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" id="cpuArc" cx="60" cy="60" r="50"/></svg>
-        <div class="ring-val"><b id="cpuPct">–</b><small>% used</small></div>
+    <!-- Overview: health score and what needs a look (core/health.py) -->
+    <section class="glass card" data-span="5" id="healthCard" data-section="overview">
+      <div class="card-head"><div><h2>Server health</h2><p class="muted" id="healthNote">Checking…</p></div></div>
+      <div class="health-top">
+        <div class="health-ring">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" id="healthArc" cx="60" cy="60" r="50"/></svg>
+          <div class="ring-val"><b id="healthScore">–</b><small>of 100</small></div>
+        </div>
+        <div class="health-sum"><span class="badge" id="healthBadge"></span><p id="healthSum">The score starts at 100 and drops for each area with a problem; areas the panel can't see don't count.</p></div>
       </div>
-      <div class="tile-foot"><span id="cpuFreq">– MHz</span><span id="cpuIowait">iowait –</span></div>
+      <ul class="health-areas" id="healthAreas" aria-label="Status by area"></ul>
     </section>
 
-    <section class="glass tile liquid" id="tMem" data-span="3" data-section="performance">
-      <div class="tile-head"><span class="label">Memory</span><span class="muted" id="memTotal"></span></div>
-      <div class="tile-body">
-        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" id="memArc" cx="60" cy="60" r="50"/></svg>
-        <div class="ring-val"><b id="memPct">–</b><small>% used</small></div>
-      </div>
-      <div class="tile-foot"><span id="memUsed">–</span><span id="swapUsed">swap –</span></div>
-    </section>
-
-    <!-- tNet, netCard, trafficCard and speedCard are on no page any more (data-section=""): Network
-         (page-network.js) and Network Performance (page-netperf.js) replaced them. glass.js still fills them. -->
-    <section class="glass tile liquid" id="tNet" data-span="3" data-section="">
-      <div class="tile-head"><span class="label">Network</span><span class="muted" id="netIface"></span></div>
-      <div class="tile-body net-now">
-        <div><span class="key"><i class="dot s1"></i>Down</span><b id="netRx">–</b></div>
-        <div><span class="key"><i class="dot s2"></i>Up</span><b id="netTx">–</b></div>
-      </div>
-      <div class="tile-foot"><span id="netLink">link –</span><span id="netCc">–</span></div>
-    </section>
-
-    <section class="glass tile liquid" id="tLoad" data-span="3" data-section="performance">
-      <div class="tile-head"><span class="label">Load average</span><span class="muted" id="loadThreads"></span></div>
-      <div class="tile-body load">
-        <div><b id="load1">–</b><small>1 min</small></div>
-        <div><b id="load5">–</b><small>5 min</small></div>
-        <div><b id="load15">–</b><small>15 min</small></div>
-      </div>
-      <div class="tile-foot"><span id="uptime">up –</span><span id="loadPct">–</span></div>
-    </section>
-
-    <!-- CPU & Memory: history charts (static/js/page-performance.js) -->
-    <div data-page-slot="performance"></div>
-
-    <!-- CPU detail -->
-    <section class="glass card" data-span="12" id="cpuCard" data-section="performance">
-      <div class="card-head">
-        <div><h2>Processor</h2><p class="muted" id="cpuModel">–</p></div>
-        <div class="stat-row" id="cpuStats"></div>
-      </div>
-      <div class="chart" id="cpuChart" role="img" aria-label="CPU usage over the last 3 minutes"></div>
-      <div class="sub-head"><span>Per-core load · last 2 min</span><span class="muted" id="coreTempsLine"></span></div>
-      <div class="cores" id="cores"></div>
-    </section>
-
-    <!-- Network detail -->
-    <section class="glass card" data-span="7" id="netCard" data-section="">
-      <div class="card-head">
-        <div><h2>Throughput</h2><p class="muted">Last 3 minutes · <span id="netIface2">–</span></p></div>
-        <div class="legend"><span><i class="dot s1"></i>Download</span><span><i class="dot s2"></i>Upload</span></div>
-      </div>
-      <div class="chart" id="netChart" role="img" aria-label="Network throughput over the last 3 minutes"></div>
-      <div class="kv" id="netTotals"></div>
-    </section>
-
-    <section class="glass card" data-span="5" id="srcCard" data-section="system">
-      <div class="card-head"><div><h2>Data sources</h2><p class="muted" id="srcNote">The background collectors that feed these cards</p></div></div>
-      <ul class="srcs" id="srcList"><li class="empty">Checking…</li></ul>
+    <section class="glass card" data-span="7" id="attnCard" data-section="overview">
+      <div class="card-head"><div><h2>Needs attention</h2><p class="muted" id="attnNote">Checking…</p></div></div>
+      <ul class="attn" id="attnList"></ul>
     </section>
 
     <section class="glass card" data-span="12" id="glanceCard" data-section="overview">
@@ -284,92 +214,49 @@
       <div id="plexList"></div>
     </section>
 
-    <section class="glass card" data-span="12" id="mediaCard" data-section="media" hidden>
+    <!-- CPU & Memory: live tiles, the history charts (page-performance.js), per-core load and the processes -->
+    <section class="glass tile liquid" id="tCpu" data-span="3" data-section="performance">
+      <div class="tile-head"><span class="label">CPU usage</span><span class="badge" id="cpuTempBadge"></span></div>
+      <div class="tile-body">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" id="cpuArc" cx="60" cy="60" r="50"/></svg>
+        <div class="ring-val"><b id="cpuPct">–</b><small>% used</small></div>
+      </div>
+      <div class="tile-foot"><span id="cpuFreq">– MHz</span><span id="cpuIowait">iowait –</span></div>
+    </section>
+
+    <section class="glass tile liquid" id="tMem" data-span="3" data-section="performance">
+      <div class="tile-head"><span class="label">Memory in use</span><span class="muted" id="memTotal"></span></div>
+      <div class="tile-body">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="50"/><circle class="arc" id="memArc" cx="60" cy="60" r="50"/></svg>
+        <div class="ring-val"><b id="memPct">–</b><small>% used</small></div>
+      </div>
+      <div class="tile-foot"><span id="memUsed">–</span><span id="swapUsed">swap –</span></div>
+    </section>
+
+    <section class="glass tile liquid" id="tLoad" data-span="3" data-section="performance">
+      <div class="tile-head"><span class="label">Load average</span><span class="muted" id="loadThreads"></span></div>
+      <div class="tile-body load">
+        <div><b id="load1">–</b><small>1 min</small></div>
+        <div><b id="load5">–</b><small>5 min</small></div>
+        <div><b id="load15">–</b><small>15 min</small></div>
+      </div>
+      <div class="tile-foot"><span id="uptime">up –</span><span id="loadPct">–</span></div>
+    </section>
+
+    <div data-page-slot="performance"></div>
+
+    <!-- CPU & Memory: live per-core load and memory right now (the history charts above are page-performance.js) -->
+    <section class="glass card" data-span="12" id="cpuCard" data-section="performance">
       <div class="card-head">
-        <div><h2>Media queue</h2><p class="muted" id="mediaNote">–</p></div>
-        <div class="media-links" id="mediaLinks"></div>
+        <div><h2>Processor</h2><p class="muted" id="cpuModel">–</p></div>
+        <div class="stat-row" id="cpuStats"></div>
       </div>
-      <div class="media-cols">
-        <div><div class="sub-head"><span>Downloading</span><span class="muted" id="mqCount"></span></div><div class="mq" id="mediaQueue"></div></div>
-        <div><div class="sub-head"><span id="mcTitle">Coming up</span><span class="muted" id="mcCount"></span></div><div class="mc" id="mediaCal"></div></div>
-      </div>
-    </section>
-
-    <section class="glass card" data-span="12" id="trafficCard" data-section="">
-      <div class="card-head">
-        <div><h2>Data transferred</h2><p class="muted" id="trafficNote">Loading vnstat history…</p></div>
-        <div class="seg" role="tablist" aria-label="Last 7 days view">
-          <button role="tab" aria-selected="true" data-view="chart">7 days</button>
-          <button role="tab" aria-selected="false" data-view="hours">24 hours</button>
-          <button role="tab" aria-selected="false" data-view="month">This month</button>
-          <button role="tab" aria-selected="false" data-view="year">12 months</button>
-          <button role="tab" aria-selected="false" data-view="table">Table</button>
-        </div>
-      </div>
-      <div class="traffic">
-        <div class="periods" id="periods"></div>
-        <div class="week">
-          <div class="sub-head"><span id="weekTitle">Last 7 days</span><span class="legend"><span><i class="dot s2"></i>Upload</span><span><i class="dot s1"></i>Download</span></span></div>
-          <div class="bars" id="bars" role="img" aria-label="Upload and download per day for the last 7 days"></div>
-          <div class="bars hours" id="hourBars" role="img" aria-label="Upload and download per hour for the last 24 hours" hidden></div>
-          <div class="bars month" id="monthBars" role="img" aria-label="Upload and download per day this month" hidden></div>
-          <div class="bars year" id="yearBars" role="img" aria-label="Upload and download per month for the last 12 months" hidden></div>
-          <div class="month-foot" id="monthFoot" hidden></div>
-          <div class="week-table" id="weekTable" hidden></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="glass card" data-span="4" id="speedCard" data-section="">
-      <div class="card-head"><div><h2>Speed test</h2><p class="muted">From the server to the nearest M-Lab site, only when you start it</p></div></div>
-      <div class="st st-card" data-speedtest><span class="muted">…</span></div>
-    </section>
-
-    <!-- Drives -->
-    <section class="glass card" data-span="12" id="drivesCard" data-section="storage">
-      <div class="card-head">
-        <div><h2>Drives</h2><p class="muted" id="smartNote">SMART health, wear and live I/O</p></div>
-        <div class="disk-totals" id="diskTotals"></div>
-      </div>
-      <div class="arrays" id="arrays" hidden></div>
-      <div class="drives-list" id="drives"></div>
-    </section>
-
-    <!-- Temperatures -->
-    <section class="glass card" data-span="12" id="tpCard" data-section="thermals" hidden>
-      <div class="card-head">
-        <div><h2>Temperatures</h2><p class="muted" id="tpNote">–</p></div>
-        <span class="dk-seg tp-range" id="tpRange" role="group" aria-label="Time range" hidden></span>
-      </div>
-      <div id="tpBody"></div>
-    </section>
-
-    <!-- GPU -->
-    <section class="glass card" data-span="12" id="gpuCard" data-section="performance thermals" hidden>
-      <div class="card-head"><div><h2 id="gpuTitle">Graphics</h2><p class="muted" id="gpuNote">–</p></div></div>
-      <div id="gpus"></div>
-    </section>
-
-    <!-- Memory + mounts + sensors -->
-    <section class="glass card" data-span="12" id="memCard" data-section="storage">
-      <div class="card-head"><div><h2>Memory &amp; storage</h2><p class="muted">RAM breakdown and filesystem usage</p></div></div>
+      <div class="sub-head"><span>Per-core load · last 2 min</span><span class="muted" id="coreTempsLine"></span></div>
+      <div class="cores" id="cores"></div>
+      <div class="sub-head"><span>Memory right now</span></div>
       <div id="memBreak"></div>
-      <div class="sub-head"><span>Filesystems</span></div>
-      <div id="mounts"></div>
-      <div id="diskMore" class="dk" hidden></div>
     </section>
 
-    {% endif %}
-
-    {% if quota %}
-    <section class="glass card" data-span="12" id="quotaCard" data-section="{{ 'storage' if admin else 'overview storage' }}">
-      <div class="card-head"><div><h2>Your quota</h2><p class="muted" id="quotaLine">–</p></div></div>
-      <div id="quota"></div>
-    </section>
-    {% endif %}
-
-    <!-- Processes (btop-style) -->
-    {% if admin %}
     <section class="glass card" data-span="12" id="procCard" data-section="performance">
       <div class="card-head">
         <div><h2>Processes</h2><p class="muted" id="procNote">Top programs by CPU and memory · refreshes every 3 s while visible</p></div>
@@ -387,6 +274,73 @@
         <div id="procs"><div class="empty">Loading processes…</div></div>
       </div>
     </section>
+
+    <!-- Storage: filesystems, then the RAID arrays (page-storage.js), drives, disk history, disk I/O and quota -->
+    <section class="glass card" data-span="12" id="fsCard" data-section="storage">
+      <div class="card-head"><div><h2>Filesystems</h2><p class="muted">Space used on each mounted filesystem</p></div></div>
+      <div id="mounts"></div>
+    </section>
+
+    <div data-page-slot="storage"></div>
+
+    <!-- Drives -->
+    <section class="glass card" data-span="12" id="drivesCard" data-section="storage">
+      <div class="card-head">
+        <div><h2>Drives</h2><p class="muted" id="smartNote">SMART health, wear and live I/O</p></div>
+        <div class="disk-totals" id="diskTotals"></div>
+      </div>
+      <div class="drives-list" id="drives"></div>
+    </section>
+
+    <section class="glass card" data-span="12" id="dkCard" data-section="storage" hidden>
+      <div class="card-head"><div><h2>Disk space over time</h2><p class="muted">How fast the disk fills, when it would be full, and what's using it</p></div></div>
+      <div id="diskMore" class="dk"></div>
+    </section>
+    {% endif %}
+
+    {% if quota %}
+    <section class="glass card" data-span="12" id="quotaCard" data-section="{{ 'storage' if admin else 'overview storage' }}">
+      <div class="card-head"><div><h2>Your quota</h2><p class="muted" id="quotaLine">–</p></div></div>
+      <div id="quota"></div>
+    </section>
+    {% endif %}
+
+    {% if admin %}
+    <!-- Hardware: the platform / CPU / memory columns (page-hardware.js), then every temperature sensor and the GPU -->
+    <div data-page-slot="hardware"></div>
+
+    <!-- Temperatures -->
+    <section class="glass card" data-span="12" id="tpCard" data-section="hardware">
+      <div class="card-head">
+        <div><h2>Temperatures</h2><p class="muted" id="tpNote">–</p></div>
+        <span class="dk-seg tp-range" id="tpRange" role="group" aria-label="Time range" hidden></span>
+      </div>
+      <div id="tpBody"></div>
+    </section>
+
+    <!-- GPU -->
+    <section class="glass card" data-span="12" id="gpuCard" data-section="hardware" hidden>
+      <div class="card-head"><div><h2 id="gpuTitle">Graphics</h2><p class="muted" id="gpuNote">–</p></div></div>
+      <div id="gpus"></div>
+    </section>
+
+    <section class="glass card" data-span="12" id="mediaCard" data-section="media" hidden>
+      <div class="card-head">
+        <div><h2>Media queue</h2><p class="muted" id="mediaNote">–</p></div>
+        <div class="media-links" id="mediaLinks"></div>
+      </div>
+      <div class="media-cols">
+        <div><div class="sub-head"><span>Downloading</span><span class="muted" id="mqCount"></span></div><div class="mq" id="mediaQueue"></div></div>
+        <div><div class="sub-head"><span id="mcTitle">Coming up</span><span class="muted" id="mcCount"></span></div><div class="mc" id="mediaCal"></div></div>
+      </div>
+    </section>
+
+    <!-- Diagnostics, Data sources tab: the collectors' freshness (page-diagnostics.js moves it into the tab) -->
+    <section class="glass card" data-span="12" id="srcCard" data-section="">
+      <div class="card-head"><div><h2>Data sources</h2><p class="muted" id="srcNote">The background collectors that feed these cards</p></div></div>
+      <ul class="srcs" id="srcList"><li class="empty">Checking…</li></ul>
+    </section>
+
     {% endif %}
 
     <!-- Services -->
@@ -427,17 +381,6 @@
           <select id="uhApp" aria-label="App"><option value="">All apps</option></select><span class="grow"></span><span class="muted" id="uhNote"></span></div>
         <div class="uh-list" id="uhList" role="list"></div>
       </div>
-    </section>
-
-    <!-- System page -->
-    <section class="glass card" data-span="7" id="invCard" data-section="system">
-      <div class="card-head"><div><h2>Inventory</h2><p class="muted">What this server is and what it runs</p></div></div>
-      <div class="specs inv" id="inventory"><div class="empty">Loading…</div></div>
-    </section>
-
-    <section class="glass card" data-span="7" id="hwCard" data-section="system">
-      <div class="card-head"><div><h2>Hardware</h2><p class="muted">The same list as Specs in the top bar</p></div></div>
-      <div class="specs" id="hwSpecs"><div class="empty">Loading…</div></div>
     </section>
     {% endif %}
   </main>

@@ -21,7 +21,6 @@
       im.replaceWith(chip);
     }
   }, true);  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const HISTORY = 90;           // points kept (90 × 2 s = 3 min)
   const LIVE_MS = 2000;
 
   /* ------------------------------------------------------------ formatting */
@@ -33,7 +32,6 @@
     return (i === 0 ? n.toFixed(0) : n.toFixed(n >= 100 ? 0 : dp)) + " " + UNITS[i];
   }
   const rate = (n) => (n == null ? "–" : bytes(n) + "/s");
-  const mbps = (n) => (n == null ? "–" : ((n * 8) / 1e6).toFixed(n * 8 >= 1e9 ? 0 : 1) + " Mbps");
   function dur(sec) {
     sec = Math.floor(sec); const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
     return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
@@ -73,103 +71,6 @@
   function toast(msg) {
     const t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600);
-  }
-
-  /* ------------------------------------------------------------ chart */
-  class LineChart {
-    constructor(el, opts) {
-      this.el = el; this.o = opts; this.data = opts.series.map(() => []);
-      this.c = document.createElement("canvas"); el.appendChild(this.c);
-      this.ctx = this.c.getContext("2d"); this.hover = null;
-      new ResizeObserver(() => this.resize()).observe(el);
-      el.addEventListener("pointermove", (e) => this.onMove(e));
-      el.addEventListener("pointerleave", () => { this.hover = null; hideTip(); this.draw(); });
-      this.resize();
-    }
-    push(values) {
-      values.forEach((v, i) => { const d = this.data[i]; d.push(v); if (d.length > HISTORY) d.shift(); });
-      this.draw();
-      if (this.hover != null) this.tooltipAt(this.hover.i, this.hover.x, this.hover.y);
-    }
-    resize() {
-      const dpr = devicePixelRatio || 1, z = zoom(), r = this.el.getBoundingClientRect();
-      this.w = r.width / z; this.h = r.height / z;            // drawing units = layout px (match the page's text size)
-      this.c.width = Math.round(r.width * dpr); this.c.height = Math.round(r.height * dpr);
-      this.ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0); this.draw();
-    }
-    max() {
-      if (this.o.max) return this.o.max;
-      let m = 0; this.data.forEach((d) => d.forEach((v) => { if (v > m) m = v; }));
-      if (m <= 0) return 1;
-      const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));   // nice ceiling in binary units
-      const steps = [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000];   // divide cleanly into 4
-      for (const s of steps) if (s * p >= m * 1.1) return s * p;
-      return m * 1.2;
-    }
-    geom() { return { l: this.o.axisW || 48, r: 8, t: 10, b: 20 }; }
-    draw() {
-      const { ctx, w, h } = this; if (!w) return;
-      const g = this.geom(), pw = w - g.l - g.r, ph = h - g.t - g.b, max = this.max();
-      ctx.clearRect(0, 0, w, h);
-      // recessive grid + axis labels (text in text inks)
-      ctx.font = "11px " + css("--sans"); ctx.textBaseline = "middle"; ctx.textAlign = "right";
-      for (let k = 0; k <= 4; k++) {
-        const y = g.t + ph - (ph * k) / 4;
-        ctx.strokeStyle = k === 0 ? css("--grid-strong") : css("--grid");
-        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(g.l, Math.round(y) + .5); ctx.lineTo(w - g.r, Math.round(y) + .5); ctx.stroke();
-        ctx.fillStyle = css("--ink-3"); ctx.fillText(this.o.fmtAxis((max * k) / 4), g.l - 8, y);
-      }
-      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-      ctx.fillText("3 min ago", g.l, h - 4); ctx.textAlign = "right"; ctx.fillText("now", w - g.r, h - 4);
-      const X = (i) => g.l + (pw * i) / (HISTORY - 1);
-      const Y = (v) => g.t + ph - (Math.min(v, max) / max) * ph;
-      this.data.forEach((d, si) => {
-        if (d.length < 2) return;
-        const off = HISTORY - d.length, color = this.o.series[si].color();
-        const path = new Path2D();
-        d.forEach((v, i) => (i ? path.lineTo(X(i + off), Y(v ?? 0)) : path.moveTo(X(i + off), Y(v ?? 0))));
-        if (this.o.fill) {
-          const area = new Path2D(path); area.lineTo(X(HISTORY - 1), g.t + ph); area.lineTo(X(off), g.t + ph); area.closePath();
-          const grad = ctx.createLinearGradient(0, g.t, 0, g.t + ph);
-          grad.addColorStop(0, color + (this.data.length > 1 ? "33" : "55")); grad.addColorStop(1, color + "00");
-          ctx.fillStyle = grad; ctx.fill(area);
-        }
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
-        ctx.shadowColor = color + "99"; ctx.shadowBlur = 8; ctx.stroke(path); ctx.shadowBlur = 0;
-        // end marker with surface ring
-        const lx = X(HISTORY - 1), ly = Y(d[d.length - 1] ?? 0);
-        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
-      });
-      if (this.hover != null) {
-        const x = X(this.hover.i);
-        ctx.strokeStyle = css("--cursor"); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, g.t); ctx.lineTo(Math.round(x) + .5, g.t + ph); ctx.stroke();
-        this.data.forEach((d, si) => {
-          const v = d[this.hover.i - (HISTORY - d.length)]; if (v == null) return;
-          ctx.beginPath(); ctx.arc(x, Y(v), 4.5, 0, Math.PI * 2); ctx.fillStyle = this.o.series[si].color(); ctx.fill();
-          ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
-        });
-      }
-    }
-    onMove(e) {
-      const z = zoom(), r = this.el.getBoundingClientRect(), g = this.geom();
-      const pw = r.width / z - g.l - g.r;
-      let i = Math.round((((e.clientX - r.left) / z - g.l) / pw) * (HISTORY - 1));
-      const len = Math.max(...this.data.map((d) => d.length));
-      i = Math.max(HISTORY - len, Math.min(HISTORY - 1, i));
-      if (!len) return;
-      this.hover = { i, x: e.clientX, y: e.clientY }; this.draw(); this.tooltipAt(i, e.clientX, e.clientY);
-    }
-    tooltipAt(i, x, y) {
-      const ago = (HISTORY - 1 - i) * (LIVE_MS / 1000);
-      let html = `<div class="t-title">${ago ? ago + " s ago" : "now"}</div>`;
-      this.data.forEach((d, si) => {
-        const v = d[i - (HISTORY - d.length)], s = this.o.series[si];
-        html += `<div class="t-row"><span><i class="dot" style="background:${s.color()}"></i>${s.name}</span><b>${this.o.fmtTip(v)}</b></div>`;
-      });
-      showTip(html, x, y);
-    }
   }
 
   /* ------------------------------------------------------------ motion
@@ -262,16 +163,6 @@
 
   /* ============================================================ ADMIN: system + live */
   let sys = null, threads = 1, drivesCache = [], lastLive = null, hostName = "";
-  const cpuChart = S.admin ? new LineChart($("cpuChart"), {
-    max: 100, fill: true,
-    series: [{ name: "CPU", color: () => css("--s1") }],
-    fmtAxis: (v) => v.toFixed(0) + "%", fmtTip: (v) => pct(v, 1),
-  }) : null;
-  const netChart = S.admin ? new LineChart($("netChart"), {
-    fill: true, axisW: 72,
-    series: [{ name: "Download", color: () => css("--s1") }, { name: "Upload", color: () => css("--s2") }],
-    fmtAxis: (v) => (v ? bytes(v, 0) + "/s" : "0"), fmtTip: (v) => (v == null ? "–" : `${rate(v)} · ${mbps(v)}`),
-  }) : null;
 
   async function loadSystem() {
     sys = await getJSON(S.api.system);
@@ -282,9 +173,6 @@
     renderInventory();
     $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
-    const link = sys.link_speed && sys.link_speed > 0 ? (sys.link_speed >= 1000 ? sys.link_speed / 1000 + " Gbit" : sys.link_speed + " Mbit") : "–";
-    $("netLink").textContent = `link ${link}`;
-    $("netCc").textContent = [sys.tcp_cc, sys.qdisc].filter(Boolean).join(" · ") || "–";
   }
 
   let liveAt = 0;
@@ -293,7 +181,6 @@
     // start them again rather than drawing minutes of history as seconds
     const now = Date.now();
     if (liveAt && now - liveAt > LIVE_MS * 4) {
-      [cpuChart, netChart].forEach((ch) => { if (ch) ch.data = ch.data.map(() => []); });
       coreHist.length = 0; Object.keys(diskHist).forEach((k) => delete diskHist[k]);
     }
     liveAt = now;
@@ -314,15 +201,6 @@
     $("memTotal").textContent = bytes(m.total, 0);
     $("memUsed").textContent = `${bytes(m.used)} used`;
     $("swapUsed").textContent = m.swap_total ? `swap ${bytes(m.swap_used)}` : "no swap";
-    // network tile
-    const ifc = d.net.ifaces[d.net.iface] || Object.values(d.net.ifaces)[0] || {};
-    $("netRx").textContent = rate(ifc.rx); $("netTx").textContent = rate(ifc.tx);
-    $("netIface").textContent = d.net.iface || ""; $("netIface2").textContent = d.net.iface || "–";
-    $("netTotals").innerHTML = [
-      ["Down now", mbps(ifc.rx)], ["Up now", mbps(ifc.tx)],
-      ["Received since boot", bytes(ifc.rx_total)], ["Sent since boot", bytes(ifc.tx_total)],
-      ["Ratio (up / down)", ifc.rx_total ? (ifc.tx_total / ifc.rx_total).toFixed(2) : "–"], ["Uptime", dur(d.uptime)],
-    ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
     // load tile
     $("load1").textContent = d.load[0].toFixed(2); $("load5").textContent = d.load[1].toFixed(2); $("load15").textContent = d.load[2].toFixed(2);
     $("loadPct").textContent = `${Math.round((d.load[0] / threads) * 100)}% of capacity`;
@@ -359,8 +237,6 @@
       el.classList.toggle("hot", v >= 90); el.classList.toggle("busy", v >= 60 && v < 90);
     });
     $("coreTempsLine").textContent = c.core_temps.length ? `core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : "";
-    cpuChart.push([c.total]);
-    netChart.push([ifc.rx, ifc.tx]);
     renderGpus(d.gpus);
     renderMem(m);
     renderSensors(d.sensors, c.temp);
@@ -453,12 +329,10 @@
   }
 
   /* ------------------------------------------------------------ storage */
-  let raidCache = { md: [], zfs: [] };
   async function loadStorage() {
     const d = await getJSON(S.api.storage);
-    drivesCache = d.drives; raidCache = d.raid || { md: [], zfs: [] };
+    drivesCache = d.drives;
     bus.emit("storage", d);
-    renderArrays();
     $("mounts").innerHTML = d.mounts.map((m) => {
       const p = (m.used / m.total) * 100, l = lvl(p, 85, 95);
       return barRow(m.mount, [{ v: p, c: l === "good" ? css("--s1") : levelColor(l) }], `${bytes(m.used)} / ${bytes(m.total, 0)} · ${pct(p)}`,
@@ -551,8 +425,8 @@
     const box = $("diskMore"), d = dk.data;
     if (!box || !d || !d.mounts) return;
     const names = Object.keys(d.mounts);
-    if (!names.length) { box.hidden = true; return; }
-    box.hidden = false;
+    $("dkCard").hidden = !names.length;
+    if (!names.length) return;
     if (!d.collector) { box.innerHTML = `<p class="dk-note">Run <code>box update</code> on the server to see how the disk fills up over time and what's using it.</p>`; return; }
     if (!dk.mount || !d.mounts[dk.mount]) dk.mount = names.includes("/") ? "/" : names.sort((a, b) => d.mounts[b].used - d.mounts[a].used)[0];
     const m = d.mounts[dk.mount], pts = m.points || [];
@@ -671,15 +545,32 @@
         + `<b class="${l}">${deg(g.now)}${word}</b><span class="tp-gs">${esc(sub)}</span></button>`;
     }).join("")}</div>`;
   }
+  // each processor core is in the CPU column above (Hardware): here the cores are one row, the hottest of them
+  const TP_CORE = /^core\s*\d+$/i;
   function tpList(d) {
-    const rows = d.sensors.map((s) => {
+    const cores = d.sensors.filter((s) => s.group === "cpu" && TP_CORE.test(s.label));
+    let list = d.sensors;
+    if (cores.length) {
+      const hot = cores.reduce((a, b) => ((b.c || 0) > (a.c || 0) ? b : a)), num = (k, f) => cores.map((c) => c[k]).filter((v) => v != null);
+      const lows = num("low"), highs = num("high"), lims = num("limit");
+      const row = Object.assign({}, hot, { label: cores.length === 1 ? hot.label : `Cores (${cores.length}): the hottest`, low: lows.length ? Math.min(...lows) : null,
+        high: highs.length ? Math.max(...highs) : null, limit: lims.length ? Math.min(...lims) : null, coreRow: true });
+      list = d.sensors.filter((s) => !cores.includes(s));
+      list.splice(Math.max(0, d.sensors.indexOf(cores[0])), 0, row);
+    }
+    const rows = list.map((s) => {
       const l = TP_LVL[s.level] || "good";
-      return `<tr><td><i class="tp-sw${TP_COLOR[s.group] ? "" : " dash"}" style="--c:${tpColor(s.group)}"></i><span class="tp-sl" title="${esc(s.label)}">${esc(s.label)}</span></td>`
+      return `<tr><td><i class="tp-sw${TP_COLOR[s.group] ? "" : " dash"}" style="--c:${tpColor(s.group)}"></i><span class="tp-sl" title="${esc(s.coreRow ? `${s.label}: each core is listed in the CPU column above` : s.label)}">${esc(s.label)}</span></td>`
         + `<td class="tp-src">${esc(TP_SRC[s.source] || s.source || "")}</td><td class="num ${l === "good" ? "" : l}">${deg1(s.c)}${l === "good" ? "" : ` <em class="tp-word ${l}">${LVL_TEXT[l]}</em>`}</td>`
         + `<td class="num muted">${deg(s.low)}</td><td class="num muted">${deg(s.high)}</td><td class="num muted">${s.limit ? deg(s.limit) : "–"}</td></tr>`;
     }).join("");
-    return `<div class="sub-head tp-lh"><button type="button" class="tp-all" aria-expanded="${tp.all}" aria-controls="tpTable">${tp.all ? "Hide" : "Show"} all ${d.sensors.length} sensors</button></div>
+    return `<div class="sub-head tp-lh"><button type="button" class="tp-all" aria-expanded="${tp.all}" aria-controls="tpTable">${tp.all ? "Hide" : "Show"} all ${d.sensors.length} sensors</button>${cores.length ? `<span class="muted">Each core: the CPU column above</span>` : ""}</div>
       <div class="tp-tablewrap" id="tpTable" ${tp.all ? "" : "hidden"}><table class="tp-table"><thead><tr><th>Sensor</th><th>From</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th class="num">Hot at</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  // no sensor at all (most virtual machines): one line, so #/hardware/temperatures still has a place to land
+  function tpNone(note, body) {
+    note.textContent = "No temperature sensors the panel can read. Virtual machines usually have none.";
+    body.innerHTML = "";
   }
   function renderTemps() {
     const card = $("tpCard"), body = $("tpBody"), note = $("tpNote"), seg = $("tpRange"), d = tp.data;
@@ -688,14 +579,14 @@
       // no collector yet (an older swizzin): today's readings from the live feed, and how to get the rest
       const live = tp.live || { others: [] };
       const items = (live.cpu != null ? [{ name: "CPU package", c: live.cpu }] : []).concat(live.others);
-      card.hidden = !items.length; seg.hidden = true;
+      seg.hidden = true;
+      if (!items.length) { tpNone(note, body); return; }
       note.textContent = "Now";
       body.innerHTML = `<div class="sensors">${items.map((s) => { const l = lvl(s.c, 70, 85); return `<span class="badge ${l}" title="${LVL_TEXT[l]}">${esc(s.name)} · ${Math.round(s.c)}°C</span>`; }).join("")}</div>
         <p class="dk-note">Run <code>box update</code> on the server to keep a temperature history and add the board, chipset, memory, drive and server-controller sensors.</p>`;
       return;
     }
-    card.hidden = !d.sensors.length;
-    if (!d.sensors.length) return;
+    if (!d.sensors.length) { seg.hidden = true; tpNone(note, body); return; }
     seg.hidden = false;
     seg.innerHTML = TP_RANGES.map(([k, l]) => `<button type="button" data-tpr="${k}" class="${k === tp.range ? "on" : ""}" aria-pressed="${k === tp.range}">${l}</button>`).join("");
     const hot = d.groups.filter((g) => g.now != null).sort((a, b) => b.now - a.now)[0];
@@ -865,37 +756,6 @@
     if (lastLive) renderDriveIO(lastLive.disk_io);
   }
 
-  const RAID_HEALTH = { healthy: ["good", "Healthy"], checking: ["good", "Checking"], rebuilding: ["warn", "Rebuilding"],
-    degraded: ["crit", "Degraded"], inactive: ["crit", "Inactive"] };
-  function renderArrays() {
-    const box = $("arrays"), md = raidCache.md || [], zfs = raidCache.zfs || [];
-    const hwVols = drivesCache.filter((d) => d.hw_raid);
-    box.hidden = !md.length && !zfs.length && !hwVols.length;
-    if (box.hidden) return;
-    const mdHtml = md.map((a) => {
-      const [cls, label] = RAID_HEALTH[a.health] || ["", a.health];
-      const prog = a.progress != null ? `<div class="array-prog"><span class="bar"><i style="width:${a.progress}%;background:${cls === "warn" ? css("--warn") : css("--s1")}"></i></span>
-        <small>${esc(a.action)} ${a.progress.toFixed(1)}%${a.finish ? " · " + dur(a.finish) + " left" : ""}${a.speed ? " · " + rate(a.speed) : ""}</small></div>` : "";
-      const members = a.members.map((m) => `<span class="member ${m.failed ? "bad" : m.spare ? "spare" : ""}" title="${m.failed ? "failed" : m.spare ? "spare" : "active"} · slot ${m.slot}">${m.failed ? "✕" : m.spare ? "◌" : "✓"} ${esc(m.dev)}</span>`).join("");
-      return `<div class="array" data-md="${esc(a.name)}">
-        <div class="array-top"><span class="kind">${esc((a.level || "").toUpperCase())}</span><b>${esc(a.name)}</b>
-          <small>${a.size ? bytes(a.size, 2) : ""}${a.map ? " · [" + esc(a.map) + "]" : ""}</small>
-          <span class="array-io" data-aio>–</span><span class="badge ${cls}">${label}</span></div>
-        <div class="array-members">${members}</div>${prog}</div>`;
-    }).join("");
-    const zHtml = zfs.map((p) => {
-      const ok = p.health === "ONLINE", cls = ok ? "good" : p.health === "DEGRADED" ? "warn" : "crit";
-      return `<div class="array"><div class="array-top"><span class="kind">ZFS</span><b>${esc(p.name)}</b>
-        <small>${bytes(p.alloc)} of ${bytes(p.size, 1)} · ${p.cap ?? "–"}% full${p.frag != null ? " · frag " + p.frag + "%" : ""}</small>
-        <span class="array-io"></span><span class="badge ${cls}">${esc(p.health)}</span></div></div>`;
-    }).join("");
-    const hwHtml = hwVols.map((d) => `<div class="array"><div class="array-top"><span class="kind">HW RAID</span><b>${esc(d.name)}</b>
-        <small>${esc(d.model)} · ${bytes(d.capacity, 1)} · controller volume${drivesCache.some((x) => x.behind_controller) ? " — member disks listed below" : " — install smartmontools for member disk health"}</small>
-        <span class="array-io"></span><span class="badge ${d.healthy === false ? "crit" : ""}">${d.healthy === false ? "Failing" : "Volume"}</span></div></div>`).join("");
-    box.innerHTML = `<div class="sub-head"><span>Arrays</span><span class="muted">${md.length ? md.length + " mdadm" : ""}${zfs.length ? (md.length ? " · " : "") + zfs.length + " ZFS" : ""}${hwVols.length ? ((md.length || zfs.length) ? " · " : "") + hwVols.length + " hardware" : ""}</span></div>` + mdHtml + zHtml + hwHtml;
-    if (lastLive) renderDriveIO(lastLive.disk_io);
-  }
-
   /* btop-style live disk I/O: per-disk history of read/write (30 samples = 1 min) drawn as block bars */
   const DISK_HIST = 30, diskHist = {};
   function sparkBars(vals, color) {
@@ -921,10 +781,6 @@
       }
       if (physical.has(dev)) { tr += d.read || 0; tw += d.write || 0; }   // arrays would double count
     }
-    document.querySelectorAll(".array[data-md]").forEach((el) => {
-      const d = io[el.dataset.md]; if (!d) return;
-      el.querySelector("[data-aio]").textContent = `${rate(d.read)} read · ${rate(d.write)} write`;
-    });
     const tot = $("diskTotals");
     if (tot) tot.innerHTML = `<span><i class="dot s1"></i>Read <b>${rate(tr)}</b></span><span><i class="dot s2"></i>Write <b>${rate(tw)}</b></span>`;
     const c1 = css("--s1"), c2 = css("--s2");
@@ -1131,37 +987,29 @@
     for (const g of d.graphics || []) add(g.integrated ? "iGPU" : "GPU", esc(g.name) + ` <small>${esc(g.state + (g.driver ? " · " + g.driver : ""))}</small>`, `${g.name} (${g.state})`);
     const row = ([k, v]) => `<div class="spec"><span>${esc(k)}</span><b>${v}</b></div>`;
     $("specs").innerHTML = rows.map(row).join("");
-    // System page: the hardware here, the server's identity and software in Inventory beside it
-    if ($("hwSpecs")) $("hwSpecs").innerHTML = rows.filter(([k]) => !SPEC_IDENTITY.includes(k)).map(row).join("");
     specsRows = rows.map(([k, , t]) => [k, t]);
     specsData = d;
     buildSpecsText();
     renderInventory();
   }
-  const SPEC_IDENTITY = ["Hostname", "Operating system", "Kernel", "Uptime", "Motherboard", "System", "BIOS"];
 
-  /* ------------------------------------------------------------ System page: inventory
-     The server's identity and what it runs, from what the panel already has: /api/system, /api/specs
-     (board, BIOS, the panel's and swizzin's release and commit) and the update check's installed versions. */
+  /* ------------------------------------------------------------ Diagnostics, Inventory tab: the server's identity
+     The top of the Inventory card (page-inventory.js draws the card and the software versions under this): the
+     host name, when it started, the panel's and swizzin's release and commit (/api/specs) and the apps' versions
+     from the update check. The OS, kernel and programs are in the software list; the board and BIOS on Hardware. */
   let specsData = null;
   const verText = (v) => (v ? [v.release, v.commit].filter(Boolean).join(" · ") : null);
   function renderInventory() {
     const box = $("inventory"); if (!box || (!specsData && !sys)) return;
-    const d = specsData || {}, b = d.board || {}, v = d.versions || {}, rows = [];
+    const d = specsData || {}, v = d.versions || {}, rows = [];
     const add = (k, html) => { if (html) rows.push(`<div class="spec"><span>${esc(k)}</span><b>${html}</b></div>`); };
     const host = d.hostname || (sys && sys.hostname);
     add("Host name", host ? esc(host) + (d.fqdn ? ` <small>${esc(d.fqdn)}</small>` : "") : "");
-    add("Operating system", esc(d.os || (sys && sys.os) || ""));
-    add("Kernel", esc([d.kernel || (sys && sys.kernel), d.arch || (sys && sys.arch)].filter(Boolean).join(" · ")));
-    if (b.system) add("System", esc(b.system));
-    if (b.motherboard) add("Motherboard", esc(b.motherboard) + (b.motherboard_version ? ` <small>Version ${esc(b.motherboard_version)}</small>` : ""));
-    if (b.bios) add("BIOS", esc(b.bios) + (b.bios_detail ? ` <small>${esc(b.bios_detail)}</small>` : ""));
     if (sys && sys.boot) add("Started", esc(new Date(sys.boot * 1000).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))
       + (lastLive ? ` <small>up ${esc(dur(lastLive.uptime))}</small>` : ""));
     if (specsData) {
-      add("Panel", esc(verText(v.panel) || "unknown"));
+      add("Panel", esc(verText(v.panel) || "unknown") + (v.python ? ` <small>runs on Python ${esc(v.python)}</small>` : ""));
       add("swizzin", v.swizzin ? esc(verText(v.swizzin)) : `unknown <small>/etc/swizzin isn't readable by the panel's user</small>`);
-      add("Python", esc(v.python || ""));
     }
     const ver = upd.data ? Object.entries(upd.data.apps).filter(([, a]) => a.installed).sort((x, y) => prettyApp2(x[0]).localeCompare(prettyApp2(y[0]))) : [];
     if (ver.length) add("Apps", `<span class="vers">${ver.map(([n, a]) => `<span>${esc(prettyApp2(n))} <b title="${esc(vtxt(a.installed))}">${esc(vtxt(vshort(a.installed)))}</b></span>`).join("")}</span>`
@@ -1185,7 +1033,8 @@
   function buildSpecsText() {
     specsText = specsRows.map(([k, t]) => `${k} - ${t === "@speedtest" ? speedPlain(speed && speed.last) : t}`).join("\n");
   }
-  function speedHTML() {
+  // the test's status and last result; resultOnly: without the button and the note (the Overview card: tests run on Network)
+  function speedHTML(resultOnly) {
     const st = speed, last = st && st.last;
     const where = last && last.server && [last.server.city, last.server.country].filter(Boolean).join(", ");
     let h = "";
@@ -1203,7 +1052,7 @@
     } else if (st) h += `<span class="muted">Not run yet</span>`;
     else h += `<span class="muted">…</span>`;
     if (st && st.error && !st.running) h += `<small class="st-err">${esc(st.error)}</small>`;
-    if (st && !st.running) {
+    if (st && !st.running && !resultOnly) {
       const wait = st.cooldown > 0;
       h += `<span class="st-act"><button class="pill pop-mini" type="button" data-speedrun ${wait ? "disabled" : ""}>${last ? "Run again" : "Run speed test"}</button>` +
         (wait ? `<small>available in ${Math.ceil(st.cooldown / 60)} min</small>` : "") + `</span>`;
@@ -1212,13 +1061,13 @@
     }
     return h;
   }
-  // the same status in the Specs popover, the Network page and the System page's hardware list
+  // the same status in the Specs popover (with its button) and on the Overview (the result only)
   function paintSpeed() {
     bus.emit("speedtest", speed);
-    const html = speedHTML();
+    const html = speedHTML(), res = speedHTML(true);
     document.querySelectorAll("[data-speedtest]").forEach((el) => {
       const had = el.contains(document.activeElement);
-      el.innerHTML = html;
+      el.innerHTML = el.dataset.speedtest === "result" ? res : html;
       if (had) { const b = el.querySelector("[data-speedrun]"); if (b) b.focus({ preventScroll: true }); }
     });
     buildSpecsText();
@@ -1227,13 +1076,13 @@
     clearTimeout(speedTimer);
     speedTimer = setTimeout(loadSpeed, ms);
   }
-  S.reloadSpeed = () => loadSpeed();       // Network Performance calls this when a test ends
+  S.reloadSpeed = () => loadSpeed();       // Network, Speed tests calls this when a test ends
   async function loadSpeed() {
     try { speed = await getJSON(S.api.speedtest); }
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "system", "overview"].includes(P.current()))) pollSpeed(30000);
+    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "overview"].includes(P.current()))) pollSpeed(30000);
   }
   async function runSpeed(btn) {
     btn.disabled = true;
@@ -1278,138 +1127,10 @@
     setTimeout(() => { b.classList.remove("done"); b.textContent = "⧉"; }, 1500);
   });
 
-  /* ============================================================ data transferred */
-  let traffic = null;
-  const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-  const DATE = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "short" });
-  const SINCE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-  const parseDay = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
-  const ratio = (t) => (t.rx ? (t.tx / t.rx).toFixed(2) : "–");
-
-  async function loadTraffic() {
-    const t = await getJSON(S.api.traffic);
-    traffic = t;
-    bus.emit("traffic", t);
-    $("trafficCard").classList.toggle("no-data", !t.available);
-    if (!t.available) {
-      $("trafficNote").textContent = t.reason || "vnstat unavailable";
-      $("periods").innerHTML = `<div class="empty" style="grid-column:1/-1">No traffic history yet — vnstat collects it every 5 minutes once it's running (<code>systemctl enable --now vnstat</code>).</div>`;
-      $("bars").innerHTML = ""; return;
-    }
-    $("trafficNote").textContent = `${t.iface} · counted by vnstat${t.since ? " since " + SINCE.format(parseDay(t.since)) : ""}`;
-    const periods = [
-      ["Today", t.today, true], ["Yesterday", t.yesterday], ["This week", t.week],
-      ["Last 7 days", t.last7], ["This month", t.month], ["All time", t.all, true],
-    ];
-    $("periods").innerHTML = periods.map(([label, v, hl]) => `
-      <div class="period${hl ? " hl" : ""}">
-        <div class="p-label">${label}</div>
-        <div class="p-up"><span class="arrow" aria-label="Uploaded">▲</span><b>${bytes(v.tx, 2)}</b></div>
-        <div class="p-sub"><span>▼ <b>${bytes(v.rx, 2)}</b></span><span>ratio <b>${ratio(v)}</b></span></div>
-      </div>`).join("");
-    renderBars(t.days);
-    renderHours(t.hours);
-    renderMonth(t);
-    renderWeekTable(t.days, t.last7);
-  }
-
-  function niceMax(m) {
-    if (m <= 0) return 1;
-    const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));
-    for (const s of [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000]) if (s * p >= m * 1.08) return s * p;
-    return m * 1.2;
-  }
-
+  /* ============================================================ data transferred
+     vnStat's totals (/api/traffic, every 5 minutes) for the Overview tiles and Network (bus "traffic") */
+  async function loadTraffic() { bus.emit("traffic", await getJSON(S.api.traffic)); }
   const HOUR = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
-  const HOUR_LONG = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-  function renderBarChart(el, items, labelOf, isNow, labelEvery) {
-    const max = niceMax(Math.max(...items.map((d) => Math.max(d.tx, d.rx))));
-    const best = items.reduce((a, d, i) => (d.tx > items[a].tx ? i : a), 0);
-    let html = "";
-    for (let k = 0; k <= 4; k++) {
-      html += `<div class="gl${k ? "" : " base"}" style="bottom:${24 + (186 * k) / 4}px"><span>${k ? bytes((max * k) / 4, 0) : "0"}</span></div>`;
-    }
-    html += `<div class="cols" style="grid-template-columns:repeat(${items.length},1fr)">` + items.map((d, i) => {
-      const up = (d.tx / max) * 100, down = (d.rx / max) * 100, now = isNow(i);
-      // direct label only on the busiest upload bar and the current one, never on every bar
-      const label = (i === best || now) && d.tx > 0 ? `<span class="vl" style="bottom:calc(${up}% + 6px)">${bytes(d.tx, 1)}</span>` : "";
-      const xl = i % labelEvery === 0 || now ? `<span class="xl">${labelOf(d, i)}</span>` : "";
-      return `<div class="col${now ? " today" : ""}" data-i="${i}">${label}<i class="up" style="height:${up}%"></i><i class="down" style="height:${down}%"></i>${xl}</div>`;
-    }).join("") + `</div>`;
-    el.innerHTML = html;
-  }
-  function renderBars(days) {
-    renderBarChart($("bars"), days, (d, i) => (i === days.length - 1 ? "Today" : DAY.format(parseDay(d.date))), (i) => i === days.length - 1, 1);
-  }
-  function renderHours(hours) {
-    if (!hours || !hours.length) { $("hourBars").innerHTML = `<div class="empty">No hourly data from vnstat yet</div>`; return; }
-    renderBarChart($("hourBars"), hours, (d, i) => (i === hours.length - 1 ? "Now" : HOUR.format(new Date(d.time))), (i) => i === hours.length - 1, 3);
-  }
-
-  const MON = new Intl.DateTimeFormat(undefined, { month: "short" });
-  const MONLONG = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
-  function renderMonth(t) {
-    const md = t.month_days || [], ms = t.months || [];
-    if (md.length) renderBarChart($("monthBars"), md, (d) => String(+d.date.slice(8)), (i) => i === md.length - 1, md.length > 16 ? 3 : 1);
-    else $("monthBars").innerHTML = `<div class="empty">No daily data for this month yet</div>`;
-    if (ms.length) renderBarChart($("yearBars"), ms, (m) => MON.format(new Date(+m.month.slice(0, 4), +m.month.slice(5) - 1, 1)), (i) => i === ms.length - 1, 1);
-    else $("yearBars").innerHTML = `<div class="empty">No monthly data yet</div>`;
-    const best = md.reduce((a, d) => (!a || d.tx + d.rx > a.tx + a.rx ? d : a), null), p = t.month_projection;
-    $("monthFoot").innerHTML = [
-      `<span>${esc(MONLONG.format(new Date()))}: <b>▲ ${bytes(t.month.tx, 2)}</b> · ▼ ${bytes(t.month.rx, 2)}</span>`,
-      best && best.tx + best.rx > 0 ? `<span>Busiest day: <b>${esc(DATE.format(parseDay(best.date)))}</b> · ${bytes(best.tx + best.rx, 2)}</span>` : "",
-      p ? `<span title="Straight-line estimate from the days so far">On pace for <b>▲ ${bytes(p.tx, 1)}</b> · ▼ ${bytes(p.rx, 1)} this month</span>` : "",
-    ].filter(Boolean).join("");
-  }
-
-  function renderWeekTable(days, sum) {
-    const row = (name, d) => `<tr><td>${name}</td><td>${bytes(d.tx, 2)}</td><td>${bytes(d.rx, 2)}</td><td>${bytes(d.tx + d.rx, 2)}</td><td>${ratio(d)}</td></tr>`;
-    $("weekTable").innerHTML = `<table><thead><tr><th>Day</th><th>Upload</th><th>Download</th><th>Total</th><th>Ratio</th></tr></thead>
-      <tbody>${days.slice().reverse().map((d, i) => row(i === 0 ? "Today" : DATE.format(parseDay(d.date)), d)).join("")}</tbody>
-      <tfoot>${row("7-day total", sum)}</tfoot></table>`;
-  }
-
-  if (S.admin) {
-    $("hourBars").addEventListener("pointermove", (e) => {
-      const col = e.target.closest(".col"); if (!col || !traffic || !traffic.hours) return hideTip();
-      const d = traffic.hours[+col.dataset.i], end = new Date(new Date(d.time).getTime() + 3600000);
-      showTip(`<div class="t-title">${HOUR_LONG.format(new Date(d.time))} – ${HOUR.format(end)}</div>
-        <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
-        <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
-        <div class="t-row"><span>Average up</span><b>${mbps(d.tx / 3600)}</b></div>`, e.clientX, e.clientY);
-    });
-    $("hourBars").addEventListener("pointerleave", hideTip);
-    $("bars").addEventListener("pointermove", (e) => {
-      const col = e.target.closest(".col"); if (!col || !traffic) return hideTip();
-      const d = traffic.days[+col.dataset.i];
-      showTip(`<div class="t-title">${DATE.format(parseDay(d.date))}</div>
-        <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
-        <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
-        <div class="t-row"><span>Ratio</span><b>${ratio(d)}</b></div>`, e.clientX, e.clientY);
-    });
-    $("bars").addEventListener("pointerleave", hideTip);
-    const monthTip = (el, list, title) => {
-      el.addEventListener("pointermove", (e) => {
-        const col = e.target.closest(".col"); if (!col || !traffic) return hideTip();
-        const d = list()[+col.dataset.i]; if (!d) return hideTip();
-        showTip(`<div class="t-title">${esc(title(d))}</div>
-          <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
-          <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
-          <div class="t-row"><span>Ratio</span><b>${ratio(d)}</b></div>`, e.clientX, e.clientY);
-      });
-      el.addEventListener("pointerleave", hideTip);
-    };
-    monthTip($("monthBars"), () => traffic.month_days || [], (d) => DATE.format(parseDay(d.date)) + (d.known === false ? " · not recorded" : ""));
-    monthTip($("yearBars"), () => traffic.months || [], (m) => MONLONG.format(new Date(+m.month.slice(0, 4), +m.month.slice(5) - 1, 1)));
-    document.querySelectorAll("#trafficCard .seg button").forEach((b) => b.addEventListener("click", () => {
-      document.querySelectorAll("#trafficCard .seg button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-      const v = b.dataset.view;
-      $("bars").hidden = v !== "chart"; $("hourBars").hidden = v !== "hours"; $("weekTable").hidden = v !== "table";
-      $("monthBars").hidden = v !== "month"; $("yearBars").hidden = v !== "year"; $("monthFoot").hidden = v !== "month" && v !== "year";
-      $("weekTitle").textContent = { hours: "Last 24 hours", month: "This month, day by day", year: "Last 12 months" }[v] || "Last 7 days";
-    }));
-
-  }
 
   /* App icons: the letter is always drawn underneath (CSS ::before); a broken image is simply removed,
      so the tile never ends up empty. One capture listener works for every <img>, no inline handlers. */
@@ -2094,8 +1815,8 @@
      Every state has a word as well as a colour. */
   const H_STATE = { ok: ["good", "OK"], warn: ["warn", "Watch"], crit: ["crit", "Problem"], unknown: ["", "No data"] };
   const H_LEVEL = { crit: ["✕", "Problem"], warn: ["!", "Watch"], info: ["i", "Note"] };
-  const AREA_SEC = { cpu: "performance", memory: "performance", drives: "storage", raid: "storage", space: "storage",
-    temps: "thermals", services: "services", fail2ban: "fail2ban" };
+  const AREA_SEC = { cpu: "performance", memory: "performance", drives: "storage", raid: "storage/raid", space: "storage",
+    temps: "hardware/temperatures", services: "services", fail2ban: "fail2ban" };
   const health = { data: null, fresh: false };
   const every_ = (sec) => (sec < 3600 ? `${sec / 60} min` : `${+(sec / 3600).toFixed(1)} h`);
   async function loadHealth() {
@@ -2212,7 +1933,8 @@
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
     onSection("services", () => requestAnimationFrame(fitUpdRows));
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
-    onSection("system", () => { if (!specsData) loadSpecs(); loadSpeed(); renderInventory(); });
+    onSection("diagnostics", () => { if (!specsData) loadSpecs(); renderInventory(); });
+    S.renderInventory = renderInventory;
     onSection("overview", () => loadSpeed());
     S.refresh = refreshAll; S.copyDiag = copyDiag; S.copyText = copyText;
   }
@@ -2251,7 +1973,7 @@
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
-      // "Run speed test" comes from Network Performance (page-netperf.js)
+      // "Run speed test" comes from Network, Speed tests (page-netperf.js)
       add("Server", "Copy diagnostics", copyDiag, { hint: "no IP addresses or user names" });
       add("Server", "Refresh every card", refreshAll);
       if (S.api.updates) add("Server", "Check for app updates", () => { go("updates"); const b = $("updCheck"); if (b && !b.disabled) b.click(); });

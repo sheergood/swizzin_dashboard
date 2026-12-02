@@ -1,6 +1,7 @@
-/* Network Performance (System Dashboard): speed tests from the server to M-Lab, by hand or on a schedule, with
-   live gauges and a console while one runs, and the history of every test. Data: /api/netperf (core/netperf.py);
-   the test itself is core/speedtest.py + core/ndt7.py, the same one the Overview card and Specs run. */
+/* Network, Speed tests tab (#/network/speed; #/netperf is an alias): speed tests from the server to M-Lab, by hand
+   or on a schedule, with live gauges and a console while one runs, and the history of every test. Speed tests are
+   run here (and from the Specs popover, the same test). Data: /api/netperf (core/netperf.py); the test itself is
+   core/speedtest.py + core/ndt7.py. #/network/speed/run starts one. The tab itself is drawn by page-network.js. */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, ui, bus, icon, store } = S;
@@ -333,7 +334,7 @@
   }
   function paintAll(force) { paintRun(); paintTop(); paintSchedule(force); paintTable(); meta(); }
   function meta() {
-    if (P.current() !== "netperf") return;
+    if (P.tabNow("network") !== "speed") return;
     const d = st.data, r = st.run, parts = [];
     if (r && r.running) parts.push("Test running");
     else if (r && r.last) parts.push(`Last test ${fmt.agoTs(r.last.at)}`);
@@ -341,7 +342,7 @@
     if (d && d.schedule.enabled && d.schedule.interval_h && d.next_run) parts.push(`next scheduled ${until(d.next_run)}`);
     else if (d) parts.push("schedule off");
     parts.push("M-Lab ndt7");
-    P.setMeta("netperf", parts.join(" · "));
+    P.setMeta("network", parts.join(" · "));
   }
 
   /* ------------------------------------------------------------ drawing the page */
@@ -478,20 +479,24 @@
     b.innerHTML = `${icon(hide ? "expand" : "collapse", 14)}<span>${hide ? "Show" : "Hide"}</span>`;
   }
 
-  P.register({
-    id: "netperf", group: "system", order: 65, icon: "speed", title: "Network Performance",
-    subtitle: "Measure throughput and latency on demand or on a schedule, and see how the line does over time.",
+  P.tab("network", {
+    id: "speed", title: "Speed tests", order: 20, icon: "speed", hint: "run one, schedule them, every result",
     render,
     onShow(el, arg) {
-      st.shown = true;
-      load(); loadChart();
-      if (!st.servers) loadServers(false);
-      st.meta = setInterval(() => { meta(); if (st.data && !(st.run && st.run.running)) paintSchedule(); }, 15000);
-      if (arg === "run") setTimeout(runTest, 400);
+      if (!st.shown) {
+        st.shown = true;
+        load(); loadChart(); meta();
+        if (!st.servers) loadServers(false);
+        st.meta = setInterval(() => { meta(); if (st.data && !(st.run && st.run.running)) paintSchedule(); }, 15000);
+      }
+      if (arg === "run") {                          // once: a reload of the page mustn't start another test
+        if (P.current() === "network") history.replaceState(null, "", "#/network/speed");
+        setTimeout(runTest, 400);
+      }
     },
     onHide() { st.shown = false; clearTimeout(st.timer); clearInterval(st.meta); if (!(st.run && st.run.running)) clearTimeout(st.runTimer); },
-    commands: () => [{ group: "Server", label: "Run speed test", hint: "Network Performance · M-Lab, about 20 s", run: () => {
-      if (P.current() === "netperf") runTest(); else S.go("netperf", { arg: "run" });
+    commands: () => [{ group: "Server", label: "Run speed test", hint: "Network, Speed tests · M-Lab, about 20 s", run: () => {
+      if (P.tabNow("network") === "speed") runTest(); else S.go("network", { arg: "speed/run" });
     } }],
   });
 })();

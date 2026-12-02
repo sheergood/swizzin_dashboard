@@ -287,7 +287,7 @@
      nav, commands()}). The shell (shell.js) builds the menu, routes #/<id> and calls the hooks.
      Groups: "apps" App Dashboard, "system" System Dashboard, "streaming" Streaming Dashboard; a group with no
      page is not shown. admin defaults to true: such a page doesn't exist for a shared server's other users. */
-  const pages = [], byId = {}, aliases = {}, showHooks = {}, hideHooks = {}, metaText = {};
+  const pages = [], byId = {}, aliases = {}, showHooks = {}, hideHooks = {}, metaText = {}, tabDefs = {};
   const groups = [
     { id: "apps", title: "App Dashboard", icon: "apps", order: 10 },
     { id: "system", title: "System Dashboard", icon: "server", order: 20 },
@@ -308,9 +308,19 @@
       const have = groups.find((x) => x.id === g.id);
       if (have) Object.assign(have, g); else groups.push(Object.assign({ order: 50, icon: "dashboard" }, g));
     },
-    // an old address that should open another page (#/fail2ban -> #/security)
+    /* an old address that opens another page, optionally at a tab or section: alias("netperf", "network/speed").
+       Whatever followed the old address is kept after it: #/logs/apt-upgrade -> #/diagnostics/logs/apt-upgrade */
     alias(from, to) { aliases[from] = to; },
-    resolve: (id) => (byId[id] ? id : aliases[id] && byId[aliases[id]] ? aliases[id] : null),
+    // "id" or "id/arg" (an alias, or a page with its tab / section) -> { id, arg } of a registered page, or null
+    target(addr, arg) {
+      const [head, ...rest] = String(addr || "").split("/"), more = [rest.join("/"), arg].filter(Boolean).join("/");
+      if (byId[head]) return { id: head, arg: more || null };
+      const to = aliases[head];
+      if (!to) return null;
+      const [tid, ...targ] = to.split("/");
+      return byId[tid] ? { id: tid, arg: [targ.join("/"), more].filter(Boolean).join("/") || null } : null;
+    },
+    resolve: (id) => { const t = registry.target(id); return t ? t.id : null; },
     get: (id) => byId[id] || null,
     list() {
       const go = (g) => (groups.find((x) => x.id === g) || { order: 99 }).order;
@@ -323,6 +333,13 @@
     },
     groupOf: (id) => groups.find((g) => byId[id] && g.id === byId[id].group) || null,
     title: (id) => { const r = registry.resolve(id); return r ? byId[r].title : id; },
+    /* tabs of a tabbed page (Network, Diagnostics): any script may add one, the page draws them with tabbed()
+       SWZ.pages.tab("network", {id, title, order, render(el), onShow(el, arg), onHide(el), commands()}) */
+    tab(pageId, t) {
+      if (!t || !ID.test(t.id || "")) { console.warn("SWZ.pages.tab: bad id", t && t.id); return; }
+      (tabDefs[pageId] = tabDefs[pageId] || []).push(Object.assign({ order: 100 }, t));
+    },
+    tabs: (pageId) => (tabDefs[pageId] || []).slice().sort((a, b) => a.order - b.order),
     current: () => registry.cur || null,
     // legacy cards (glass.js) hook into a page opening / closing without registering it
     onShow(id, fn) { (showHooks[id] = showHooks[id] || []).push(fn); },
@@ -332,6 +349,90 @@
     setMeta(id, text) { metaText[id] = text; bus.emit("page-meta", id); },
     meta: (id) => metaText[id] || "",
     cur: null, booted: false,
+  };
+
+  /* ------------------------------------------------------------ tabbed pages
+     A page made of tabs: P.register(Object.assign({ id: "network", ... }, P.tabbed("network", { label }))).
+     The tabs come from P.tab(). #/network/<tab>[/<more>] opens a tab (its onShow gets <more>); without one the
+     tab used last in this browser opens and the address says which. A tablist (arrow keys, Home, End) above
+     panels that are 12-column grids like the page. A tab is drawn the first time it opens; its onHide runs
+     when another tab or another page takes over. P.tabNow(page) is the open tab while that page is shown. */
+  const tabCur = {};
+  registry.tabNow = (pageId) => (registry.cur === pageId ? tabCur[pageId] || null : null);
+  registry.tabbed = (pageId, o) => {
+    o = o || {};
+    const T = { bar: null, list: [], panels: {}, live: null };
+    const key = "tab." + pageId;
+    const btn = (id) => T.bar.querySelector(`[data-tab="${id}"]`);
+    function hideLive() {
+      const t = T.list.find((x) => x.id === T.live);
+      T.live = null;
+      if (t && t.onHide) { try { t.onHide(T.panels[t.id]); } catch (e) { console.warn(e); } }
+    }
+    // open a tab (an unknown id opens the first); arg goes to its onShow; user: picked here, so the address follows
+    function select(id, arg, user) {
+      const t = T.list.find((x) => x.id === id) || T.list[0]; if (!t) return;
+      if (T.live && T.live !== t.id) hideLive();
+      const prev = tabCur[pageId];
+      if (prev && prev !== t.id && T.panels[prev]) T.panels[prev].hidden = true;
+      tabCur[pageId] = t.id; store.set(key, t.id);
+      T.list.forEach((x) => { const b = btn(x.id), on = x.id === t.id; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+      const el = T.panels[t.id];
+      el.hidden = false;
+      if (prev !== t.id) registry.setMeta(pageId, "");
+      if (!el.dataset.rendered) {
+        el.dataset.rendered = "1";
+        try { if (t.render) t.render(el); } catch (e) {
+          console.error(e);
+          el.innerHTML = `<section class="glass card" data-span="12"><p class="muted">This tab couldn't be drawn (${esc(e.message)}). The rest of the panel still works.</p></section>`;
+        }
+      }
+      if (T.live !== t.id || arg != null) { T.live = t.id; if (t.onShow) { try { t.onShow(el, arg); } catch (e) { console.warn(e); } } }
+      if (registry.cur === pageId) {
+        const want = `#/${pageId}/${t.id}`;
+        if (user) history.replaceState(null, "", want);
+        else if (!location.hash.startsWith(want)) history.replaceState(null, "", want + (arg ? "/" + arg.split("/").map(encodeURIComponent).join("/") : ""));
+      }
+      if (user && S.rise) S.rise([...el.children]);
+      bus.emit("tab", { page: pageId, tab: t.id });
+    }
+    return {
+      render(el) {
+        T.list = registry.tabs(pageId);
+        T.bar = document.createElement("div");
+        T.bar.className = "page-tabs"; T.bar.dataset.span = "12";
+        T.bar.innerHTML = `<div class="seg glass page-tabs-seg" role="tablist" aria-label="${esc(o.label || registry.title(pageId))}">${T.list.map((t) =>
+          `<button type="button" role="tab" id="tab-${pageId}-${t.id}" data-tab="${t.id}" aria-controls="tp-${pageId}-${t.id}" aria-selected="false" tabindex="-1">${t.icon ? icon(t.icon, 15) : ""}<span>${esc(t.title)}</span></button>`).join("")}</div>`;
+        el.appendChild(T.bar);
+        T.list.forEach((t) => {
+          const p = document.createElement("div");
+          p.className = "tab-panel"; p.id = `tp-${pageId}-${t.id}`; p.hidden = true;
+          p.setAttribute("role", "tabpanel"); p.setAttribute("aria-labelledby", `tab-${pageId}-${t.id}`); p.dataset.tab = t.id;
+          p._reveal = () => select(t.id, null, true);           // the shell opens the tab before scrolling to a card in it
+          el.appendChild(p); T.panels[t.id] = p;
+        });
+        const seg = T.bar.firstElementChild;
+        seg.addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (b && b.dataset.tab !== tabCur[pageId]) select(b.dataset.tab, null, true); });
+        seg.addEventListener("keydown", (e) => {
+          const ids = T.list.map((t) => t.id), i = ids.indexOf(tabCur[pageId]), n = ids.length;
+          const j = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+          if (j < 0) return;
+          e.preventDefault(); select(ids[j], null, true); btn(ids[j]).focus();
+        });
+      },
+      onShow(el, arg) {
+        const [first, ...rest] = String(arg || "").split("/"), has = T.list.some((t) => t.id === first);
+        const last = tabCur[pageId] || store.get(key, o.first || "");
+        select(has ? first : last, has ? rest.join("/") || null : null, false);
+      },
+      onHide() { hideLive(); },
+      // Ctrl+K: "Go to Network: Speed tests" and each tab's own commands
+      commands: () => (T.list.length ? T.list : registry.tabs(pageId)).reduce((out, t) => {
+        out.push({ group: "Pages", label: `Go to ${registry.title(pageId)}: ${t.title}`, hint: t.hint || "", run: () => S.go(pageId, { arg: t.id }) });
+        if (t.commands) { try { t.commands().forEach((c) => out.push(c)); } catch (e) { console.warn(e); } }
+        return out;
+      }, []),
+    };
   };
 
   // nav badges: a count next to a page in the menu ("3" updates); level "warn" / "crit" colours it

@@ -143,16 +143,18 @@
      replaced, so Back never returns to them. Every page has its own container in the grid; the cards in the
      template (data-section="overview network") are shown on the pages they list. */
   const EMPTY = {
-    thermals: "This server has no temperature sensors the panel can read. Virtual machines usually have none.",
     performance: "Nothing to show yet.",
   };
+  // an address for a page and its detail: each part of the detail encoded on its own, so "speed/run" stays readable
+  const addr = (id, arg) => "#/" + id + (arg ? "/" + String(arg).split("/").map(encodeURIComponent).join("/") : "");
+  // #/<page>[/<detail>]; an old address (an alias, maybe with its own tab or section) gives the page it moved to
   function parseHash() {
     const m = /^#\/([a-z][a-z0-9-]*)(?:\/(.*))?$/.exec(location.hash || "");
     if (!m) return null;
-    const id = P.resolve(m[1]);
     let arg = null;
     try { arg = m[2] ? decodeURIComponent(m[2]) : null; } catch (_) { arg = null; }
-    return id ? { id, arg, canonical: id === m[1] } : null;
+    const t = P.target(m[1], arg);
+    return t ? { id: t.id, arg: t.arg, canonical: t.id === m[1] } : null;
   }
   function container(p) {
     if (containers[p.id]) return containers[p.id];
@@ -250,33 +252,42 @@
       P._hooks(p.id).forEach((fn) => { try { fn(opt.arg || null); } catch (e) { console.warn(e); } });
     } else if (opt.arg != null && p.onShow) { try { p.onShow(el, opt.arg); } catch (e) { console.warn(e); } }
     if (opt.target) {
-      const t = opt.target;
+      const t = opt.target, tab = t.closest && t.closest(".tab-panel");
+      if (tab && tab.hidden && tab._reveal) tab._reveal();     // a card on a tab that isn't open: open that tab first
       requestAnimationFrame(() => { t.scrollIntoView({ block: "start", behavior: S.calm() ? "auto" : "smooth" }); t.classList.remove("flash"); void t.offsetWidth; t.classList.add("flash"); });
     } else if (opt.focus) $("phTitle").focus({ preventScroll: true });
   }
   // open a page: a new history entry (Back returns) and keyboard focus on its heading
+  // id may be an old address or carry a detail: go("netperf") and go("network/speed") open the same tab
   function go(id, opt) {
     opt = opt || {};
-    id = P.resolve(id) || firstId;
-    const want = "#/" + id + (opt.arg ? "/" + encodeURIComponent(opt.arg) : "");
+    const t = P.target(id, opt.arg) || { id: firstId, arg: null };
+    opt = Object.assign({}, opt, { arg: t.arg });
+    const want = addr(t.id, t.arg);
     if (location.hash !== want) history.pushState(null, "", want);
-    show(id, Object.assign({ focus: true }, opt));
+    show(t.id, Object.assign({ focus: true }, opt));
     setDrawer(false); setFlyout(false);
   }
   S.go = go;
-  addEventListener("popstate", () => { const h = parseHash(); show(h ? h.id : firstId, { focus: true, arg: h && h.arg }); });
+  addEventListener("popstate", () => {
+    const h = parseHash();
+    if (h && !h.canonical) history.replaceState(null, "", addr(h.id, h.arg));
+    show(h ? h.id : firstId, { focus: true, arg: h && h.arg });
+  });
   addEventListener("hashchange", () => {
     const h = parseHash();
-    if (!h || !h.canonical) history.replaceState(null, "", "#/" + (h ? h.id : firstId));
+    if (!h || !h.canonical) history.replaceState(null, "", h ? addr(h.id, h.arg) : "#/" + firstId);
     show(h ? h.id : firstId, { focus: true, arg: h && h.arg });
   });
   // links to a page (menu, header, "Open Storage" buttons) open it without a page load; a new tab still works
   document.addEventListener("click", (e) => {
     const a = e.target.closest('a[href^="#/"], [data-go]');
     if (!a || e.defaultPrevented || e.button > 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-    const raw = a.dataset.go || a.getAttribute("href").slice(2), [id, ...rest] = raw.split("/");
+    const raw = a.dataset.go || a.getAttribute("href").slice(2);
+    let dec = raw;
+    try { dec = decodeURIComponent(raw); } catch (_) { /* keep it as written */ }
     e.preventDefault();
-    go(id, rest.length ? { arg: decodeURIComponent(rest.join("/")) } : {});
+    go(dec);
   });
   // a card that appears or goes away on the current page (Plex starts playing, a GPU is found)
   if (window.MutationObserver) new MutationObserver((recs) => {
@@ -336,7 +347,7 @@
     list.forEach(container);             // every page's slot becomes its (hidden) container, even before it opens
     const h = parseHash();
     if (!h && location.hash) history.replaceState(null, "", location.pathname + location.search + "#/" + firstId);
-    else if (h && !h.canonical) history.replaceState(null, "", "#/" + h.id);
+    else if (h && !h.canonical) history.replaceState(null, "", addr(h.id, h.arg));
     show(h ? h.id : firstId, { arg: h && h.arg });
     setTimeout(() => { S.settled = true; checkEmpty(); }, 4000);
     bus.on("pages-changed", () => buildMenu());

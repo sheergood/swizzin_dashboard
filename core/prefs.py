@@ -15,7 +15,7 @@ _lock = threading.Lock()
 ALLOWED = {
     "sky": {"auto", "day", "night"},
 }
-# lists of short ids (Hardware Health: the notices you chose to hide): key -> (id pattern, most kept)
+# lists of short ids (Hardware: the notices you chose to hide): key -> (id pattern, most kept)
 LISTS = {
     "hw_hidden": (re.compile(r"^[a-z0-9][a-z0-9:._,-]{0,79}$"), 50),
 }

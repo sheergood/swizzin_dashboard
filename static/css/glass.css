@@ -199,9 +199,6 @@ html[data-refraction="on"] .liquid {
 .ring-val { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .ring-val b { font-size: 30px; line-height: 1; letter-spacing: -.02em; }
 .ring-val small { color: var(--ink-2); font-size: 11.5px; margin-top: 3px; }
-.net-now { display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 12px; place-items: stretch; }
-.net-now > div { display: flex; justify-content: space-between; align-items: baseline; }
-.net-now b { font-size: 24px; letter-spacing: -.02em; }
 .key { color: var(--ink-2); font-size: 12.5px; display: inline-flex; align-items: center; gap: 7px; }
 .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .dot.s1 { background: var(--s1); } .dot.s2 { background: var(--s2); }
@@ -267,14 +264,12 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 .moon-row small { color: var(--ink-2); font-size: 11.5px; }
 @media (max-width: 640px) { .sb-sub { display: none; } .sb { flex-basis: 100%; } }
 
-/* compact memory & storage card */
-#memCard { gap: 10px; }
-#memCard .row { padding: 5px 0; font-size: 12.5px; grid-template-columns: minmax(90px, 1fr) 3fr auto; gap: 10px; }
-#memCard .row .name, #memCard .row .val { font-size: 12px; }
-#memCard .bar { height: 6px; }
-#memCard .legend-inline { margin-top: 2px; font-size: 11.5px; }
-#memCard .sub-head { margin-top: 0; font-size: 11px; }
-#mounts { max-height: 172px; overflow-y: auto; margin-right: -6px; padding-right: 6px; }
+/* compact bar rows: filesystems (Storage) and memory right now (CPU & Memory) */
+#fsCard .row, #memBreak .row { padding: 5px 0; font-size: 12.5px; grid-template-columns: minmax(90px, 1fr) 3fr auto; gap: 10px; }
+#fsCard .row .name, #fsCard .row .val, #memBreak .row .name, #memBreak .row .val { font-size: 12px; }
+#fsCard .bar, #memBreak .bar { height: 6px; }
+#memBreak .legend-inline { margin-top: 2px; font-size: 11.5px; }
+#mounts { min-width: 0; }
 #tpCard .sensors .badge { font-size: 11px; padding: 2px 8px; }
 
 /* status badge — color always paired with icon + text */
@@ -299,8 +294,6 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 
-.chart { position: relative; height: 190px; }
-.chart canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 
 /* per-core graphs (btop-style): one mini area chart per logical CPU */
 .cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
@@ -338,65 +331,11 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
 .seg button { font: inherit; font-size: 12.5px; color: var(--ink-2); background: none; border: 0; padding: 6px 14px; border-radius: 999px; cursor: pointer; }
 .seg button[aria-selected="true"] { color: var(--ink); background: rgba(var(--hl), .12); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
-.traffic { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 22px; align-items: start; }
-@media (max-width: 1000px) { .traffic { grid-template-columns: 1fr; } }
-/* no vnstat history: the message takes the whole card; no empty chart, legend or view tabs */
-#trafficCard.no-data .traffic { grid-template-columns: 1fr; }
-#trafficCard.no-data .week, #trafficCard.no-data .card-head .seg { display: none; }
-.periods { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 560px) { .periods { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.period { border-radius: 16px; padding: 12px 14px; background: rgba(var(--hl), .045); border: 1px solid var(--line); min-width: 0; }
-.period.hl { background: linear-gradient(160deg, rgba(231,102,36,.16), rgba(var(--hl), .04)); border-color: rgba(231,102,36,.28); }
-.period .p-label { font-size: 11.5px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .07em; font-weight: 600; }
-.period .p-up { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; }
-.period .p-up b { font-size: 21px; letter-spacing: -.02em; white-space: nowrap; }
-.period .p-sub { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-2); margin-top: 4px; white-space: nowrap; }
-.period .p-sub b { color: var(--ink); font-weight: 600; }
-.arrow { font-size: 12px; color: var(--ink-2); }
-.bars { position: relative; height: 210px; margin-top: 18px; padding: 0 0 24px 58px; }
-.bars .gl { position: absolute; left: 58px; right: 0; height: 1px; background: rgba(var(--hl), .06); }
-.bars .gl.base { background: rgba(255,255,255,.16); }
-.bars .gl span { position: absolute; right: calc(100% + 8px); top: -7px; font-size: 11px; color: var(--ink-3); white-space: nowrap; }
-.bars .cols { position: absolute; left: 58px; right: 0; top: 0; bottom: 24px; display: grid; grid-template-columns: repeat(7, 1fr); }
-.bars.hours .col { padding: 0 8%; gap: 1px; }
-/* keep the value labels of the first/last bars inside the chart */
-.bars .col:last-child .vl { left: auto; right: 0; text-align: right; }
-.bars .col:first-child .vl { left: 0; right: auto; text-align: left; }
-.bars.hours .col i { border-radius: 2px 2px 0 0; }
-.bars.hours .col .xl { white-space: nowrap; font-size: 10.5px; }
-.bars .col { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding: 0 18%; cursor: default; border-radius: 10px; }
-.bars .col:hover { background: rgba(var(--hl), .04); }
-.bars .col i { flex: 1; max-width: 22px; border-radius: 4px 4px 0 0; min-height: 0; transition: height .8s cubic-bezier(.2,.8,.2,1); }
-.bars .col .up { background: var(--s2); box-shadow: 0 0 12px rgba(231,102,36,.35); }
-.bars .col .down { background: var(--s1); }
-.bars .col .xl { position: absolute; bottom: -22px; left: 0; right: 0; text-align: center; font-size: 11.5px; color: var(--ink-2); }
-.bars .col.today .xl { color: var(--ink); font-weight: 600; }
-.bars .col .vl { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; color: var(--ink); font-weight: 600; white-space: nowrap; }
-.week-table table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
-.week-table th { text-align: right; font-weight: 600; color: var(--ink-2); font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; padding: 6px 8px; }
-.week-table th:first-child, .week-table td:first-child { text-align: left; }
-.week-table td { text-align: right; padding: 8px; border-top: 1px solid var(--line); white-space: nowrap; }
-.week-table tfoot td { font-weight: 650; border-top: 1px solid rgba(255,255,255,.18); }
 
-/* RAID arrays (mdadm / ZFS / hardware volumes) above the drive rows */
-.arrays { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
-.arrays .sub-head { margin: 0 0 2px; }
-.array { padding: 9px 12px; border-radius: 14px; background: rgba(var(--hl), .06); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; }
-.array-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.array-top .kind { margin: 0; flex: none; }
-.array-top b { font-family: var(--mono); font-size: 13px; }
-.array-top small { color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.array-io { margin-left: auto; font-size: 12px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.array-members { display: flex; flex-wrap: wrap; gap: 6px; }
-.member { font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 7px; background: rgba(10,172,35,.14); color: #8ee59b; }
-.member.bad { background: rgba(220,60,61,.2); color: #ff9a9a; font-weight: 700; }
-.member.spare { background: rgba(var(--hl), .08); color: var(--ink-2); }
-.array-prog { display: grid; grid-template-columns: minmax(120px, 340px) auto; gap: 10px; align-items: center; }
-.array-prog small { color: var(--ink-2); font-size: 12px; }
+/* the arrays a drive belongs to, on its row (the arrays themselves: Storage, RAID arrays, page-storage.js) */
 .dr-arrays { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
 .dr-arrays em { font-style: normal; font-family: var(--mono); font-size: 10px; padding: 0 5px; border-radius: 5px; background: rgba(51,140,237,.18); color: #a9cdf7; }
 .dr-arrays em.bad { background: rgba(220,60,61,.22); color: #ff9a9a; }
-@media (max-width: 640px) { .array-io { display: none; } }
 
 /* processes (btop-style) */
 .proc-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -583,9 +522,6 @@ a.app-name:hover { text-decoration: underline; text-underline-offset: 3px; }
   .pop, .dropdown, .tooltip, .toast { background: rgba(24,27,40,.98); }
 }
 
-/* traffic bars: hide the value labels when the 7-day chart is too narrow to fit them */
-.week { container-type: inline-size; }
-@container (max-width: 430px) { .bars .col .vl { display: none; } .bars .col { padding: 0 12%; } }
 
 /* 8K (≈33 M device pixels: 7680 px at 1×, or 3840 px at 2×): live backdrop blur over every card is too
    much for many GPUs and tiles fail to paint. Use pre-blended frosted glass there — same gradients, rim
@@ -693,8 +629,7 @@ html[data-theme="light"] .switch input:checked + i, html[data-theme="light"] .ro
 html[data-theme="dark"] .switch input:checked + i, html[data-theme="dark"] .row-toggle input:checked + i { background: var(--accent); }
 html[data-theme="light"] .seg button[aria-selected="true"], html[data-theme="light"] .seg button[aria-checked="true"] { background: #fff; box-shadow: 0 1px 3px rgba(15,23,42,.14); }
 /* light text accents need their darker steps on white */
-html[data-theme="light"] .member { color: #157a3a; background: rgba(22,163,74,.12); }
-html[data-theme="light"] .member.bad, html[data-theme="light"] .dr-arrays em.bad { color: #b42324; }
+html[data-theme="light"] .dr-arrays em.bad { color: #b42324; }
 html[data-theme="light"] .dr-arrays em { color: #1d5fa8; }
 html[data-theme="light"] .sb .wxi, html[data-theme="light"] .pop .wxi { color: #3a4656; }
 html[data-theme="light"] .side-dot { border-color: #fff; }
@@ -894,10 +829,6 @@ html[data-theme="light"] .plex-tag, html[data-theme="light"] .np-ico { color: #b
 .mc-st { font-size: 11.5px; color: var(--ink-3); }
 .mc-st.got { color: var(--good); font-weight: 600; }
 
-/* ---------------------------------------------------------------- traffic: this month / 12 months */
-.month-foot { display: flex; flex-wrap: wrap; gap: 6px 22px; font-size: 12.5px; color: var(--ink-2); margin-top: 10px; }
-.month-foot b { color: var(--ink); font-weight: 650; }
-.bars.month .col .vl { font-size: 10.5px; }
 
 /* ---------------------------------------------------------------- command palette */
 .cmd-btn { display: inline-flex; align-items: center; gap: 7px; }
@@ -1232,19 +1163,9 @@ html[data-theme="sky"] .page-head { text-shadow: 0 0 1px rgba(0, 0, 0, .35), 0 1
 html[data-theme="sky"] .ph-kicker, html[data-theme="sky"] .page-head p { color: var(--ink); }
 #grid section { scroll-margin-top: 96px; }
 .sec-empty p { margin: 0; padding: 22px; text-align: center; font-size: 13.5px; color: var(--ink-2); }
-@media (min-width: 1201px) {
-  html[data-sec="network"] #netCard { grid-column: span 8; }
-  html[data-sec="network"] #tNet { grid-column: span 4; }
-  html[data-sec="network"] #speedCard { grid-column: span 12; }
-}
 @media (min-width: 641px) {
   html[data-sec="performance"] #tCpu, html[data-sec="performance"] #tMem, html[data-sec="performance"] #tLoad { grid-column: span 4; }
 }
-@media (max-width: 1200px) { #speedCard { grid-column: span 12; } }
-/* the same cards in a different order on some pages (the grid's order, so the HTML stays one list) */
-html[data-sec="services"] #mediaCard, html[data-sec="storage"] #drivesCard, html[data-sec="network"] #trafficCard,
-html[data-sec="system"] #srcCard { order: 1; }
-html[data-sec="storage"] #quotaCard { order: 2; }
 
 /* cards rise into place when a page opens: fade, 14 px, a little blur, one after another */
 @keyframes rise { from { opacity: 0; transform: translateY(14px); filter: blur(5px); } to { opacity: 1; transform: none; filter: none; } }
@@ -1364,6 +1285,9 @@ html[data-theme="light"] .ha-state.crit, html[data-theme="light"] .src-age.crit 
 .src-age { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12.5px; color: var(--ink-2); }
 .src-every { color: var(--ink-2); font-size: 12px; white-space: nowrap; text-align: right; min-width: 6.6em; }
 .srcs .empty { list-style: none; }
+#srcCard .srcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); column-gap: 32px; }
+#srcCard .src:nth-child(2) { border-top: 0; }
+@media (max-width: 960px) { #srcCard .src:nth-child(2) { border-top: 1px solid var(--line); } }
 
 /* applications at a glance */
 .glance { display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 8px; }
@@ -1407,8 +1331,8 @@ html[data-theme="light"] .gl-st.down { color: #b42324; }
   overflow-wrap: anywhere; font: 11.5px/1.55 var(--mono); color: var(--ink-2); background: rgba(var(--hl), .05); border: 1px solid var(--line); }
 .diag:focus-visible { outline: 2px solid var(--accent, var(--s1)); outline-offset: 2px; }
 #diagCard .card-head, #glanceCard .card-head { align-items: flex-start; }
-#hwCard .spec, #invCard .spec { grid-template-columns: 150px minmax(0, 1fr); }
-@media (max-width: 520px) { #hwCard .spec, #invCard .spec { grid-template-columns: 1fr; } }
+#invCard .spec { grid-template-columns: 150px minmax(0, 1fr); }
+@media (max-width: 520px) { #invCard .spec { grid-template-columns: 1fr; } }
 
 /* speed test on the Network page: the same status as the Specs popover, bigger */
 .st-card { gap: 8px; }
@@ -1445,6 +1369,6 @@ html[data-motion="off"] .icon-btn.spin { animation: none; opacity: .6; }
   a.gl:hover, .app:hover { transform: none; }
   #grid .glass::after, #grid .card.glass:hover::after, #grid .tile.glass:hover::after { background-position: 0 0, 130% 0; transition: opacity .35s; }
   .icon-btn.spin { animation: none; opacity: .6; }
-  .ring .arc, .bar > i, .bars .col i { transition: none; }
+  .ring .arc, .bar > i { transition: none; }
 }
 @media (min-width: 6000px), (min-width: 3200px) and (min-resolution: 1.75dppx) { .rise { filter: none; } @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } } }
