@@ -522,6 +522,12 @@ _ov_lock = threading.Lock()
 TTL = 4
 
 
+def invalidate():
+    """An app was installed, removed or got its settings back: the next answer reads everything again."""
+    with _ov_lock:
+        _ov_cache.update(t=0.0, rows=None)
+
+
 def overview(cfg, user, host, pages_fn, status_fn, upd_fn=None, uptime_fn=None, show_fn=None, usage_fn=None,
              now=None):
     """Every installed app's row (cached a few seconds: search and paging re-use it)."""
