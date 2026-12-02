@@ -3,6 +3,56 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-45] — Dec 2 2026
+
+### Fixed
+- **Application Control counted held apps as updates.** An app held at its version (see Updates) showed an *Update*
+  tag and was counted under the **Updates** filter, so the card said 3 while the Updates page, the menu badge and
+  Needs attention said 2. A held app now shows *Held* and isn't counted, as on the Updates page.
+
+### Changed
+- **The menu has two headings instead of one.** **System** has what the server is doing (CPU & Memory, Storage,
+  Hardware, Network) and **Administration** what keeps it running (Updates, Fail2Ban, Users, Diagnostics). The
+  addresses are the same.
+- **Each figure and each button has one place.** What showed twice was removed from the copy that added nothing:
+  - The page header keeps **Refresh**. *Copy diagnostics* is on Diagnostics (and in Ctrl+K); the *Updates* button's
+    count is the one next to Updates in the menu, in the Alerts bell and in Needs attention.
+  - **The theme** is picked in your user menu (Auto, Light, Dark). The second switch in the top bar is gone: it was
+    hidden on phones anyway.
+  - **Speed tests run on Network, Speed tests only.** The **Specs** popover shows the last result (or the test that's
+    running) with a link there, and lists the drives in one row: the first three, then how many more (Copy still
+    gives them all). Network, Traffic no longer has a Speed test line.
+  - **Dashboard:** *Network live* and *Last speed test* are one **Network** card: down, up and the last speed test,
+    with links to Traffic and Speed tests. The interface, port speed and since-boot totals are on Network, Traffic,
+    and today's traffic is the *Today* figure above.
+  - **CPU & Memory:** the *Processor* card is now **Per-core load** (with the core temperatures). Its package
+    temperature, fastest core and iowait figures were the CPU tile's, and its *Memory right now* was the memory tile
+    and the Memory & swap chart. The processor's model, cores and threads are on Hardware (*Processor details →*).
+  - **Hardware:** the CPU card's subtitle no longer repeats the model in its first row.
+  - **Storage:** the Disk I/O chart has no figures under it any more. Read, write and how busy each disk is right now
+    are on the Drives card above.
+  - **Diagnostics:** the **Report** tab has the report, **Server power** (restart and shut down: the rest of *Quick
+    actions* was Refresh, Copy, the Logs tab and Updates' Check now again), **Data sources** (what was its own tab)
+    and **Recent panel actions** (now with *Show all*). The report on screen no longer repeats the audit log or the
+    collectors; Copy, .txt, .json and Bundle still have both. The Inventory tab no longer lists the apps' versions:
+    Application Control and Updates show them.
+  - **Streaming, Now playing:** the number of streams and the library totals show once, in the stats strip (the line
+    under the title says whether Plex answers). The GPU chip opens Hardware.
+  - **Users:** *Recent dashboard users* is gone. **Dashboard users** shows the most recently seen first, with a green
+    dot for the last 15 minutes.
+- **Ctrl+K** starts, stops and restarts apps the way Application Control does: it asks first, and **Stop** only stops
+  the app. It no longer turns off start at boot, which is still the row's *Start at boot* switch.
+- Application Control's **Packages** tab is now **Install apps**, so it doesn't read like Updates' *System packages*.
+- The Alerts bell and Needs attention name their links the same way (*Applications →* for an app that isn't running).
+- **Old links still work:** `#/sources` and `#/diagnostics/sources` open Diagnostics' Report at Data sources;
+  `#/packages` and `#/dashboard/packages` open Install apps.
+
+### For developers
+- Menu group `admin` (core.js); `SWZ.pages.linkTitle(address)` gives a link's words. `SWZ.appControl.commands()`
+  adds the Services commands for admins (glass.js keeps them for a shared server's other users). The Specs popover
+  and the Dashboard only read `GET /api/speedtest`; nothing in the UI posts to it. `SWZ.telemetry.diskFooter`, the
+  Processor card's stat row and memory bars, and the `diagBtn` / `topUpd` header buttons were removed.
+
 ## [sheergood-44] — Dec 2 2026
 
 ### Changed

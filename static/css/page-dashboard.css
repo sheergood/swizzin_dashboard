@@ -1,5 +1,5 @@
-/* Dashboard (static/js/page-dashboard.js): the CPU and memory gauges beside the figures, Network live and the last
-   speed test. Application Control is page-apps.css. */
+/* Dashboard (static/js/page-dashboard.js): the CPU and memory gauges beside the figures, and the Network card
+   (down, up and the last speed test). Application Control is page-apps.css. */
 
 /* the top row: the gauges are as wide as two figures and as tall as two rows of them; the figures make a 2 × 2 block
    next to them. Narrower: the gauges get a row of their own, the figures two to a row. */
@@ -27,7 +27,6 @@ html[data-motion="off"] .dash-g-dial .g-arc { transition: none; }
 .dash-g-sub span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .dash-g-sub b { color: var(--ink); font-weight: 600; }
 
-/* Network live and the last speed test */
 /* Network: down | up | the last speed test */
 .ov-net { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px; }
 .ov-rate, .ov-speed { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgba(var(--hl), .045); border: 1px solid var(--line); min-width: 0; }
