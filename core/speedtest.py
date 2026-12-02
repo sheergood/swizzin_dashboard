@@ -1,7 +1,7 @@
 """Runs the M-Lab ndt7 speed test (core/ndt7.py) in a child process and keeps the latest result.
 
 One test at a time, at most one every COOLDOWN seconds (a 1 Gbit/s test moves about 2.5 GB). It starts
-when the admin presses the button, or from the Network Performance schedule (core/netperf.py), which
+when the admin presses the button, or from the Speed tests schedule (core/netperf.py), which
 calls start() too, so both take exactly the same path. The result is saved so it survives restarts.
 
 "One at a time" holds across panel processes as well: a run holds an exclusive lock on a file next to

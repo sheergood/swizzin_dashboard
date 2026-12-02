@@ -9,9 +9,9 @@ the others only through `window.SWZ`.
 |---|---|
 | inline `window.SWZ = {...}` | data from the server: `admin`, `quota`, `user`, `root` (URL base), `apps` (installed apps), `api` (URLs) |
 | `core.js` | shared helpers, the page registry, the event bus, the confirm dialog |
-| `chart.js` | `SWZ.TimeChart` (SVG time-series chart) and `SWZ.MetricPanel` (card + telemetry toolbar) |
+| `chart.js` | `SWZ.TimeChart` (SVG time-series chart), `SWZ.MetricPanel` (card + telemetry toolbar) and `SWZ.telemetry` (the standard history panels) |
 | `shell.js` | navigation (icon rail + grouped menus), router, page header, Alerts bell, theme switch |
-| `pages.js` | registers the pages whose cards are in the template (Storage, Network, …) |
+| `pages.js` | registers the pages without a script of their own (Updates; Apps and Storage for a shared server's users) and the old addresses (aliases) |
 | `page-*.js` | **one file per page**, linked automatically (see below) |
 | `sky.js`, `wxicons.js`, `glass.js` | the sky theme, weather icons, and the template's cards |
 
@@ -50,12 +50,32 @@ The shell boots on `DOMContentLoaded`, after every script has registered its pag
 ```
 
 The menu, Ctrl+K "Go to" entries and the header come from the registry. A group with no page isn't shown.
-Old addresses can be kept working with `SWZ.pages.alias("old", "new")`. `SWZ.go(id, {arg, target})` opens
-a page from code; links are plain `<a href="#/id">`.
+Old addresses can be kept working with `SWZ.pages.alias("old", "new")`, also at a tab or section of the new
+page: `alias("netperf", "network/speed")`; whatever followed the old address is passed on (`#/logs/x` opens
+`#/diagnostics/logs/x`). `SWZ.go(id, {arg, target})` opens a page from code (`id` may be `"page/detail"` or an
+old address); links are plain `<a href="#/id">` or `<a href="#/id/detail">` (the detail is `onShow`'s `arg`).
 
 Cards already in index.html show on the pages listed in their `data-section="overview network"`. A page
 module may also put its container where it wants with `<div data-page-slot="<id>"></div>` in the template
-(Overview and CPU & Memory do), otherwise it goes after the template's cards.
+(Overview, CPU & Memory, Storage and Hardware do), otherwise it goes after the template's cards. A module card
+that must sit between template cards can be inserted into `#grid` with its own `data-section` in `render`
+(Overview's Network live, Storage's Disk I/O).
+
+**Tabbed pages** (Network, Diagnostics): each tab can live in its own module.
+
+```js
+P.tab("network", { id: "speed", title: "Speed tests", order: 20, icon: "speed",
+  render(el) { /* el is a 12-column grid */ }, onShow(el, arg) {}, onHide(el) {}, commands: () => [] });
+P.register(Object.assign({ id: "network", group: "system", order: 60, icon: "network", title: "Network" },
+  P.tabbed("network", { label: "Network", first: "traffic" })));
+```
+
+`#/network/speed[/more]` opens a tab (`onShow` gets `more`); without one the tab used last in this browser opens.
+`P.tabNow("network")` is the open tab while the page is shown: check it before `P.setMeta`. A Ctrl+K jump to a
+card on a closed tab opens the tab first.
+
+The System Dashboard is Overview, CPU & Memory, Storage, Hardware, Network (Traffic, Speed tests), Fail2Ban,
+Updates, Users, Diagnostics (Report, Inventory, Data sources, Logs). Each card is on one page only.
 
 ## Shared helpers (`window.SWZ`)
 
@@ -108,7 +128,7 @@ arrow keys show a crosshair and a tooltip with every series. `ch.csv()` gives th
 
 `SWZ.MetricPanel` is a card with the toolbar (pause, earlier/later by one window, zoom ×½/×2, 5m…30d,
 "Updated x ago", CSV, full screen) over one or more TimeCharts fed from `/api/metrics`; `SWZ.telemetry.panel
-("cpu" | "mem" | "net" | "disk", overrides)` builds the standard ones (page-telemetry.js). Call `.start()` in
+("cpu" | "mem" | "net" | "disk", overrides)` builds the standard ones (chart.js). Call `.start()` in
 `onShow` and `.stop()` in `onHide`.
 
 ## CSS tokens (core.css, glass.css)

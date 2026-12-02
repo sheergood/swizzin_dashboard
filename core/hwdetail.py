@@ -1,4 +1,4 @@
-"""Hardware Health and Software RAID pages: the detail behind the Storage and CPU cards.
+"""The Hardware page and Storage's RAID arrays section: the detail behind the Storage and CPU cards.
 
 Everything is read without root from /proc, /sys and the files swizzin's root collectors write:
   platform     /sys/class/dmi/id (the world-readable fields; serials and UUIDs are root-only and skipped),
@@ -665,7 +665,7 @@ def notices(cpu, mem, hot):
     return out
 
 
-# --------------------------------------------------------------------------- the Hardware Health page
+# --------------------------------------------------------------------------- the Hardware page
 
 def detail(root=None, now=None, fresh=False):
     root = _root(root)
@@ -687,7 +687,7 @@ def detail(root=None, now=None, fresh=False):
     return data
 
 
-# --------------------------------------------------------------------------- the Software RAID page
+# --------------------------------------------------------------------------- Storage, RAID arrays
 
 LEVEL_TOLERANCE = {"raid1": None, "raid4": 1, "raid5": 1, "raid6": 2, "raid10": 1, "raid0": 0, "linear": 0}
 

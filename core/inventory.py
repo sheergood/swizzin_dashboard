@@ -1,4 +1,4 @@
-"""System Inventory: the operating system and the versions of the core software on the server.
+"""Diagnostics, Inventory tab: the operating system and the versions of the core software on the server.
 
 Each program is asked for its version the way it answers without root (`nginx -v`, `php -v`, ...), with a
 3-second limit, several at a time. A program that isn't on the PATH (plus the sbin folders, where nginx

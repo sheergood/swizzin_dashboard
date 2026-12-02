@@ -1,4 +1,4 @@
-"""Network Performance: the speed test history, the test schedule, and the scheduler that runs it.
+"""Network, Speed tests tab: the speed test history, the test schedule, and the scheduler that runs it.
 
 Every test, started by hand or by the schedule, goes through core/speedtest.py's start() (one test at a
 time, across panel processes too) and ends in speedtest.ON_FINISH, which lands here and adds a row to
