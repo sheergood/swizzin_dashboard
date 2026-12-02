@@ -17,6 +17,8 @@
     P.alias("services", "dashboard/applications");    // "an app isn't running" in Needs attention
     P.alias("packages", "dashboard/packages");        // Package Management
     P.alias("media", "dashboard/downloads");          // Media queue
+    P.alias("plex", "streaming/now");
+    P.alias("watch-history", "streaming/history");
     P.alias("cpu", "performance");
     P.alias("telemetry", "performance");          // Telemetry History: CPU and memory here, disk I/O on Storage, network on Network
     P.alias("raid", "storage/raid");              // Software RAID: a section of Storage
