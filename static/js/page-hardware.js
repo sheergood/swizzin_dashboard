@@ -133,7 +133,6 @@
   function paintCpu() {
     const c = q("#hwCpu"); if (!c || !st.d) return;
     const cpu = st.d.cpu || {}, act = st.d.actions || {}, g = cpu.governor, pr = cpu.profile;
-    c.setSub(cpu.model || "Processor");
     const on = cpu.online || {};
     const topo = [cpu.sockets > 1 ? plural(cpu.sockets, "socket") : null, cpu.cores ? plural(cpu.cores, "core") : null, cpu.threads ? plural(cpu.threads, "thread") : null].filter(Boolean).join(" · ");
     const govVal = !g ? `<span class="muted">no frequency scaling</span>`
@@ -299,7 +298,7 @@
     bar.innerHTML = `<div class="hwn-wrap"><span class="muted">Checking…</span></div>`;
     const plat = ui.card({ id: "hwPlat", span: 4, stamp: false, icon: I.board, tone: "teal", title: "Platform", subtitle: "What this machine is",
       info: "Read from the firmware's SMBIOS tables (/sys/class/dmi/id), without root." });
-    const cpu = ui.card({ id: "hwCpu", span: 4, stamp: false, icon: "cpu", tone: "blue", title: "CPU", subtitle: "Processor",
+    const cpu = ui.card({ id: "hwCpu", span: 4, stamp: false, icon: "cpu", tone: "blue", title: "CPU", subtitle: "Model, clock, temperature and security",
       tools: `<a class="pill pop-mini" href="#/performance">CPU &amp; Memory →</a>` });
     const mem = ui.card({ id: "hwMem", span: 4, stamp: false, icon: "memory", tone: "violet", title: "Memory", subtitle: "Modules, error correction and cache",
       tools: `<a class="pill pop-mini" href="#/hardware/temperatures">Temperatures ↓</a>` });

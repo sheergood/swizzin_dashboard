@@ -175,8 +175,9 @@
       info: "Linux software RAID (mdadm) and ZFS pools. Healthy: every disk is in. Degraded: a disk is missing but the data is still protected. Critical: one more failure loses data. Failed: the array can't run.",
       tools: `<a class="pill pop-mini" href="#/hardware">Hardware →</a>` });
     el.appendChild(sum);
-    // disk I/O history, after the drives and the disk history (a card of its own on the page, like theirs)
-    st.io = S.telemetry.panel("disk", { id: "tm-disk", span: 12, range: "1h", footer: S.telemetry.diskFooter });
+    // disk I/O history, after the drives and the disk history (a card of its own on the page, like theirs); what
+    // each disk reads, writes and how busy it is right now is on the Drives card
+    st.io = S.telemetry.panel("disk", { id: "tm-disk", span: 12, range: "1h" });
     st.io.card.dataset.section = "storage";
     const after = document.getElementById("dkCard") || document.getElementById("drivesCard");
     if (after && after.parentElement === el.parentElement) after.after(st.io.card); else el.appendChild(st.io.card);

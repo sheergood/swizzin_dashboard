@@ -228,16 +228,13 @@
 
     <div data-page-slot="performance"></div>
 
-    <!-- CPU & Memory: live per-core load and memory right now (the history charts above are page-performance.js) -->
+    <!-- CPU & Memory: live per-core load (the history charts above are page-performance.js; the processor itself is on Hardware) -->
     <section class="glass card" data-span="12" id="cpuCard" data-section="performance">
       <div class="card-head">
-        <div><h2>Processor</h2><p class="muted" id="cpuModel">–</p></div>
-        <div class="stat-row" id="cpuStats"></div>
+        <div><h2>Per-core load</h2><p class="muted" id="coreNote">Each processor thread, last 2 minutes</p></div>
+        <div class="card-tools"><a class="pill pop-mini" href="#/hardware">Processor details →</a></div>
       </div>
-      <div class="sub-head"><span>Per-core load · last 2 min</span><span class="muted" id="coreTempsLine"></span></div>
       <div class="cores" id="cores"></div>
-      <div class="sub-head"><span>Memory right now</span></div>
-      <div id="memBreak"></div>
     </section>
 
     <section class="glass card" data-span="12" id="procCard" data-section="performance">

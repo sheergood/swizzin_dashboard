@@ -1,10 +1,10 @@
 /* Diagnostics, Inventory tab (#/diagnostics/inventory; #/system and #/inventory are aliases): what the server is
    and runs, in one list, each version once. At the top the server's identity from glass.js (host name, when it
-   started, the panel's and swizzin's release, the apps' versions from the update check: renderInventory), then
-   the operating system, the kernel and the version of each core program (nginx, PHP, Python, sqlite3, fail2ban,
-   vnStat, smartmontools, FFmpeg, Mono / .NET, Docker, Redis, rclone, …) or "Not installed", from /api/inventory
-   (core/inventory.py: each program asked for its version without root, kept 10 minutes). The board, BIOS and
-   firmware are on Hardware. The tab itself is drawn by page-diagnostics.js. */
+   started, the panel's and swizzin's release: renderInventory), then the operating system, the kernel and the
+   version of each core program (nginx, PHP, Python, sqlite3, fail2ban, vnStat, smartmontools, FFmpeg, Mono / .NET,
+   Docker, Redis, rclone, …) or "Not installed", from /api/inventory (core/inventory.py: each program asked for its
+   version without root, kept 10 minutes). The board, BIOS and firmware are on Hardware; each app's version in
+   Application Control and on Updates. The tab itself is drawn by page-diagnostics.js. */
 (() => {
   "use strict";
   const S = window.SWZ, { esc, icon, ui, bus } = S, P = S.pages;

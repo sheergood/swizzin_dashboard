@@ -171,7 +171,6 @@
     if ($("sysline")) $("sysline").textContent = `${sys.os} · ${sys.kernel}`;   // non-admin header
     hostName = sys.hostname; bus.emit("system", sys);
     renderInventory();
-    $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
   }
 
@@ -205,12 +204,7 @@
     $("load1").textContent = d.load[0].toFixed(2); $("load5").textContent = d.load[1].toFixed(2); $("load15").textContent = d.load[2].toFixed(2);
     $("loadPct").textContent = `${Math.round((d.load[0] / threads) * 100)}% of capacity`;
     $("uptime").textContent = `up ${dur(d.uptime)}`;
-    // cpu card stats + cores
-    $("cpuStats").innerHTML = [
-      [c.temp != null ? Math.round(c.temp) + "°C" : "–", "package"],
-      [c.freq_max ? (c.freq_max / 1000).toFixed(2) + " GHz" : "–", "fastest core"],
-      [pct(c.iowait, 1), "iowait"],
-    ].map(([v, k]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join("");
+    // per-core load (the CPU tile above has the package temperature, the clock and iowait)
     const coresEl = $("cores");
     if (coresEl.children.length !== c.cores.length) {
       coresEl.innerHTML = c.cores.map((_, i) => `<div class="core" data-i="${i}"><span class="core-id">C${i}<span class="core-t"></span></span><b class="core-v">–</b><svg class="core-g" viewBox="0 0 ${CORE_HIST - 1} 100" preserveAspectRatio="none" aria-hidden="true"><path class="core-a"/><path class="core-l"/></svg></div>`).join("");
@@ -236,9 +230,8 @@
       }
       el.classList.toggle("hot", v >= 90); el.classList.toggle("busy", v >= 60 && v < 90);
     });
-    $("coreTempsLine").textContent = c.core_temps.length ? `core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : "";
+    $("coreNote").textContent = `Each processor thread, last 2 minutes${c.core_temps.length ? ` · core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : ""}`;
     renderGpus(d.gpus);
-    renderMem(m);
     renderSensors(d.sensors, c.temp);
     renderDriveIO(d.disk_io, true);
   }
@@ -266,18 +259,6 @@
   function barRow(name, parts, val, title) {
     const segs = parts.filter((p) => p.v > 0).map((p) => `<i style="width:${Math.max(p.v, 0.5).toFixed(2)}%;background:${p.c}" title="${esc(p.t || "")}"></i>`).join("");
     return `<div class="row" ${title ? `title="${esc(title)}"` : ""}><span class="name">${esc(name)}</span><span class="bar">${segs}</span><span class="val">${val}</span></div>`;
-  }
-
-  function renderMem(m) {
-    const t = m.total || 1, apps = ((m.used) / t) * 100, cache = Math.min((m.cache / t) * 100, 100 - apps);
-    let html = barRow("RAM", [{ v: apps, c: css("--s1"), t: "Used by apps" }, { v: cache, c: css("--s3"), t: "Cache / buffers" }],
-      `${bytes(m.used)} / ${bytes(m.total, 0)}`);
-    if (m.swap_total) {
-      const sp = (m.swap_used / m.swap_total) * 100;
-      html += barRow("Swap", [{ v: sp, c: levelColor(lvl(sp, 50, 80)) }], `${bytes(m.swap_used)} / ${bytes(m.swap_total, 0)}`);
-    }
-    html += `<div class="legend-inline"><span><i style="background:${css("--s1")}"></i>Used by apps</span><span><i style="background:${css("--s3")}"></i>Cache / buffers (reclaimable)</span></div>`;
-    $("memBreak").innerHTML = html;
   }
 
   // the live feed's board sensors: only used by the Temperatures card until the server has the collector
@@ -1001,8 +982,9 @@
 
   /* ------------------------------------------------------------ Diagnostics, Inventory tab: the server's identity
      The top of the Inventory card (page-inventory.js draws the card and the software versions under this): the
-     host name, when it started, the panel's and swizzin's release and commit (/api/specs) and the apps' versions
-     from the update check. The OS, kernel and programs are in the software list; the board and BIOS on Hardware. */
+     host name, when it started, and the panel's and swizzin's release and commit (/api/specs). The OS, kernel and
+     programs are in the software list; the board and BIOS on Hardware; each app's version in Application Control
+     and on Updates. */
   let specsData = null;
   const verText = (v) => (v ? [v.release, v.commit].filter(Boolean).join(" · ") : null);
   function renderInventory() {
@@ -1017,9 +999,6 @@
       add("Panel", esc(verText(v.panel) || "unknown") + (v.python ? ` <small>runs on Python ${esc(v.python)}</small>` : ""));
       add("swizzin", v.swizzin ? esc(verText(v.swizzin)) : `unknown <small>/etc/swizzin isn't readable by the panel's user</small>`);
     }
-    const ver = upd.data ? Object.entries(upd.data.apps).filter(([, a]) => a.installed).sort((x, y) => prettyApp2(x[0]).localeCompare(prettyApp2(y[0]))) : [];
-    if (ver.length) add("Apps", `<span class="vers">${ver.map(([n, a]) => `<span>${esc(prettyApp2(n))} <b title="${esc(vtxt(a.installed))}">${esc(vtxt(vshort(a.installed)))}</b></span>`).join("")}</span>`
-      + `<small>as found by the update check</small>`);
     const html = rows.join("");
     if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
   }
@@ -1397,7 +1376,6 @@
     sum.dataset.upd = extra;
     sum.textContent = sum.textContent.replace(/ · updates checked .*$/, "") + extra;
     renderUpdList();
-    renderInventory();
   }
   // how many updates wait: the menu badge (Updates) and the other users' Applications card
   function updCounts(n) {

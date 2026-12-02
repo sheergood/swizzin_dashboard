@@ -265,10 +265,9 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 @media (max-width: 640px) { .sb-sub { display: none; } .sb { flex-basis: 100%; } }
 
 /* compact bar rows: filesystems (Storage) and memory right now (CPU & Memory) */
-#fsCard .row, #memBreak .row { padding: 5px 0; font-size: 12.5px; grid-template-columns: minmax(90px, 1fr) 3fr auto; gap: 10px; }
-#fsCard .row .name, #fsCard .row .val, #memBreak .row .name, #memBreak .row .val { font-size: 12px; }
-#fsCard .bar, #memBreak .bar { height: 6px; }
-#memBreak .legend-inline { margin-top: 2px; font-size: 11.5px; }
+#fsCard .row { padding: 5px 0; font-size: 12.5px; grid-template-columns: minmax(90px, 1fr) 3fr auto; gap: 10px; }
+#fsCard .row .name, #fsCard .row .val { font-size: 12px; }
+#fsCard .bar { height: 6px; }
 #mounts { min-width: 0; }
 #tpCard .sensors .badge { font-size: 11px; padding: 2px 8px; }
 
@@ -287,10 +286,6 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 .card { padding: 18px 20px 20px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .sub-head { font-size: 12px; color: var(--ink-2); text-transform: uppercase; letter-spacing: .08em; font-weight: 600; margin-top: 4px; }
 .sub-head .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.stat-row { display: flex; gap: 18px; flex-wrap: wrap; justify-content: flex-end; }
-.stat { text-align: right; }
-.stat b { display: block; font-size: 17px; }
-.stat small { color: var(--ink-2); font-size: 11.5px; }
 .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--ink-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 
@@ -323,9 +318,6 @@ small .flag { width: 15px; height: 11px; margin-right: 5px; vertical-align: -1px
 .row:first-child { border-top: 0; }
 .row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--mono); font-size: 12.5px; }
 .row .val { color: var(--ink-2); white-space: nowrap; font-size: 12.5px; }
-.legend-inline { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin-top: 8px; }
-.legend-inline span { display: inline-flex; gap: 6px; align-items: center; }
-.legend-inline i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
 
 /* data transferred */
 .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: rgba(0,0,0,.25); border: 1px solid var(--line); }
@@ -1260,9 +1252,6 @@ html[data-theme="light"] .ha-state.crit, html[data-theme="light"] .src-age.crit 
 
 /* ---------------------------------------------------------------- System page */
 .inv .spec > b { font-weight: 600; }
-.vers { display: flex; flex-wrap: wrap; gap: 6px; margin: 1px 0 3px; }
-.vers span { font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 7px; background: rgba(var(--hl), .07); white-space: nowrap; }
-.vers b { font-weight: 650; }
 .diag-note { margin: -4px 0 0; color: var(--ink-2); }
 .diag { margin: 0; flex: 1 1 auto; min-height: 180px; max-height: 420px; overflow: auto; padding: 12px 14px; border-radius: 12px; white-space: pre-wrap;
   overflow-wrap: anywhere; font: 11.5px/1.55 var(--mono); color: var(--ink-2); background: rgba(var(--hl), .05); border: 1px solid var(--line); }
