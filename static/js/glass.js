@@ -21,7 +21,6 @@
       im.replaceWith(chip);
     }
   }, true);  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const HISTORY = 90;           // points kept (90 × 2 s = 3 min)
   const LIVE_MS = 2000;
 
   /* ------------------------------------------------------------ formatting */
@@ -33,7 +32,6 @@
     return (i === 0 ? n.toFixed(0) : n.toFixed(n >= 100 ? 0 : dp)) + " " + UNITS[i];
   }
   const rate = (n) => (n == null ? "–" : bytes(n) + "/s");
-  const mbps = (n) => (n == null ? "–" : ((n * 8) / 1e6).toFixed(n * 8 >= 1e9 ? 0 : 1) + " Mbps");
   function dur(sec) {
     sec = Math.floor(sec); const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
     return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
@@ -73,103 +71,6 @@
   function toast(msg) {
     const t = $("toast"); t.textContent = msg; t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600);
-  }
-
-  /* ------------------------------------------------------------ chart */
-  class LineChart {
-    constructor(el, opts) {
-      this.el = el; this.o = opts; this.data = opts.series.map(() => []);
-      this.c = document.createElement("canvas"); el.appendChild(this.c);
-      this.ctx = this.c.getContext("2d"); this.hover = null;
-      new ResizeObserver(() => this.resize()).observe(el);
-      el.addEventListener("pointermove", (e) => this.onMove(e));
-      el.addEventListener("pointerleave", () => { this.hover = null; hideTip(); this.draw(); });
-      this.resize();
-    }
-    push(values) {
-      values.forEach((v, i) => { const d = this.data[i]; d.push(v); if (d.length > HISTORY) d.shift(); });
-      this.draw();
-      if (this.hover != null) this.tooltipAt(this.hover.i, this.hover.x, this.hover.y);
-    }
-    resize() {
-      const dpr = devicePixelRatio || 1, z = zoom(), r = this.el.getBoundingClientRect();
-      this.w = r.width / z; this.h = r.height / z;            // drawing units = layout px (match the page's text size)
-      this.c.width = Math.round(r.width * dpr); this.c.height = Math.round(r.height * dpr);
-      this.ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0); this.draw();
-    }
-    max() {
-      if (this.o.max) return this.o.max;
-      let m = 0; this.data.forEach((d) => d.forEach((v) => { if (v > m) m = v; }));
-      if (m <= 0) return 1;
-      const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));   // nice ceiling in binary units
-      const steps = [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000];   // divide cleanly into 4
-      for (const s of steps) if (s * p >= m * 1.1) return s * p;
-      return m * 1.2;
-    }
-    geom() { return { l: this.o.axisW || 48, r: 8, t: 10, b: 20 }; }
-    draw() {
-      const { ctx, w, h } = this; if (!w) return;
-      const g = this.geom(), pw = w - g.l - g.r, ph = h - g.t - g.b, max = this.max();
-      ctx.clearRect(0, 0, w, h);
-      // recessive grid + axis labels (text in text inks)
-      ctx.font = "11px " + css("--sans"); ctx.textBaseline = "middle"; ctx.textAlign = "right";
-      for (let k = 0; k <= 4; k++) {
-        const y = g.t + ph - (ph * k) / 4;
-        ctx.strokeStyle = k === 0 ? css("--grid-strong") : css("--grid");
-        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(g.l, Math.round(y) + .5); ctx.lineTo(w - g.r, Math.round(y) + .5); ctx.stroke();
-        ctx.fillStyle = css("--ink-3"); ctx.fillText(this.o.fmtAxis((max * k) / 4), g.l - 8, y);
-      }
-      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-      ctx.fillText("3 min ago", g.l, h - 4); ctx.textAlign = "right"; ctx.fillText("now", w - g.r, h - 4);
-      const X = (i) => g.l + (pw * i) / (HISTORY - 1);
-      const Y = (v) => g.t + ph - (Math.min(v, max) / max) * ph;
-      this.data.forEach((d, si) => {
-        if (d.length < 2) return;
-        const off = HISTORY - d.length, color = this.o.series[si].color();
-        const path = new Path2D();
-        d.forEach((v, i) => (i ? path.lineTo(X(i + off), Y(v ?? 0)) : path.moveTo(X(i + off), Y(v ?? 0))));
-        if (this.o.fill) {
-          const area = new Path2D(path); area.lineTo(X(HISTORY - 1), g.t + ph); area.lineTo(X(off), g.t + ph); area.closePath();
-          const grad = ctx.createLinearGradient(0, g.t, 0, g.t + ph);
-          grad.addColorStop(0, color + (this.data.length > 1 ? "33" : "55")); grad.addColorStop(1, color + "00");
-          ctx.fillStyle = grad; ctx.fill(area);
-        }
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
-        ctx.shadowColor = color + "99"; ctx.shadowBlur = 8; ctx.stroke(path); ctx.shadowBlur = 0;
-        // end marker with surface ring
-        const lx = X(HISTORY - 1), ly = Y(d[d.length - 1] ?? 0);
-        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
-      });
-      if (this.hover != null) {
-        const x = X(this.hover.i);
-        ctx.strokeStyle = css("--cursor"); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, g.t); ctx.lineTo(Math.round(x) + .5, g.t + ph); ctx.stroke();
-        this.data.forEach((d, si) => {
-          const v = d[this.hover.i - (HISTORY - d.length)]; if (v == null) return;
-          ctx.beginPath(); ctx.arc(x, Y(v), 4.5, 0, Math.PI * 2); ctx.fillStyle = this.o.series[si].color(); ctx.fill();
-          ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
-        });
-      }
-    }
-    onMove(e) {
-      const z = zoom(), r = this.el.getBoundingClientRect(), g = this.geom();
-      const pw = r.width / z - g.l - g.r;
-      let i = Math.round((((e.clientX - r.left) / z - g.l) / pw) * (HISTORY - 1));
-      const len = Math.max(...this.data.map((d) => d.length));
-      i = Math.max(HISTORY - len, Math.min(HISTORY - 1, i));
-      if (!len) return;
-      this.hover = { i, x: e.clientX, y: e.clientY }; this.draw(); this.tooltipAt(i, e.clientX, e.clientY);
-    }
-    tooltipAt(i, x, y) {
-      const ago = (HISTORY - 1 - i) * (LIVE_MS / 1000);
-      let html = `<div class="t-title">${ago ? ago + " s ago" : "now"}</div>`;
-      this.data.forEach((d, si) => {
-        const v = d[i - (HISTORY - d.length)], s = this.o.series[si];
-        html += `<div class="t-row"><span><i class="dot" style="background:${s.color()}"></i>${s.name}</span><b>${this.o.fmtTip(v)}</b></div>`;
-      });
-      showTip(html, x, y);
-    }
   }
 
   /* ------------------------------------------------------------ motion
@@ -262,11 +163,6 @@
 
   /* ============================================================ ADMIN: system + live */
   let sys = null, threads = 1, drivesCache = [], lastLive = null, hostName = "";
-  const netChart = S.admin ? new LineChart($("netChart"), {
-    fill: true, axisW: 72,
-    series: [{ name: "Download", color: () => css("--s1") }, { name: "Upload", color: () => css("--s2") }],
-    fmtAxis: (v) => (v ? bytes(v, 0) + "/s" : "0"), fmtTip: (v) => (v == null ? "–" : `${rate(v)} · ${mbps(v)}`),
-  }) : null;
 
   async function loadSystem() {
     sys = await getJSON(S.api.system);
@@ -277,9 +173,6 @@
     renderInventory();
     $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
-    const link = sys.link_speed && sys.link_speed > 0 ? (sys.link_speed >= 1000 ? sys.link_speed / 1000 + " Gbit" : sys.link_speed + " Mbit") : "–";
-    $("netLink").textContent = `link ${link}`;
-    $("netCc").textContent = [sys.tcp_cc, sys.qdisc].filter(Boolean).join(" · ") || "–";
   }
 
   let liveAt = 0;
@@ -288,7 +181,6 @@
     // start them again rather than drawing minutes of history as seconds
     const now = Date.now();
     if (liveAt && now - liveAt > LIVE_MS * 4) {
-      if (netChart) netChart.data = netChart.data.map(() => []);
       coreHist.length = 0; Object.keys(diskHist).forEach((k) => delete diskHist[k]);
     }
     liveAt = now;
@@ -309,15 +201,6 @@
     $("memTotal").textContent = bytes(m.total, 0);
     $("memUsed").textContent = `${bytes(m.used)} used`;
     $("swapUsed").textContent = m.swap_total ? `swap ${bytes(m.swap_used)}` : "no swap";
-    // network tile
-    const ifc = d.net.ifaces[d.net.iface] || Object.values(d.net.ifaces)[0] || {};
-    $("netRx").textContent = rate(ifc.rx); $("netTx").textContent = rate(ifc.tx);
-    $("netIface").textContent = d.net.iface || ""; $("netIface2").textContent = d.net.iface || "–";
-    $("netTotals").innerHTML = [
-      ["Down now", mbps(ifc.rx)], ["Up now", mbps(ifc.tx)],
-      ["Received since boot", bytes(ifc.rx_total)], ["Sent since boot", bytes(ifc.tx_total)],
-      ["Ratio (up / down)", ifc.rx_total ? (ifc.tx_total / ifc.rx_total).toFixed(2) : "–"], ["Uptime", dur(d.uptime)],
-    ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
     // load tile
     $("load1").textContent = d.load[0].toFixed(2); $("load5").textContent = d.load[1].toFixed(2); $("load15").textContent = d.load[2].toFixed(2);
     $("loadPct").textContent = `${Math.round((d.load[0] / threads) * 100)}% of capacity`;
@@ -354,7 +237,6 @@
       el.classList.toggle("hot", v >= 90); el.classList.toggle("busy", v >= 60 && v < 90);
     });
     $("coreTempsLine").textContent = c.core_temps.length ? `core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : "";
-    netChart.push([ifc.rx, ifc.tx]);
     renderGpus(d.gpus);
     renderMem(m);
     renderSensors(d.sensors, c.temp);
@@ -1245,138 +1127,10 @@
     setTimeout(() => { b.classList.remove("done"); b.textContent = "⧉"; }, 1500);
   });
 
-  /* ============================================================ data transferred */
-  let traffic = null;
-  const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
-  const DATE = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "short" });
-  const SINCE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-  const parseDay = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
-  const ratio = (t) => (t.rx ? (t.tx / t.rx).toFixed(2) : "–");
-
-  async function loadTraffic() {
-    const t = await getJSON(S.api.traffic);
-    traffic = t;
-    bus.emit("traffic", t);
-    $("trafficCard").classList.toggle("no-data", !t.available);
-    if (!t.available) {
-      $("trafficNote").textContent = t.reason || "vnstat unavailable";
-      $("periods").innerHTML = `<div class="empty" style="grid-column:1/-1">No traffic history yet — vnstat collects it every 5 minutes once it's running (<code>systemctl enable --now vnstat</code>).</div>`;
-      $("bars").innerHTML = ""; return;
-    }
-    $("trafficNote").textContent = `${t.iface} · counted by vnstat${t.since ? " since " + SINCE.format(parseDay(t.since)) : ""}`;
-    const periods = [
-      ["Today", t.today, true], ["Yesterday", t.yesterday], ["This week", t.week],
-      ["Last 7 days", t.last7], ["This month", t.month], ["All time", t.all, true],
-    ];
-    $("periods").innerHTML = periods.map(([label, v, hl]) => `
-      <div class="period${hl ? " hl" : ""}">
-        <div class="p-label">${label}</div>
-        <div class="p-up"><span class="arrow" aria-label="Uploaded">▲</span><b>${bytes(v.tx, 2)}</b></div>
-        <div class="p-sub"><span>▼ <b>${bytes(v.rx, 2)}</b></span><span>ratio <b>${ratio(v)}</b></span></div>
-      </div>`).join("");
-    renderBars(t.days);
-    renderHours(t.hours);
-    renderMonth(t);
-    renderWeekTable(t.days, t.last7);
-  }
-
-  function niceMax(m) {
-    if (m <= 0) return 1;
-    const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));
-    for (const s of [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000]) if (s * p >= m * 1.08) return s * p;
-    return m * 1.2;
-  }
-
+  /* ============================================================ data transferred
+     vnStat's totals (/api/traffic, every 5 minutes) for the Overview tiles and Network (bus "traffic") */
+  async function loadTraffic() { bus.emit("traffic", await getJSON(S.api.traffic)); }
   const HOUR = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
-  const HOUR_LONG = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
-  function renderBarChart(el, items, labelOf, isNow, labelEvery) {
-    const max = niceMax(Math.max(...items.map((d) => Math.max(d.tx, d.rx))));
-    const best = items.reduce((a, d, i) => (d.tx > items[a].tx ? i : a), 0);
-    let html = "";
-    for (let k = 0; k <= 4; k++) {
-      html += `<div class="gl${k ? "" : " base"}" style="bottom:${24 + (186 * k) / 4}px"><span>${k ? bytes((max * k) / 4, 0) : "0"}</span></div>`;
-    }
-    html += `<div class="cols" style="grid-template-columns:repeat(${items.length},1fr)">` + items.map((d, i) => {
-      const up = (d.tx / max) * 100, down = (d.rx / max) * 100, now = isNow(i);
-      // direct label only on the busiest upload bar and the current one, never on every bar
-      const label = (i === best || now) && d.tx > 0 ? `<span class="vl" style="bottom:calc(${up}% + 6px)">${bytes(d.tx, 1)}</span>` : "";
-      const xl = i % labelEvery === 0 || now ? `<span class="xl">${labelOf(d, i)}</span>` : "";
-      return `<div class="col${now ? " today" : ""}" data-i="${i}">${label}<i class="up" style="height:${up}%"></i><i class="down" style="height:${down}%"></i>${xl}</div>`;
-    }).join("") + `</div>`;
-    el.innerHTML = html;
-  }
-  function renderBars(days) {
-    renderBarChart($("bars"), days, (d, i) => (i === days.length - 1 ? "Today" : DAY.format(parseDay(d.date))), (i) => i === days.length - 1, 1);
-  }
-  function renderHours(hours) {
-    if (!hours || !hours.length) { $("hourBars").innerHTML = `<div class="empty">No hourly data from vnstat yet</div>`; return; }
-    renderBarChart($("hourBars"), hours, (d, i) => (i === hours.length - 1 ? "Now" : HOUR.format(new Date(d.time))), (i) => i === hours.length - 1, 3);
-  }
-
-  const MON = new Intl.DateTimeFormat(undefined, { month: "short" });
-  const MONLONG = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
-  function renderMonth(t) {
-    const md = t.month_days || [], ms = t.months || [];
-    if (md.length) renderBarChart($("monthBars"), md, (d) => String(+d.date.slice(8)), (i) => i === md.length - 1, md.length > 16 ? 3 : 1);
-    else $("monthBars").innerHTML = `<div class="empty">No daily data for this month yet</div>`;
-    if (ms.length) renderBarChart($("yearBars"), ms, (m) => MON.format(new Date(+m.month.slice(0, 4), +m.month.slice(5) - 1, 1)), (i) => i === ms.length - 1, 1);
-    else $("yearBars").innerHTML = `<div class="empty">No monthly data yet</div>`;
-    const best = md.reduce((a, d) => (!a || d.tx + d.rx > a.tx + a.rx ? d : a), null), p = t.month_projection;
-    $("monthFoot").innerHTML = [
-      `<span>${esc(MONLONG.format(new Date()))}: <b>▲ ${bytes(t.month.tx, 2)}</b> · ▼ ${bytes(t.month.rx, 2)}</span>`,
-      best && best.tx + best.rx > 0 ? `<span>Busiest day: <b>${esc(DATE.format(parseDay(best.date)))}</b> · ${bytes(best.tx + best.rx, 2)}</span>` : "",
-      p ? `<span title="Straight-line estimate from the days so far">On pace for <b>▲ ${bytes(p.tx, 1)}</b> · ▼ ${bytes(p.rx, 1)} this month</span>` : "",
-    ].filter(Boolean).join("");
-  }
-
-  function renderWeekTable(days, sum) {
-    const row = (name, d) => `<tr><td>${name}</td><td>${bytes(d.tx, 2)}</td><td>${bytes(d.rx, 2)}</td><td>${bytes(d.tx + d.rx, 2)}</td><td>${ratio(d)}</td></tr>`;
-    $("weekTable").innerHTML = `<table><thead><tr><th>Day</th><th>Upload</th><th>Download</th><th>Total</th><th>Ratio</th></tr></thead>
-      <tbody>${days.slice().reverse().map((d, i) => row(i === 0 ? "Today" : DATE.format(parseDay(d.date)), d)).join("")}</tbody>
-      <tfoot>${row("7-day total", sum)}</tfoot></table>`;
-  }
-
-  if (S.admin) {
-    $("hourBars").addEventListener("pointermove", (e) => {
-      const col = e.target.closest(".col"); if (!col || !traffic || !traffic.hours) return hideTip();
-      const d = traffic.hours[+col.dataset.i], end = new Date(new Date(d.time).getTime() + 3600000);
-      showTip(`<div class="t-title">${HOUR_LONG.format(new Date(d.time))} – ${HOUR.format(end)}</div>
-        <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
-        <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
-        <div class="t-row"><span>Average up</span><b>${mbps(d.tx / 3600)}</b></div>`, e.clientX, e.clientY);
-    });
-    $("hourBars").addEventListener("pointerleave", hideTip);
-    $("bars").addEventListener("pointermove", (e) => {
-      const col = e.target.closest(".col"); if (!col || !traffic) return hideTip();
-      const d = traffic.days[+col.dataset.i];
-      showTip(`<div class="t-title">${DATE.format(parseDay(d.date))}</div>
-        <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
-        <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
-        <div class="t-row"><span>Ratio</span><b>${ratio(d)}</b></div>`, e.clientX, e.clientY);
-    });
-    $("bars").addEventListener("pointerleave", hideTip);
-    const monthTip = (el, list, title) => {
-      el.addEventListener("pointermove", (e) => {
-        const col = e.target.closest(".col"); if (!col || !traffic) return hideTip();
-        const d = list()[+col.dataset.i]; if (!d) return hideTip();
-        showTip(`<div class="t-title">${esc(title(d))}</div>
-          <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
-          <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
-          <div class="t-row"><span>Ratio</span><b>${ratio(d)}</b></div>`, e.clientX, e.clientY);
-      });
-      el.addEventListener("pointerleave", hideTip);
-    };
-    monthTip($("monthBars"), () => traffic.month_days || [], (d) => DATE.format(parseDay(d.date)) + (d.known === false ? " · not recorded" : ""));
-    monthTip($("yearBars"), () => traffic.months || [], (m) => MONLONG.format(new Date(+m.month.slice(0, 4), +m.month.slice(5) - 1, 1)));
-    document.querySelectorAll("#trafficCard .seg button").forEach((b) => b.addEventListener("click", () => {
-      document.querySelectorAll("#trafficCard .seg button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-      const v = b.dataset.view;
-      $("bars").hidden = v !== "chart"; $("hourBars").hidden = v !== "hours"; $("weekTable").hidden = v !== "table";
-      $("monthBars").hidden = v !== "month"; $("yearBars").hidden = v !== "year"; $("monthFoot").hidden = v !== "month" && v !== "year";
-      $("weekTitle").textContent = { hours: "Last 24 hours", month: "This month, day by day", year: "Last 12 months" }[v] || "Last 7 days";
-    }));
-
-  }
 
   /* App icons: the letter is always drawn underneath (CSS ::before); a broken image is simply removed,
      so the tile never ends up empty. One capture listener works for every <img>, no inline handlers. */
