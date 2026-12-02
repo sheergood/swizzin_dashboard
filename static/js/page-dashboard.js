@@ -1,7 +1,7 @@
 /* Dashboard, the home page (#/), top to bottom: the time / IP / weather bar (template); the CPU and memory gauges
    beside the Disk, Swap, Today and This month figures (here; each label opens the page with the details); Server
    health and Needs attention (template); Network live and the last speed test (here); Application Control with its
-   Applications, Downloads and Packages tabs (page-apps.js, placed here); App uptime (template). Everything here
+   Applications, Downloads and Packages tabs (page-apps.js, placed here; it shows each app's last 24 hours). Everything here
    comes from what glass.js already loads (SWZ.bus); only Application Control asks the server for its own table.
    #/dashboard/<tab> opens a tab of Application Control (old addresses: pages.js). A shared server's other users
    get their apps and, with quotas, their disk. */
@@ -170,8 +170,7 @@
       info: "Measured on the server (not in your browser) with M-Lab's ndt7 test. Tests are run, scheduled and kept on Network, Speed tests.",
       tools: `<a class="pill pop-mini" href="#/network/speed">Speed tests →</a>` });
     st.speed.body.innerHTML = `<div class="st st-card st-compact" data-speedtest="result"><span class="muted">…</span></div>`;
-    // after Server health and Needs attention (template cards on this page), then Application Control; App uptime
-    // (template) follows
+    // after Server health and Needs attention (template cards on this page), then Application Control
     const after = document.getElementById("attnCard"), cards = [st.net, st.speed];
     if (S.appControl) cards.push(S.appControl.card());
     cards.forEach((c) => { c.dataset.section = "dashboard"; });

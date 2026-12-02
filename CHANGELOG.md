@@ -3,6 +3,15 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-44] — Dec 2 2026
+
+### Changed
+- **App uptime is now part of Application Control.** The table has a **Last 24 h** column: one bar per hour
+  (green running, amber down part of the hour, red down most of it, grey stopped on purpose or no samples) and the
+  share of the day each app was up. Hover a bar for that hour's minutes. Sort by it to put the apps that went down
+  first. The header line counts the apps up less than 99% of the last 24 hours. Open a row for the larger strip.
+- The separate **App uptime** card on the Dashboard is gone: it showed the same strips again.
+
 ## [sheergood-43] — Dec 2 2026
 
 ### Fixed

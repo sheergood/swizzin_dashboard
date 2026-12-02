@@ -89,6 +89,20 @@ class Query(unittest.TestCase):
         za = ad.query(self.rows, sort="name", desc=True, per=50)["rows"]
         self.assertEqual(za[0]["pretty"].lower(), max(x["pretty"].lower() for x in self.rows))
 
+    def test_uptime_sort_puts_the_apps_that_went_down_first(self):
+        def up(name, pct, state="running"):
+            r = row(name, state)
+            r["uptime"] = None if pct is None else {"pct": pct, "hours": [], "now": "up"}
+            return r
+        rows = [up("sonarr", 100.0), up("radarr", 87.5), up("plex", 99.9), up("organizr", None, "web"),
+                up("bazarr", 87.5)]
+        names = [x["name"] for x in ad.query(rows, sort="uptime", per=50)["rows"]]
+        self.assertEqual(names, ["bazarr", "radarr", "plex", "sonarr", "organizr"])   # ties by name, no data last
+        names = [x["name"] for x in ad.query(rows, sort="uptime", desc=True, per=50)["rows"]]
+        self.assertEqual(names, ["sonarr", "plex", "bazarr", "radarr", "organizr"])
+        summ = ad.summary(rows)
+        self.assertEqual(summ["below99"], 2)                    # radarr and bazarr; plex's 99.9% is fine
+
 
 class Cgroups(unittest.TestCase):
     def setUp(self):

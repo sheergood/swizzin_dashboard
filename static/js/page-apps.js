@@ -66,9 +66,10 @@
           <th class="c-st" data-sort="status">${sortBtn("status", "Status")}</th>
           <th class="c-ver" data-sort="version">${sortBtn("version", "Version")}</th>
           <th class="c-addr">Address ${ui.info("Where the app is: its port on this server (nginx passes the app's web address to it) and the path under your domain. Hidden until you show it, so screenshots don't give it away.", "Address")}</th>
+          <th class="c-up" data-sort="uptime">${sortBtn("uptime", "Last 24 h")} ${ui.info("Whether the app was running, checked once a minute by the panel: one bar per hour, oldest on the left. Green: running all hour; amber: down part of the hour; red: down most of it; grey: stopped on purpose, or no samples. Sorting puts the apps that were down most first. Open a row for the full strip.", "Last 24 hours")}</th>
           <th class="c-use" data-sort="mem">${sortBtn("mem", "Uses")} ${ui.info("Memory the app's service uses (its working set: without file cache the kernel can drop at once) and CPU since the last check, where 100% is one thread fully busy.", "Uses")}</th>
           <th class="c-act"><span>Actions</span></th></tr></thead>
-        <tbody id="acRows"><tr><td colspan="7"><div class="ac-skel tall"></div></td></tr></tbody></table></div>
+        <tbody id="acRows"><tr><td colspan="8"><div class="ac-skel tall"></div></td></tr></tbody></table></div>
       <div class="ac-foot" id="acFoot"></div>`;
   }
   function sortBtn(key, label) {
@@ -103,6 +104,17 @@
     const cpu = r.cpu == null ? (r.state === "running" ? `<span class="muted">measuring…</span>` : "") : `<b>${fmt.pct(r.cpu, r.cpu < 10 ? 1 : 0)}</b> CPU`;
     return `<span class="ac-use"><span><b>${esc(fmt.bytes(r.mem))}</b></span><small>${cpu}</small></span>`;
   }
+  /* the table's Last 24 h column: a small hourly strip and the share of the day the app was up */
+  function pctText(p) { return p == null ? "–" : p >= 99.995 ? "100%" : p.toFixed(p >= 99 ? 2 : 1) + "%"; }
+  function upHTML(r) {
+    const u = r.uptime;
+    if (!u || !u.hours || !u.hours.length || u.hours.every((c) => !c)) {
+      return `<span class="muted" title="${r.state === "web" ? "A page nginx serves: no service to check" : "No samples yet: the panel checks every minute, and the strip fills in over a day"}">–</span>`;
+    }
+    const pct = pctText(u.pct);
+    return `<span class="ac-up"><span class="up-strip ac-mini" data-app="${esc(r.name)}" role="img" aria-label="${esc(r.pretty)}: ${pct} up in the last 24 hours">${u.hours.map((c, i) => `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>`
+      + `<b class="ac-up-p${u.pct != null && u.pct < 99 ? " warnc" : ""}">${pct}</b></span>`;
+  }
   function actHTML(r) {
     const b = st.busy[r.name], P2 = esc(r.pretty);
     const open = r.url ? `<a class="ac-ab" href="${esc(r.url)}" target="_blank" rel="noopener" data-fk="${esc(r.name)}:open" aria-label="Open ${P2} in a new tab" title="Open in a new tab">${ico("external", 16)}</a>` : `<span class="ac-ab ghost" aria-hidden="true"></span>`;
@@ -124,9 +136,10 @@
       <td class="c-st"><span class="badge ${s[1]}">${s[0]}</span>${r.state === "stopped" && r.enabled ? `<span class="ac-sub warnc" title="Set to start at boot, but not running">should be running</span>` : ""}</td>
       <td class="c-ver"><span class="ac-ver">${r.version ? `<code>${esc(verText(r.version))}</code>` : `<span class="muted" title="The update check doesn't follow this app's version">–</span>`}${upd}</span></td>
       <td class="c-addr">${addrHTML(r)}</td>
+      <td class="c-up">${upHTML(r)}</td>
       <td class="c-use">${useHTML(r)}</td>
       <td class="c-act">${actHTML(r)}</td></tr>
-      ${open ? `<tr class="ac-detail" id="${id}"><td colspan="7">${detailHTML(r)}</td></tr>` : ""}`;
+      ${open ? `<tr class="ac-detail" id="${id}"><td colspan="8">${detailHTML(r)}</td></tr>` : ""}`;
   }
 
   /* expanded row: last 24 hours, what the service uses, the service itself, updates */
@@ -137,7 +150,7 @@
   }
   function detailHTML(r) {
     const u = r.uptime, s = STATE[r.state] || STATE.unknown;
-    const pct = u && u.pct != null ? (u.pct >= 99.995 ? "100%" : u.pct.toFixed(u.pct >= 99 ? 2 : 1) + "%") : "–";
+    const pct = u ? pctText(u.pct) : "–";
     const strip = u && u.hours && u.hours.length ? `<span class="up-strip ac-strip" data-app="${esc(r.name)}" role="img" aria-label="${esc(r.pretty)}: ${pct} up in the last 24 hours">${u.hours.map((c, i) => `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>
       <div class="ac-strip-x" aria-hidden="true"><span>24 h ago</span><span>now</span></div>` : `<p class="ac-fine">No samples yet: the panel checks every minute, and the strip fills in over a day.</p>`;
     const since = r.since ? `${fmt.time(r.since, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} <span class="muted">(${esc(fmt.agoTs(r.since))})</span>` : "–";
@@ -169,11 +182,11 @@
   function paintControl() {
     const d = st.data; if (!d || !st.el) return;
     const sm = d.summary || {};
-    st.sub.applications = `${sm.installed || 0} installed · ${sm.running || 0} running · ${(sm.stopped || 0) + (sm.failed || 0)} stopped${sm.failed ? ` (${sm.failed} failed)` : ""}${sm.updates ? ` · ${sm.updates} update${sm.updates === 1 ? "" : "s"}` : ""}`;
+    st.sub.applications = `${sm.installed || 0} installed · ${sm.running || 0} running · ${(sm.stopped || 0) + (sm.failed || 0)} stopped${sm.failed ? ` (${sm.failed} failed)` : ""}${sm.updates ? ` · ${sm.updates} update${sm.updates === 1 ? "" : "s"}` : ""}${sm.below99 ? ` · ${sm.below99} up less than 99% of the last 24 h` : ""}`;
     paintSub(); paintFilters(d.counts); paintSortHeads();
     const fk = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk;
     const body = q("#acRows");
-    body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="7">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see the Packages tab.")}</td></tr>`;
+    body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="8">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see the Packages tab.")}</td></tr>`;
     if (fk) { const el = body.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (el) el.focus({ preventScroll: true }); }
     const a = d.total ? (d.page - 1) * d.per + 1 : 0, b = Math.min(d.page * d.per, d.total);
     q("#acFoot").innerHTML = `<span class="ac-show" role="status">Showing <b>${a}–${b}</b> of <b>${d.total}</b> ${d.total === 1 ? "app" : "apps"}</span>
@@ -200,7 +213,7 @@
       if (!st.firstCpu) { st.firstCpu = true; st.timer = setTimeout(load, 4600); return; }
     } catch (e) {
       if (my !== st.seq) return;
-      if (!st.data) q("#acRows").innerHTML = `<tr><td colspan="7">${ui.empty("Couldn't load the apps: " + e.message)}</td></tr>`;
+      if (!st.data) q("#acRows").innerHTML = `<tr><td colspan="8">${ui.empty("Couldn't load the apps: " + e.message)}</td></tr>`;
       else S.toast("Couldn't refresh the apps: " + e.message);
     }
     if (st.shown && st.tab === "applications") st.timer = setTimeout(load, soon || (document.hidden ? 60000 : 10000));
@@ -417,7 +430,7 @@
     // the uptime strip: what each hour was
     const HR = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric" });
     rows.addEventListener("pointermove", (e) => {
-      const cell = e.target.closest(".ac-strip .uc"); if (!cell) { S.tip.hide(); return; }
+      const cell = e.target.closest(".ac-strip .uc, .ac-mini .uc"); if (!cell) { S.tip.hide(); return; }
       const r = rowOf(cell.parentElement.dataset.app); if (!r || !r.uptime) return;
       const i = +cell.dataset.h, c = r.uptime.hours[i], start = Math.floor(Date.now() / 3600000) * 3600 - (23 - i) * 3600;
       const what = !c ? "No data (the panel wasn't running)" : !c.expected ? "Stopped and disabled on purpose" : `Running ${c.up} of ${c.expected} minutes checked`;

@@ -1984,46 +1984,6 @@
      The Dashboard's Downloads tab (page-apps.js) draws it from the bus. */
   async function loadMedia() { bus.emit("media", await getJSON(S.api.media)); }
 
-  /* ============================================================ app uptime (24 h) */
-  let uptimeData = null;
-  const HR = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric" });
-  const prettyApp = (n) => ((S.apps || []).find((p) => p.name === n) || {}).pretty_name || n;
-  function cellClass(c) {
-    if (!c || !c.expected) return "off";
-    const r = c.up / c.expected;
-    return r >= 0.999 ? "ok" : r >= 0.5 ? "part" : "down";
-  }
-  async function loadUptime() {
-    const d = await getJSON(S.api.uptime);
-    uptimeData = d;
-    const card = $("uptimeCard");
-    if (!d.apps || !d.apps.length) { card.hidden = true; return; }
-    card.hidden = false;
-    const sampled = d.panel_samples.reduce((a, b) => a + b, 0);
-    $("uptimeNote").textContent = sampled < 60 ? "Collecting — the strips fill in over the next 24 hours" : "Last 24 hours · checked every minute";
-    $("uptimeGrid").innerHTML = d.apps.map((a, ai) => {
-      const pct = a.pct == null ? "–" : a.pct >= 99.995 ? "100%" : a.pct.toFixed(a.pct >= 99 ? 2 : 1) + "%";
-      const nowCls = a.now === "up" ? "on" : a.now === "down" ? "off" : "";
-      return `<div class="up-row" data-a="${ai}">
-        <span class="up-name"><i class="side-dot ${nowCls}" aria-hidden="true"></i>${esc(prettyApp(a.name))}</span>
-        <span class="up-strip" role="img" aria-label="${esc(prettyApp(a.name))}: ${esc(pct)} up in the last 24 hours">${a.hours.map((c, i) =>
-          `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>
-        <b class="up-pct${a.pct != null && a.pct < 99 ? " warn" : ""}">${pct}</b></div>`;
-    }).join("");
-  }
-  if (S.admin && $("uptimeGrid")) {
-    $("uptimeGrid").addEventListener("pointermove", (e) => {
-      const cell = e.target.closest(".uc"), row = e.target.closest(".up-row");
-      if (!cell || !row || !uptimeData) return hideTip();
-      const a = uptimeData.apps[+row.dataset.a], i = +cell.dataset.h, c = a.hours[i];
-      const t0 = new Date((uptimeData.start + i * 3600) * 1000), t1 = new Date(t0.getTime() + 3600000);
-      const what = !c ? "No data (panel wasn't running)" : !c.expected ? "Stopped and disabled on purpose"
-        : `Running ${c.up} of ${c.expected} minutes checked`;
-      showTip(`<div class="t-title">${esc(prettyApp(a.name))} · ${HR.format(t0)} – ${HOUR.format(t1)}</div><div class="t-row"><span>${esc(what)}</span></div>`, e.clientX, e.clientY);
-    });
-    $("uptimeGrid").addEventListener("pointerleave", hideTip);
-  }
-
   /* ============================================================ loops */
   // Loops slow down 5x in a hidden tab. Coming back runs each slowed loop at once instead of leaving the
   // page up to 25 minutes stale.
@@ -2056,7 +2016,6 @@
     every(300000, loadPlace);
     if (store.get("wxMode", "server") === "device") setTimeout(() => deviceWeather(false), 400);
     every(600000, () => store.get("wxMode", "server") === "device" ? deviceWeather(false) : null);
-    every(60000, loadUptime);
     every(60000, loadMedia);
     every(30000, loadHealth);
     setTimeout(() => { if (!specsData) loadSpecs(); }, 1500);   // the inventory, the speed test's port speed, diagnostics
