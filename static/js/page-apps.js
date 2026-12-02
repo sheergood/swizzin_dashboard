@@ -2,7 +2,7 @@
    - Applications: every installed app (state, version, address, what its service uses, its last 24 hours, start /
      stop / restart, start at boot), filtered, searched, sorted and paged by the server;
    - Downloads: what Sonarr and Radarr are downloading, and what's coming in the next 7 days;
-   - Packages: every app swizzin can install, with the command.
+   - Install apps (id "packages"): every app swizzin can install, with the command.
    Data: /api/apps/overview and /api/apps/catalogue (core/appdash.py), asked for only while their tab is open; the
    media queue from what glass.js already loads (SWZ.bus "media"). Actions go through /apps/service
    (panel-systemctl). For page-dashboard.js: SWZ.appControl = { card(), show(arg), hide(), commands() }. */
@@ -39,7 +39,7 @@
   const TABS = [
     { id: "applications", title: "Applications", icon: "sliders", hint: "start, stop and restart your apps" },
     { id: "downloads", title: "Downloads", icon: "download", hint: "Sonarr and Radarr's queues and calendars" },
-    { id: "packages", title: "Packages", icon: "box", hint: "every app swizzin can install" },
+    { id: "packages", title: "Install apps", icon: "box", hint: "every app swizzin can install, with its command" },
   ];
   const FILTERS = ["all", "running", "stopped", "updates"];
   { const t = store.get("apps.tab", ""); st.tab = t === "control" ? "applications" : TABS.some((x) => x.id === t) ? t : "applications"; }
@@ -186,7 +186,7 @@
     paintSub(); paintFilters(d.counts); paintSortHeads();
     const fk = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk;
     const body = q("#acRows");
-    body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="8">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see the Packages tab.")}</td></tr>`;
+    body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="8">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see the Install apps tab.")}</td></tr>`;
     if (fk) { const el = body.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (el) el.focus({ preventScroll: true }); }
     const a = d.total ? (d.page - 1) * d.per + 1 : 0, b = Math.min(d.page * d.per, d.total);
     q("#acFoot").innerHTML = `<span class="ac-show" role="status">Showing <b>${a}–${b}</b> of <b>${d.total}</b> ${d.total === 1 ? "app" : "apps"}</span>
@@ -219,7 +219,8 @@
     if (st.shown && st.tab === "applications") st.timer = setTimeout(load, soon || (document.hidden ? 60000 : 10000));
   }
 
-  /* start / stop / restart / start at boot: /apps/service (panel-systemctl), as Ctrl+K does */
+  /* start / stop / restart / start at boot: /apps/service (panel-systemctl); Ctrl+K's Start, Stop and Restart
+     (commands() below) come here too, so they ask and behave the same as the row's buttons */
   const VERB = {
     start: ["Start", "started", "It starts now; it'll be up in a few seconds."],
     stop: ["Stop", "stopped", "It stops until you start it again (or the server restarts, if it starts at boot). Anyone using it is cut off."],
@@ -256,9 +257,22 @@
     catch (e) { S.toast(`Couldn't ${verb.toLowerCase()} ${r.pretty}: ${e.message}`, "crit"); }
     delete st.busy[r.name];
     load(4000);
+    if (S.reloadStatus) setTimeout(S.reloadStatus, 1500);
     return done;
   }
   const rowOf = (name) => st.data && st.data.rows.find((r) => r.name === name);
+  // Ctrl+K: Start / Stop / Restart each app with a service, from the status glass.js checks every 10 seconds
+  function appCommands() {
+    const list = (bus.last("status") || {}).data || [], on = {};
+    list.forEach((x) => { on[x.name] = x; });
+    return (S.apps || []).filter((a) => a.systemd && on[a.name]).sort((a, b) => (a.pretty_name || a.name).localeCompare(b.pretty_name || b.name)).reduce((out, a) => {
+      const run = !!on[a.name].active, nm = a.pretty_name || a.name, r = () => rowOf(a.name) || { name: a.name, pretty: nm };
+      const cmd = (fn, hint) => ({ group: "Services", label: `${VERB[fn][0]} ${nm}`, hint, run() { act(r(), fn); } });
+      if (run) out.push(cmd("restart", "running · asks first"), cmd("stop", "until you start it again · asks first"));
+      else out.push(cmd("start", "stopped · asks first"));
+      return out;
+    }, []);
+  }
 
   /* ============================================================ Downloads tab (the *arr queues glass.js loads) */
   const ARRN = { sonarr: "Sonarr", radarr: "Radarr" };
@@ -294,7 +308,7 @@
       q("#acMediaLinks").innerHTML = "";
       why.innerHTML = d.reason === "not-configured"
         ? ui.empty("The panel reads Sonarr and Radarr's queues with the API keys swizzin shares with it. Run box update on the server to set that up.")
-        : `<div class="empty">Neither Sonarr nor Radarr is installed. Install one (see <button type="button" class="ac-link" data-tab-go="packages">Packages</button>) to see downloads and upcoming episodes here.</div>`;
+        : `<div class="empty">Neither Sonarr nor Radarr is installed. Install one (see <button type="button" class="ac-link" data-tab-go="packages">Install apps</button>) to see downloads and upcoming episodes here.</div>`;
       paintSub(); return;
     }
     const bad = d.apps.filter((a) => !a.ok);
@@ -326,7 +340,7 @@
     }).join("") : `<div class="empty">Nothing scheduled this week</div>`;
   }
 
-  /* ============================================================ Packages tab */
+  /* ============================================================ Install apps tab (id "packages") */
   function pkgPanelHTML() {
     return `<div class="ac-howto">${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>. swizzin sets it up behind nginx with your login, and it appears under Applications and in Apps. <code>sudo box remove &lt;app&gt;</code> takes it off again.</p></div>
       <div class="ac-bar"><div class="ac-filters" role="group" aria-label="Show" id="acPkgF"></div>
@@ -361,7 +375,7 @@
   }
 
   /* ============================================================ the card */
-  const INFO = "Applications: every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl. Downloads: Sonarr and Radarr's queues and calendars. Packages: every app swizzin can install (swizzin leaves a /install/.<app>.lock for each); installing needs root, so it's done in a terminal on the server.";
+  const INFO = "Applications: every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl. Downloads: Sonarr and Radarr's queues and calendars. Install apps: every app swizzin can install (swizzin leaves a /install/.<app>.lock for each); installing needs root, so it's done in a terminal on the server.";
   function cardHTML() {
     return `<div class="card-head"><div class="ch-main"><h2 id="acCtl-h"><span class="ch-ico tone-violet">${ico("sliders", 16)}</span><span class="ch-title">Application Control</span>${ui.info(INFO, "Application Control")}</h2><p class="muted ch-sub" id="acCtlSub" aria-live="off">Loading…</p></div>
         <div class="card-tools"><div class="ac-tabs" role="tablist" aria-label="Application Control">${TABS.map((t) =>
@@ -473,7 +487,7 @@
     commands: () => TABS.map((t) => ({ label: `Go to Dashboard: ${t.title}`, hint: t.hint, run() { S.go("dashboard", { arg: t.id }); } })).concat([
       { label: "Show stopped apps", hint: "Dashboard · Applications", run() { S.go("dashboard", { arg: "stopped" }); } },
       { label: "Show apps with updates", hint: "Dashboard · Applications", run() { S.go("dashboard", { arg: "updates" }); } },
-      { label: "Install an app", hint: "Dashboard · Packages", run() { S.go("dashboard", { arg: "packages" }); } },
-    ]),
+      { label: "Install an app", hint: "Dashboard · Install apps", run() { S.go("dashboard", { arg: "packages" }); } },
+    ]).concat(appCommands()),
   };
 })();

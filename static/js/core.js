@@ -336,6 +336,12 @@
     },
     groupOf: (id) => groups.find((g) => byId[id] && g.id === byId[id].group) || null,
     title: (id) => { const r = registry.resolve(id); return r ? byId[r].title : id; },
+    // the words on a link to an address: the page's title, or "Applications" for Application Control's tab (the
+    // Dashboard's card), so Needs attention, the Alerts bell and Ctrl+K name the same place the same way
+    linkTitle(addr) {
+      const t = registry.target(addr); if (!t) return String(addr || "");
+      return t.id === "dashboard" && String(t.arg || "").split("/")[0] === "applications" ? "Applications" : byId[t.id].title;
+    },
     /* tabs of a tabbed page (Network, Diagnostics): any script may add one, the page draws them with tabbed()
        SWZ.pages.tab("network", {id, title, order, render(el), onShow(el, arg), onHide(el), commands()}) */
     tab(pageId, t) {

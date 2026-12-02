@@ -1111,7 +1111,7 @@
   const go = (id, opt) => S.go(id, opt);
   const onSection = (id, fn) => P.onShow(id, fn);
   // a page's name for links; "services" (an app is down) lands on the Dashboard's Applications tab: say so
-  const secName = (id) => { const t = P.target(id); return t && t.id === "dashboard" && t.arg === "applications" ? "Applications" : P.title(id); };
+  const secName = (id) => P.linkTitle(id);
   bus.on("page", () => { closePop(); hideTip(); });
 
   function sideDots() {
@@ -1211,6 +1211,7 @@
     renderApps();
     sideDots();
   }
+  S.reloadStatus = loadStatus;             // Application Control after a start / stop from Ctrl+K
 
   async function service(app, fn) {
     const r = await fetch(S.api.service, {
@@ -1831,7 +1832,9 @@
     const out = [];
     const add = (group, label, run, extra) => out.push(Object.assign({ group, label, run, keys: label.toLowerCase() }, extra || {}));
     apps.filter((a) => a.url).forEach((a) => add("Apps", `Open ${a.pretty_name}`, () => window.open(a.url, "_blank", "noopener"), { hint: a.url }));
-    apps.filter((a) => a.systemd && statusMap[a.name]).forEach((a) => {
+    // a shared server's other users: their apps card's start / stop (an admin's come from Application Control,
+    // page-apps.js, with the same confirm and the same meaning as its rows)
+    if (!S.admin) apps.filter((a) => a.systemd && statusMap[a.name]).forEach((a) => {
       const st = statusMap[a.name], doIt = (fn, done) => async () => {
         try { await service(a.name, fn); toast(`${done} ${a.pretty_name}`); } catch (err) { toast(`${a.pretty_name}: ${err.message}`); }
         setTimeout(loadStatus, 1500);
