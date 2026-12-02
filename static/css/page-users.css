@@ -7,3 +7,4 @@
 #usDashCard .card-tools, #usSysCard .card-tools { flex: 0 1 300px; }
 #usDashCard .sy-search, #usSysCard .sy-search { max-width: none; }
 @media (max-width: 640px) { #usDashCard .card-tools, #usSysCard .card-tools { flex: 1 1 100%; } }
+#usDash td .sy-dot { margin-right: 7px; vertical-align: 1px; }
