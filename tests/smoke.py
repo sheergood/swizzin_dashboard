@@ -41,7 +41,8 @@ for path, needs_auth in [("/login", False), ("/", True), ("/classic", True), ("/
                          ("/api/apps/overview?filter=../../x&per=abc", True), ("/api/apps/catalogue", True), ("/api/streaming", True),
                          ("/api/streaming?history=1", True), ("/api/streaming?history=1&days=abc", True),
                          ("/api/f2b", True), ("/api/f2b?range=24h&tz=330", True), ("/api/f2b?range=30d", True), ("/api/f2b/active", True),
-                         ("/api/f2b/active?q=198.51&page=2&per=25", True), ("/api/f2b/top?range=7d&q=sshd&cc=CN,RU", True), ("/api/f2b/ignore", True)]:
+                         ("/api/f2b/active?q=198.51&page=2&per=25", True), ("/api/f2b/top?range=7d&q=sshd&cc=CN,RU", True), ("/api/f2b/ignore", True),
+                         ("/api/box", True), ("/api/box/plan?action=install&app=sonarr", True), ("/api/box/plan?action=x&app=../y", True)]:
     r = client.get(path, headers=auth if needs_auth else {})
     ok = r.status_code == 200
     print("{:4} {}".format(r.status_code, path))
@@ -197,6 +198,18 @@ r = client.post("/api/f2b/action", headers=dict(xhr, **{"X-Real-IP": "203.0.113.
 checks.append(("POST /api/f2b/action refuses your own address", (r.get_json().get("ok"), "lock you out" in (r.get_json().get("error") or "")), (False, True)))
 r = client.post("/api/f2b/action", headers=xhr, json={"action": "flush"})
 checks.append(("POST /api/f2b/action unknown action", (r.status_code, r.get_json().get("status")), (200, 400)))
+# installs and removals: only from our own XHR, admin only; without the helper they say why and start nothing
+checks.append(("POST /api/box/action without XHR", client.post("/api/box/action", headers=auth, json={"action": "install", "app": "sonarr"}).status_code, 403))
+checks.append(("POST /api/box/action without auth", client.post("/api/box/action", json={"action": "install"}).status_code in (401, 302), True))
+r = client.post("/api/box/action", headers=xhr, json={"action": "format", "app": "sonarr"})
+checks.append(("POST /api/box/action unknown action", r.status_code, 400))
+r = client.post("/api/box/action", headers=xhr, json={"action": "install", "app": "../../etc"})
+checks.append(("POST /api/box/action bad app refused", (r.get_json().get("ok"), r.get_json().get("job")), (False, None)))
+r = client.get("/api/box/log?id=../../etc/passwd", headers=auth)
+checks.append(("GET /api/box/log bad id", r.status_code, 404))
+r = client.get("/api/box", headers=auth).get_json()
+checks.append(("GET /api/box shape", sorted(k for k in r if k in ("available", "apps", "jobs", "current", "copies", "keep_days")),
+               ["apps", "available", "copies", "current", "jobs", "keep_days"]))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

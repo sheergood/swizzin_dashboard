@@ -930,6 +930,68 @@ def api_f2b_action(user):
     return body, 200
 
 
+# --- Install and remove apps (Application Control: Install apps, each app's Remove) ---
+import core.boxjobs as boxjobs
+
+
+@app.route('/api/box')
+@htpasswd.required
+@_api
+def api_box(user):
+    """Installs and removals (core/boxjobs.py): the catalogue (what the panel can install, its options and why
+    not), the recent jobs and the running one, and the settings kept from removed apps."""
+    return boxjobs.status(app.config)
+
+
+@app.route('/api/box/plan')
+@htpasswd.required
+@_api
+def api_box_plan(user):
+    """?action=install|remove&app=X: what's missing first, what conflicts, what a removal keeps."""
+    a = flask.request.args
+    d, why = boxjobs.plan(app.config, a.get('action') or '', (a.get('app') or '')[:30])
+    return d if d else {"error": why or "bad request"}
+
+
+@app.route('/api/box/log')
+@htpasswd.required
+@_api
+def api_box_log(user):
+    """?id=<job>&offset=<bytes>: the job's output from that point, its state, and the next offset."""
+    a = flask.request.args
+    jid = (a.get('id') or '')[:80]
+    try:
+        off = int(a.get('offset') or 0)
+    except ValueError:
+        off = 0
+    text, nxt = boxjobs.log_chunk(app.config, jid, off)
+    job = next((j for j in boxjobs.jobs(app.config) if j["id"] == jid), None)
+    if text is None or job is None:
+        return {"error": "no such job"}, 404
+    return {"text": text, "offset": nxt, "job": job}
+
+
+@app.route('/api/box/action', methods=['POST'])
+@htpasswd.required
+@_api
+def api_box_action(user):
+    """{action: install|remove|cancel|restore|discard, app, options: {version, source, claim, replace}, copy}."""
+    if not _same_site_xhr():
+        return {"error": "forbidden"}, 403
+    data = flask.request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    action = data.get('action')
+    if action not in boxjobs.ACTIONS:
+        return {"error": "unknown action"}, 400
+    ok, msg, jid = boxjobs.act(app.config, user, action, str(data.get('app') or '')[:30] or None,
+                               data.get('options'), str(data.get('copy') or '')[:80] or None)
+    app.logger.warning("app %s %s by %s: %s", action, data.get('app') or data.get('copy') or '', user, msg)
+    if ok and action in ("install", "remove", "restore"):
+        appdash.invalidate()
+    out = boxjobs.status(app.config)
+    out.update(ok=ok, message=msg, job=jid)
+    return out
+
 def _uptime_loop():
     """Once a minute: which installed apps are running (for the 24-hour uptime strips)."""
     while True:

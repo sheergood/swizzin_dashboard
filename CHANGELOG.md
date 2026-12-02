@@ -3,6 +3,45 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-46] — Dec 2 2026
+
+Needs swizzin sheergood-30 on the server (`box update`). Until then, Install apps shows each app's command as before
+and says to run `box update`.
+
+### Added
+- **Install apps from the panel.** Application Control's **Install apps** tab has an **Install** button for every
+  app swizzin's installer can set up without a terminal: 49 of them, including Sonarr, Radarr, Prowlarr, Jackett,
+  autobrr, SABnzbd, Plex, Jellyfin and Emby.
+  - **Choices in the dialog:** the dialog asks for anything the installer would otherwise ask: qBittorrent, Deluge or
+    rTorrent's version, where Transmission comes from, an optional Plex claim token, and whether to disable a media
+    app that can't run next to it.
+  - **Needs:** an app that needs another one first says so (ruTorrent needs rTorrent and nginx).
+  - **Over SSH:** apps whose installer asks things only a terminal can answer (Let's Encrypt, Nextcloud, quota, …)
+    keep their `box install` command and say why.
+- **Remove apps from the panel.**
+  - **Where:** an app under Applications has **Remove** in its expanded row. Other installed apps have it on their
+    catalogue card, so each app has one Remove.
+  - **The dialog:** you type the app's name to confirm. It lists what goes (the program, its service and web address,
+    and anything that needs it, such as ruTorrent with rTorrent) and what stays (your downloads and media).
+- **Removed apps' settings are kept for 14 days.** Before swizzin's remove script runs, the app's settings and data
+  are kept on the server.
+  - **Put back:** after installing it again, **Put back** restores them: from the job's result, or from **Settings
+    kept from removed apps** on the Install apps tab, which also has **Delete now**.
+  - **Where they're kept:** the copy uses hard links on the same disk, so it takes no extra space while the app's own
+    files are still there.
+- **Follow it live.** An install or removal runs on the server as its own job, one at a time, and keeps going if you
+  close the page or the panel restarts.
+  - **The console:** above Application Control's tabs, visible from every tab, it shows what swizzin's script prints
+    as it goes, with **Cancel** while it runs and the result after. Coming back to the page picks up a running job.
+  - **Cancel:** stops the job, and any package change it cut short is finished, so apt keeps working.
+- Every install, removal, cancel, put-back and delete is recorded in the panel's audit log with who did it.
+
+### For developers
+- `core/boxjobs.py` reads the helper `sudo -n /etc/swizzin/scripts/panel-box` and its state in `/var/lib/swizzin/box`.
+  - **Routes:** `/api/box`, `/api/box/plan`, `/api/box/log` and `POST /api/box/action` (admin only, same-site XHR).
+  - **Plex claim token:** sent to the helper on stdin, never on its command line.
+- The shared confirm dialog can hold a form: `read(dialog)` returns its values.
+
 ## [sheergood-45] — Dec 2 2026
 
 ### Fixed

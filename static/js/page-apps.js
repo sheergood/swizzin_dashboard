@@ -31,6 +31,7 @@
     flt: "all", q: "", sort: store.get("apps.sort", "name"), desc: store.get("apps.desc", "0") === "1", page: 1,
     per: +store.get("apps.per", "10") || 10, open: new Set(), reveal: new Set(), busy: {},
     cat: null, pkg: { flt: "all", q: "", cat: "all" },
+    box: null, job: null, jobTimer: 0, jobClosed: store.get("apps.jobClosed", ""),
   };
   const q = (sel) => st.el && st.el.querySelector(sel);
   // the app's picture, or its first letter when the panel has none (has = false: don't ask for a missing file)
@@ -173,7 +174,8 @@
         ["State", `${esc(s[0])}${r.sub && r.sub !== "running" && r.sub !== "dead" ? ` <span class="muted">(${esc(r.sub)})</span>` : ""}`],
         [r.state === "running" ? "Running since" : "Stopped since", since, "When systemd last started (or stopped) the service: the last restart."],
         ["Restarted by systemd", r.restarts != null ? fmt.num(r.restarts) : "–", "How often systemd restarted the service by itself after it stopped unexpectedly, since it was last started by hand or the server booted."],
-      ])}${r.controllable ? `<label class="ac-boot"><span>Start at boot</span><span class="switch"><input type="checkbox" data-a="boot" data-fk="${esc(r.name)}:boot"${r.enabled ? " checked" : ""} aria-label="Start ${esc(r.pretty)} at boot"><i></i></span></label>` : ""}</div>
+      ])}${r.controllable ? `<label class="ac-boot"><span>Start at boot</span><span class="switch"><input type="checkbox" data-a="boot" data-fk="${esc(r.name)}:boot"${r.enabled ? " checked" : ""} aria-label="Start ${esc(r.pretty)} at boot"><i></i></span></label>` : ""}
+        ${removeHTML(r.name, r.pretty)}</div>
       <div class="ac-det-b"><div class="ac-det-h">Updates</div>${verRow ? ui.kv(verRow) : `<p class="ac-fine">swizzin's update check doesn't follow this app. <code>box update</code> keeps swizzin's own scripts current; the app updates itself or with its packages.</p>`}
         <a class="ac-link" href="#/updates">Open in Updates <span aria-hidden="true">›</span></a></div>
     </div>`;
@@ -342,7 +344,8 @@
 
   /* ============================================================ Install apps tab (id "packages") */
   function pkgPanelHTML() {
-    return `<div class="ac-howto">${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>. swizzin sets it up behind nginx with your login, and it appears under Applications and in Apps. <code>sudo box remove &lt;app&gt;</code> takes it off again.</p></div>
+    return `<div class="ac-howto" id="acPkgHow">${icon("info", 16)}<p>Checking whether apps can be installed from here…</p></div>
+      <div class="ac-kept" id="acKept" hidden></div>
       <div class="ac-bar"><div class="ac-filters" role="group" aria-label="Show" id="acPkgF"></div>
         <div class="ac-tools"><label class="ac-catpick">Category <select id="acPkgCat"><option value="all">All categories</option></select></label>
         <label class="sr" for="acPkgSearch">Search the catalogue</label><input class="search" id="acPkgSearch" type="search" placeholder="Search apps…" autocomplete="off"></div></div>
@@ -357,6 +360,9 @@
   }
   function paintPkgs() {
     const c = st.cat; if (!c || !st.el) return;
+    // the helper's answer is the fresher one (it's read again after every install and removal)
+    if (st.box && st.box.available) c.apps.forEach((a) => { const bx = st.box.apps[a.name]; if (bx) a.installed = bx.installed; });
+    c.installed = c.apps.filter((a) => a.installed).length; c.available = c.apps.length - c.installed;
     const f = st.pkg, qq = f.q.toLowerCase();
     const inCat = c.apps.filter((a) => (f.cat === "all" || a.category === f.cat) && (!qq || (a.name + " " + a.pretty + " " + a.desc + " " + a.category_label).toLowerCase().includes(qq)));
     const n = { all: inCat.length, installed: inCat.filter((a) => a.installed).length, available: inCat.filter((a) => !a.installed).length };
@@ -369,17 +375,244 @@
       <div class="ac-pk-top">${iconBox("app-icon ac-ico", a.pretty, a.name, a.icon)}<div class="ac-pk-t"><b>${esc(a.pretty)}</b><span class="ac-cat cat-${esc(a.category)}">${esc(a.category_label)}</span></div>
         ${a.installed ? `<span class="badge good">Installed</span>` : `<span class="badge">Available</span>`}</div>
       <p class="ac-pk-d">${esc(a.desc || "")}</p>
-      ${a.installed ? `<div class="ac-pk-row">${a.url ? `<a class="ac-link" href="${esc(a.url)}" target="_blank" rel="noopener">Open ${ico("external", 13)}</a>` : ""}${(S.apps || []).some((x) => x.name === a.name) ? `<button type="button" class="ac-link" data-manage="${esc(a.name)}">In Applications <span aria-hidden="true">›</span></button>` : `<span class="ac-fine">Part of the server's setup</span>`}</div>`
-        : `<div class="ac-cmd"><code>${esc(a.command)}</code><button type="button" class="ac-ib" data-copy="${esc(a.command)}" aria-label="Copy: ${esc(a.command)}" title="Copy the command">${icon("copy", 15)}</button></div>`}
+      ${pkgActions(a)}
     </div>`).join("") : ui.empty(qq ? `Nothing in the catalogue matches “${f.q}”.` : "Nothing here.");
+    paintHow();
+  }
+
+  /* ============================================================ installs and removals (swizzin's panel-box)
+     /api/box: what the panel can install (and why not), the jobs, the settings kept from removed apps.
+     A job's output follows live in the console above the tabs (#acJob), from every tab. */
+  // the versions the installers offer; compiled ones take 15–40 minutes, the distribution's package a minute
+  const REPO = "Distribution package (quick, older)";
+  const BOXV = { qbittorrent: { latest: "Newest release (compiled)", repo: REPO, "5.1": "5.1 (compiled)", "5.0": "5.0 (compiled)", "4.6": "4.6 (compiled)", "4.5": "4.5 (compiled)" },
+    deluge: { "2.2.x": "2.2 (compiled)", "2.1.x": "2.1 (compiled)", "2.0.x": "2.0 (compiled)", repo: REPO },
+    rtorrent: { "0.15.5": "0.15.5 (compiled)", "0.15.3": "0.15.3 (compiled)", "0.15.1": "0.15.1 (compiled)", "0.10.0": "0.10.0 (compiled)", "0.9.8": "0.9.8 (compiled)", repo: REPO },
+    transmission: { Repo: "Distribution package", PPA: "Transmission's PPA (Ubuntu only)" } };
+  const JOBST = { queued: ["Starting", "info"], running: ["Running", "info"], done: ["Done", "good"], failed: ["Failed", "crit"],
+    cancelled: ["Cancelled", "warn"], interrupted: ["Interrupted", "warn"], unknown: ["Unknown", ""] };
+  const DT = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const pretty = (n) => ((st.cat && st.cat.apps.find((a) => a.name === n)) || (S.apps || []).find((a) => a.name === n) || {}).pretty
+    || ((S.apps || []).find((a) => a.name === n) || {}).pretty_name || (n ? n.charAt(0).toUpperCase() + n.slice(1) : "");
+  const boxApp = (n) => st.box && st.box.available && st.box.apps[n];
+  const running = () => !!(st.box && st.box.current) || !!(st.job && st.job.job && ["queued", "running"].includes(st.job.job.state));
+
+  async function loadBox() {
+    try { st.box = await S.getJSON(S.url("api/box")); }
+    catch (e) { st.box = { available: false, why: "Couldn't ask the server: " + e.message, apps: {}, jobs: [], copies: [] }; }
+    afterBox();
+  }
+  function afterBox() {
+    const b = st.box; if (!b) return;
+    // follow a job that runs (started here, from another tab, or by someone else), or show the last one until closed
+    const cur = b.current || (b.jobs || [])[0];
+    if (cur && (!st.job || st.job.id !== cur.id) && (b.current || cur.id !== st.jobClosed)) track(cur.id);
+    paintKept(); if (st.cat) paintPkgs(); else paintHow();
+    if (st.data) paintControl();
+    if (st.job && st.job.job) paintJob("");          // e.g. "Put back its settings" once the new install shows
+  }
+  function paintHow() {
+    const e = q("#acPkgHow"); if (!e || !st.box) return;
+    const b = st.box;
+    e.innerHTML = b.available
+      ? `${icon("info", 16)}<p><b>Install</b> runs swizzin's own installer on the server (<code>box install</code>) and shows what it does as it goes; the app appears under Applications when it's done. One install or removal runs at a time. An app whose installer asks questions only a terminal can answer shows its command instead: run it over SSH. Removing an app keeps its settings for ${b.keep_days} days, so installing it again can bring them back.</p>`
+      : `${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>; <code>sudo box remove &lt;app&gt;</code> takes it off again. ${b.why ? `<span class="warnc">${esc(b.why)}</span> to install and remove apps from here.` : ""}</p>`;
+  }
+  function pkgActions(a) {
+    const bx = boxApp(a.name), inApps = (S.apps || []).some((x) => x.name === a.name);
+    if (a.installed) {
+      return `<div class="ac-pk-row">${a.url ? `<a class="ac-link" href="${esc(a.url)}" target="_blank" rel="noopener">Open ${ico("external", 13)}</a>` : ""}${inApps
+        ? `<button type="button" class="ac-link" data-manage="${esc(a.name)}">In Applications <span aria-hidden="true">›</span></button>`
+        : bx && bx.remove ? `<button type="button" class="ac-link dangerc" data-rm="${esc(a.name)}">Remove…</button>` : `<span class="ac-fine">Part of the server's setup</span>`}</div>`;
+    }
+    if (bx && bx.install) {
+      const busy = running();
+      return `<div class="ac-pk-row"><button type="button" class="ac-go" data-inst="${esc(a.name)}"${busy ? ` disabled title="Another install or removal is running"` : ""}>${icon("download", 15)}<span>Install</span></button>
+        ${bx.needs && bx.needs.length ? `<span class="ac-fine">Needs ${esc(bx.needs.map(pretty).join(" and "))}</span>` : ""}</div>`;
+    }
+    const cmd = a.command || "sudo box install " + a.name;
+    return `<div class="ac-cmd"${bx && bx.why ? ` title="${esc(bx.why)}"` : ""}><code>${esc(cmd)}</code><button type="button" class="ac-ib" data-copy="${esc(cmd)}" aria-label="Copy: ${esc(cmd)}" title="Copy the command">${icon("copy", 15)}</button></div>
+      ${bx && bx.why ? `<span class="ac-fine">Over SSH: ${esc(bx.why.replace(/:\s*run box install.*$/i, "").replace(/^Its installer /, "its installer "))}</span>` : ""}`;
+  }
+  function removeHTML(name, prettyName) {
+    const bx = boxApp(name);
+    if (!st.box || !st.box.available) return "";
+    if (!bx || !bx.remove) return `<p class="ac-fine">Remove it with <code>sudo box remove ${esc(name)}</code> over SSH${bx && bx.why ? ` (${esc(bx.why.replace(/:.*$/, "").toLowerCase())})` : ""}.</p>`;
+    return `<button type="button" class="ac-link dangerc ac-rm" data-a="remove" data-fk="${esc(name)}:remove"${running() ? ` disabled title="Another install or removal is running"` : ""}>Remove ${esc(prettyName)}…</button>`;
+  }
+
+  /* the install dialog: what it needs, its options, what it will do */
+  async function openInstall(name) {
+    let plan;
+    try { plan = await S.getJSON(S.url(`api/box/plan?action=install&app=${encodeURIComponent(name)}`)); }
+    catch (e) { S.toast(`Couldn't check ${pretty(name)}: ${e.message}`, "crit"); return; }
+    const P2 = esc(pretty(name)), bx = boxApp(name) || {}, o = bx.options || {};
+    if (!plan.can || plan.needs_missing.length) {
+      const why = plan.needs_missing.length ? `${pretty(name)} needs ${plan.needs_missing.map(pretty).join(" and ")} installed first.` : plan.why || "It can't be installed from here.";
+      await S.confirm({ title: `${pretty(name)} can't be installed yet`, body: why, confirm: "OK", cancel: "Close" });
+      return;
+    }
+    const sel = (key, label, vals) => `<label class="ac-fld"><span>${label}</span><select data-opt="${key}">${vals.map((v) => `<option value="${esc(v)}">${esc((BOXV[name] || {})[v] || v)}</option>`).join("")}</select></label>`;
+    const kept = (st.box.copies || []).find((c) => c.app === name && !c.restored);
+    const html = `<p>${esc(((st.cat && st.cat.apps.find((a) => a.name === name)) || {}).desc || "")}</p>
+      ${o.version ? sel("version", "Version", o.version) : ""}${o.source ? sel("source", "Install from", o.source) : ""}
+      ${o.claim ? `<label class="ac-fld"><span>Plex claim token <span class="muted">(optional)</span></span><input data-opt="claim" type="text" autocomplete="off" spellcheck="false" placeholder="claim-…">
+        <small class="muted">Signs this server in to your Plex account. Get one at <a href="https://www.plex.tv/claim" target="_blank" rel="noopener">plex.tv/claim</a>; it works for 4 minutes. Leave it empty to sign in from Plex itself later.</small></label>` : ""}
+      ${plan.conflicts_running.length ? `<p class="warnc">${esc(plan.conflicts_running.map(pretty).join(" and "))} ${plan.conflicts_running.length > 1 ? "are" : "is"} running and can't run next to ${P2}: installing ${P2} stops and disables ${plan.conflicts_running.length > 1 ? "them" : "it"} (${plan.conflicts_running.length > 1 ? "they stay" : "it stays"} installed).</p>` : ""}
+      ${kept ? `<p class="muted">Settings kept from removing ${P2} on ${esc(DT.format(new Date(kept.created * 1000)))} can be put back once it's installed.</p>` : ""}
+      <p class="muted">It runs on the server as swizzin's own installer and you can follow it here. Most apps take a minute or two${o.version ? `; a compiled version takes 15–40 minutes` : ""}.</p>`;
+    const opts = await S.confirm({ title: `Install ${pretty(name)}?`, html, confirm: "Install", read: (dlg) => {
+      const out = { replace: plan.conflicts_running.length > 0 };
+      dlg.querySelectorAll("[data-opt]").forEach((f) => { out[f.dataset.opt] = f.value.trim(); });
+      return out;
+    } });
+    if (!opts) return;
+    startJob({ action: "install", app: name, options: opts });
+  }
+
+  /* the remove dialog: what goes, what stays, typed to confirm */
+  async function openRemove(name) {
+    let plan;
+    try { plan = await S.getJSON(S.url(`api/box/plan?action=remove&app=${encodeURIComponent(name)}`)); }
+    catch (e) { S.toast(`Couldn't check ${pretty(name)}: ${e.message}`, "crit"); return; }
+    const P2 = esc(pretty(name));
+    if (!plan.can) { await S.confirm({ title: `${pretty(name)} can't be removed here`, body: plan.why || "", confirm: "OK", cancel: "Close" }); return; }
+    const kept = plan.keep.length
+      ? `<p>Its settings and data are kept for <b>${plan.keep_days} days</b> (${esc(fmt.bytes(plan.keep_bytes || 0))}), so installing ${P2} again can bring them back:</p>
+         <ul class="ac-keep">${plan.keep.map((k) => `<li><code>${esc(k.path)}</code> <span class="muted">${k.bytes != null ? esc(fmt.bytes(k.bytes)) : ""}</span></li>`).join("")}</ul>`
+      : `<p class="muted">${P2} keeps no settings of its own on disk, so there's nothing to keep.</p>`;
+    const html = `<p>swizzin's remove script takes ${P2} off the server: its program, its service and its web address. Your downloads and media folders aren't touched.</p>
+      ${plan.also_removes.length ? `<p class="warnc">${esc(plan.also_removes.map(pretty).join(" and "))} ${plan.also_removes.length > 1 ? "need" : "needs"} ${P2} and ${plan.also_removes.length > 1 ? "are" : "is"} removed with it.</p>` : ""}
+      ${kept}`;
+    const ok = await S.confirm({ title: `Remove ${pretty(name)}?`, html, confirm: `Remove ${pretty(name)}`, danger: true, typeToConfirm: name });
+    if (!ok) return;
+    startJob({ action: "remove", app: name });
+  }
+
+  async function startJob(body) {
+    let r;
+    try { r = await S.postJSON(S.url("api/box/action"), body); }
+    catch (e) { S.toast(e.message, "crit"); return; }
+    st.box = r;
+    if (!r.ok) { S.toast(r.message || "The server didn't start it", "crit"); afterBox(); return; }
+    st.jobClosed = ""; store.set("apps.jobClosed", "");
+    track(r.job, { action: body.action, app: body.app }); afterBox();
+    const c = q("#acJob"); if (c && c.scrollIntoView) c.scrollIntoView({ block: "nearest", behavior: S.calm && S.calm() ? "auto" : "smooth" });
+  }
+  async function cancelJob() {
+    const j = st.job && st.job.job; if (!j) return;
+    const ok = await S.confirm({ title: `Stop ${j.action === "install" ? "installing" : "removing"} ${pretty(j.app)}?`,
+      body: j.action === "install" ? `${pretty(j.app)} may be left half installed; Remove cleans it up, or install it again.` : `${pretty(j.app)} may be left half removed. Its settings copy is kept.`,
+      confirm: "Stop it", danger: true });
+    if (!ok) return;
+    try { const r = await S.postJSON(S.url("api/box/action"), { action: "cancel" }); S.toast(r.message || "Cancelling"); }
+    catch (e) { S.toast(e.message, "crit"); }
+  }
+
+  /* following a job: its output from where we got to, once a second while it runs */
+  // pre: what we already know of a job we just started, so the console shows it at once (not the last one's result)
+  function track(id, pre) {
+    clearTimeout(st.jobTimer);
+    st.job = { id, offset: 0, text: "", job: pre ? Object.assign({ id, state: "queued", queued: Date.now() / 1000 }, pre) : null, t0: Date.now() };
+    if (pre) paintJob("");
+    pollJob();
+  }
+  async function pollJob() {
+    const j = st.job; if (!j) return;
+    let r;
+    try { r = await S.getJSON(S.url(`api/box/log?id=${encodeURIComponent(j.id)}&offset=${j.offset}`)); }
+    catch (e) { if (st.job === j) st.jobTimer = setTimeout(pollJob, 4000); return; }
+    if (st.job !== j) return;
+    const was = j.job && j.job.state;
+    j.text = (j.text + r.text).replace(/^\n+/, "").slice(-200000); j.offset = r.offset; j.job = r.job;
+    paintJob(r.text);
+    const live = ["queued", "running"].includes(r.job.state);
+    if (live) { st.jobTimer = setTimeout(pollJob, r.text ? 700 : 1500); return; }
+    if (was && ["queued", "running"].includes(was)) finished(r.job);
+  }
+  function finished(job) {
+    const P2 = pretty(job.app);
+    if (job.state === "done") S.toast(job.action === "install" ? `${P2} installed` : `${P2} removed`);
+    else S.toast(`${job.action === "install" ? "Installing" : "Removing"} ${P2}: ${(JOBST[job.state] || JOBST.unknown)[0].toLowerCase()}`, job.state === "failed" ? "crit" : "warn");
+    st.cat = null;                                    // the catalogue's installed marks changed
+    loadBox().then(() => { if (st.tab === "packages") loadCatalogue(); });
+    if (st.tab === "applications") load(500);
+    bus.emit("refresh");                              // the menu's app list and status follow
+  }
+  function took_(sec) {
+    sec = Math.max(0, Math.round(sec));
+    return sec < 60 ? `${sec} s` : sec < 3600 ? `${Math.floor(sec / 60)} min ${sec % 60} s` : `${Math.floor(sec / 3600)} h ${Math.floor(sec % 3600 / 60)} min`;
+  }
+  function paintJob(added) {
+    const box = q("#acJob"), j = st.job; if (!box) return;
+    if (!j || !j.job) { box.hidden = true; return; }
+    const jb = j.job, s = JOBST[jb.state] || JOBST.unknown, live = ["queued", "running"].includes(jb.state), P2 = esc(pretty(jb.app));
+    const started = jb.started || jb.queued, end = jb.ended || (live ? Date.now() / 1000 : null);
+    const took = started && end ? took_(end - started) : "";
+    const copy = !live && jb.action === "install" && jb.state === "done" && (st.box.copies || []).find((c) => c.app === jb.app && c.can_restore);
+    const head = `<div class="ac-job-h"><span class="ac-job-t">${live ? `<span class="ac-spin" aria-hidden="true"></span>` : ""}<b>${jb.action === "install" ? "Installing" : "Removing"} ${P2}</b>
+        <span class="badge ${s[1]}">${s[0]}</span><span class="muted ac-job-took">${esc(took)}${jb.by ? ` · by ${esc(jb.by)}` : ""}</span></span>
+        <span class="ac-job-acts">${live ? `<button type="button" class="ac-link dangerc" data-job="cancel">Cancel</button>` : `${copy ? `<button type="button" class="ac-go" data-job="restore" data-copy-id="${esc(copy.id)}">Put back its settings from ${esc(DT.format(new Date(copy.created * 1000)))}</button>` : ""}<button type="button" class="ac-link" data-job="close">Close</button>`}</span></div>
+      ${jb.note ? `<p class="ac-job-note ${jb.state === "done" ? "" : "warnc"}">${esc(jb.note)}</p>` : ""}`;
+    // the header is drawn again only when something in it changes (not the clock), so its buttons stay put
+    const key = [jb.state, jb.note, jb.by, copy && copy.id].join("|");
+    if (box.hidden || !box.querySelector(".ac-job-log") || box.dataset.id !== j.id) {
+      box.dataset.id = j.id; box.dataset.key = key;
+      box.innerHTML = `<div class="ac-job-head">${head}</div><pre class="ac-job-log" tabindex="0" aria-label="What the ${jb.action === "install" ? "installer" : "remove script"} printed"></pre>`;
+      box.querySelector(".ac-job-log").textContent = j.text;
+    } else {
+      if (box.dataset.key !== key) { box.dataset.key = key; box.querySelector(".ac-job-head").innerHTML = head; }
+      else { const t = box.querySelector(".ac-job-took"); if (t) t.textContent = took + (jb.by ? ` · by ${jb.by}` : ""); }
+      const pre = box.querySelector(".ac-job-log"), atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 40;
+      if (added) pre.textContent = j.text;
+      if (atEnd) pre.scrollTop = pre.scrollHeight;
+    }
+    box.className = "ac-job st-" + jb.state;
+    box.hidden = false;
+    const pre = box.querySelector(".ac-job-log"); if (added && pre) pre.scrollTop = pre.scrollHeight;
+  }
+  function closeJob() {
+    if (!st.job) return;
+    st.jobClosed = st.job.id; store.set("apps.jobClosed", st.job.id);
+    clearTimeout(st.jobTimer); st.job = null;
+    const box = q("#acJob"); if (box) { box.hidden = true; box.innerHTML = ""; }
+  }
+
+  /* settings kept from removed apps */
+  function paintKept() {
+    const box = q("#acKept"), b = st.box; if (!box || !b) return;
+    const cs = (b.copies || []).filter((c) => !c.restored);
+    box.hidden = !cs.length;
+    if (!cs.length) { box.innerHTML = ""; return; }
+    box.innerHTML = `<div class="ac-kept-h"><b>Settings kept from removed apps</b> ${ui.info(`Before an app is removed, the places it keeps its settings and data are copied (as hard links, on the same disk). They're deleted ${b.keep_days} days after the removal. Install the app again, then put them back.`, "Kept settings")}</div>
+      <ul class="ac-kept-l">${cs.map((c) => {
+        const days = c.expires ? Math.max(0, Math.ceil((c.expires * 1000 - Date.now()) / 86400000)) : null;
+        return `<li><span class="ac-kept-a"><b>${esc(pretty(c.app))}</b><span class="muted">removed ${esc(DT.format(new Date(c.created * 1000)))}${c.by ? ` by ${esc(c.by)}` : ""} · ${esc(fmt.bytes(c.bytes || 0))} · ${days == null ? "" : days === 0 ? "deleted today" : `kept ${days} more day${days === 1 ? "" : "s"}`}</span></span>
+          <span class="ac-kept-b">${c.can_restore ? `<button type="button" class="ac-go" data-kept="restore" data-copy-id="${esc(c.id)}">Put back</button>` : `<span class="ac-fine">Install ${esc(pretty(c.app))} again to put them back</span>`}
+          <button type="button" class="ac-link dangerc" data-kept="discard" data-copy-id="${esc(c.id)}">Delete now</button></span></li>`;
+      }).join("")}</ul>`;
+  }
+  async function keptAction(action, id) {
+    const c = ((st.box && st.box.copies) || []).find((x) => x.id === id); if (!c) return;
+    const P2 = pretty(c.app);
+    const ok = action === "restore"
+      ? await S.confirm({ title: `Put back ${P2}'s settings?`, html: `<p>${esc(P2)} is stopped, the settings it has now are swapped for the ones kept on ${esc(DT.format(new Date(c.created * 1000)))}, and it's started again.</p><ul class="ac-keep">${c.paths.map((p) => `<li><code>${esc(p.path)}</code></li>`).join("")}</ul>`, confirm: "Put them back" })
+      : await S.confirm({ title: `Delete ${P2}'s kept settings?`, body: `They can't be put back after this.`, confirm: "Delete", danger: true });
+    if (!ok) return;
+    try {
+      const r = await S.postJSON(S.url("api/box/action"), { action, copy: id });
+      st.box = r; S.toast(r.message, r.ok ? undefined : "crit"); afterBox();
+      if (r.ok && action === "restore") { load(1000); bus.emit("refresh"); }
+    } catch (e) { S.toast(e.message, "crit"); }
   }
 
   /* ============================================================ the card */
-  const INFO = "Applications: every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl. Downloads: Sonarr and Radarr's queues and calendars. Install apps: every app swizzin can install (swizzin leaves a /install/.<app>.lock for each); installing needs root, so it's done in a terminal on the server.";
+  const INFO = "Applications: every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl. Downloads: Sonarr and Radarr's queues and calendars. Install apps: every app swizzin can install (swizzin leaves a /install/.<app>.lock for each). Installing and removing run swizzin's own scripts on the server through its panel-box helper, one at a time, and you can follow them here; removing keeps the app's settings for 14 days.";
   function cardHTML() {
     return `<div class="card-head"><div class="ch-main"><h2 id="acCtl-h"><span class="ch-ico tone-violet">${ico("sliders", 16)}</span><span class="ch-title">Application Control</span>${ui.info(INFO, "Application Control")}</h2><p class="muted ch-sub" id="acCtlSub" aria-live="off">Loading…</p></div>
         <div class="card-tools"><div class="ac-tabs" role="tablist" aria-label="Application Control">${TABS.map((t) =>
           `<button type="button" class="ac-tab" role="tab" id="acTab-${t.id}" data-tab="${t.id}" aria-controls="acP-${t.id}" aria-selected="false" tabindex="-1">${ico(t.icon, 16)}<span>${t.title}</span>${t.id === "downloads" ? `<b class="ac-count" hidden></b>` : ""}</button>`).join("")}</div></div></div>
+      <div class="ac-job" id="acJob" hidden></div>
       ${TABS.map((t) => `<div class="ac-panel" role="tabpanel" id="acP-${t.id}" aria-labelledby="acTab-${t.id}" tabindex="0" hidden>${{ applications: appsPanelHTML, downloads: dlPanelHTML, packages: pkgPanelHTML }[t.id]()}</div>`).join("")}`;
   }
   function paintSub() { const e = q("#acCtlSub"); if (e) e.textContent = st.sub[st.tab] || "Loading…"; }
@@ -434,6 +667,7 @@
       if (a === "reveal") { if (st.reveal.has(name)) st.reveal.delete(name); else st.reveal.add(name); paintControl(); return; }
       if (a === "copy") { copy(r.url || (r.port ? String(r.port) : r.path || ""), r.url ? "the link" : "the port"); return; }
       if (a === "start" || a === "stop" || a === "restart") act(r, a);
+      if (a === "remove") openRemove(r.name);
     });
     rows.addEventListener("change", async (e) => {
       const inp = e.target.closest('[data-a="boot"]'); if (!inp) return;
@@ -458,13 +692,22 @@
     pk.addEventListener("click", (e) => {
       const f = e.target.closest("[data-pf]"); if (f) { st.pkg.flt = f.dataset.pf; paintPkgs(); return; }
       const c = e.target.closest("[data-copy]"); if (c) { copy(c.dataset.copy, "the command"); return; }
+      const ins = e.target.closest("[data-inst]"); if (ins && !ins.disabled) { openInstall(ins.dataset.inst); return; }
+      const rm = e.target.closest("[data-rm]"); if (rm) { openRemove(rm.dataset.rm); return; }
+      const k = e.target.closest("[data-kept]"); if (k) { keptAction(k.dataset.kept, k.dataset.copyId); return; }
       const m = e.target.closest("[data-manage]");
       if (m) { const a = (st.cat.apps.find((x) => x.name === m.dataset.manage) || {}).pretty || m.dataset.manage;
         st.q = a; st.flt = "all"; st.page = 1; q("#acSearch").value = a; setTab("applications", false, true); q("#acSearch").focus(); }
     });
 
+    q("#acJob").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-job]"); if (!b) return;
+      if (b.dataset.job === "cancel") cancelJob();
+      else if (b.dataset.job === "close") closeJob();
+      else if (b.dataset.job === "restore") keptAction("restore", b.dataset.copyId);
+    });
     bus.on("media", onMedia);
-    bus.on("refresh", () => { if (st.shown) { st.cat = null; if (st.tab === "applications") load(); if (st.tab === "packages") loadCatalogue(); } });
+    bus.on("refresh", () => { if (st.shown) { st.cat = null; if (st.tab === "applications") load(); if (st.tab === "packages") loadCatalogue(); if (!running()) loadBox(); } });
     const m = bus.last("media"); if (m) onMedia(m.data);
     TABS.forEach((t) => { q("#acP-" + t.id).hidden = t.id !== st.tab; });
     return el;
@@ -481,9 +724,10 @@
       const tab = a === "control" ? "applications" : f ? "applications" : TABS.some((t) => t.id === a) ? a : st.tab;
       st.tab = null;                         // draw the tab and load it, even when it's the one already open
       setTab(tab);
+      loadBox();
       return f || tab === a || a === "control";
     },
-    hide() { st.shown = false; clearTimeout(st.timer); S.tip.hide(); },
+    hide() { st.shown = false; clearTimeout(st.timer); clearTimeout(st.jobTimer); if (st.job) st.job = null; S.tip.hide(); },
     commands: () => TABS.map((t) => ({ label: `Go to Dashboard: ${t.title}`, hint: t.hint, run() { S.go("dashboard", { arg: t.id }); } })).concat([
       { label: "Show stopped apps", hint: "Dashboard · Applications", run() { S.go("dashboard", { arg: "stopped" }); } },
       { label: "Show apps with updates", hint: "Dashboard · Applications", run() { S.go("dashboard", { arg: "updates" }); } },
