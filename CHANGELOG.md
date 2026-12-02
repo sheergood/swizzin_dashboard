@@ -9,6 +9,10 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 - **Application Control counted held apps as updates.** An app held at its version (see Updates) showed an *Update*
   tag and was counted under the **Updates** filter, so the card said 3 while the Updates page, the menu badge and
   Needs attention said 2. A held app now shows *Held* and isn't counted, as on the Updates page.
+- **One slow program could break a whole page.** The panel runs under eventlet, which swaps the class Python's
+  `subprocess` timeouts are caught by. So a command that timed out (for example `java -version` taking more than 3
+  seconds on a busy server) wasn't caught and turned the request into an error: the Inventory page went blank. Every
+  place that runs a program now catches its timeout, and a test keeps it that way.
 
 ### Changed
 - **The menu has two headings instead of one.** **System** has what the server is doing (CPU & Memory, Storage,

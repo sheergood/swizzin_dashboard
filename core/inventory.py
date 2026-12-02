@@ -86,7 +86,7 @@ def probe(tool, path=None, timeout=3):
             p = sp.run([exe] + cmd[1:], stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.STDOUT, timeout=timeout,
                        universal_newlines=True, env=dict(os.environ, LC_ALL="C", LANG="C", PATH=search))
             out["version"] = parse(pattern, p.stdout)
-        except (OSError, sp.SubprocessError, ValueError):
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired, ValueError):
             pass
         break
     return out

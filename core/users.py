@@ -139,7 +139,7 @@ def quotas(names, cmd=None, now=None):
             p = sp.run(list(cmd or ["sudo", "-n", "quota", "-wpu"]) + [n], stdin=sp.DEVNULL, stdout=sp.PIPE,
                        stderr=sp.DEVNULL, universal_newlines=True, timeout=5)
             out[n] = parse_quota(p.stdout) if p.returncode in (0, 1) else None
-        except (OSError, sp.SubprocessError):
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
             out[n] = None
     _quota_cache.update(t=now, data=dict(out))
     return out

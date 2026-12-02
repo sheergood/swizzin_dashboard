@@ -171,7 +171,7 @@ def systemd_show(units, timeout=6):
     try:
         p = sp.run(["systemctl", "show", "--no-pager", "-p", ",".join(SHOW_PROPS), "--"] + units,
                    stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=timeout, universal_newlines=True)
-    except (OSError, sp.SubprocessError):
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
         return {}
     return parse_show(p.stdout)
 
@@ -512,7 +512,7 @@ def _run_quota(user):
         p = sp.run(["sudo", "-n", "quota", "-wpu", user], stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=5,
                    universal_newlines=True)
         return p.stdout
-    except (OSError, sp.SubprocessError):
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
         return ""
 
 

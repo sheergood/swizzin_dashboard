@@ -28,7 +28,7 @@ def run(cmd, args, timeout=30):
         return p.returncode, p.stdout or "", p.stderr or ""
     except sp.TimeoutExpired:
         return 124, "", "timed out after {} s".format(timeout)
-    except (OSError, ValueError, sp.SubprocessError) as e:
+    except (OSError, ValueError, sp.SubprocessError, sp.TimeoutExpired) as e:
         return 127, "", str(e)
 
 
