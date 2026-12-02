@@ -42,7 +42,7 @@ def parse(c):
 PROBE = """() => {
   const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue(n).trim();
   const boxes = {};
-  for (const id of ['trafficCard', 'cpuCard', 'netCard', 'memCard', 'f2bCard', 'procCard', 'adCtl']) {
+  for (const id of ['trafficCard', 'cpuCard', 'netCard', 'memCard', 'f2bCard', 'procCard', 'acCtl']) {
     const e = document.getElementById(id); if (!e || e.hidden) continue;
     const r = e.getBoundingClientRect(); boxes[id] = [r.left, r.top, r.width, r.height];
   }

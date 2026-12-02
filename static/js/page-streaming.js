@@ -57,7 +57,7 @@
       <section class="glass card sd-now" data-span="12" aria-labelledby="sdNow-h">
         <div class="card-head"><div class="ch-main"><h2 id="sdNow-h"><span class="ch-ico tone-orange">${ico("tv", 16)}</span><span class="ch-title">Now playing</span>${ui.info("Every stream on this server's Plex, refreshed every 5 seconds: who, on what, how (direct play, direct stream or transcode) and how far in.", "Now playing")}</h2><p class="muted ch-sub" id="sdNowSub">Loading…</p></div>
           <div class="card-tools">${ui.stamp(null)}</div></div>
-        <div class="sd-streams" id="sdStreams"><div class="ad-skel tall"></div></div>
+        <div class="sd-streams" id="sdStreams"><div class="ac-skel tall"></div></div>
       </section>`;
     q("#sdLibs").addEventListener("click", (e) => { if (e.target.closest("#sdLibBtn")) { st.libsOpen = !st.libsOpen; paintLibs(); } });
     if (st.data) paint(st.data);
@@ -67,7 +67,7 @@
       <section class="glass card sd-recent" data-span="12" id="sdRecentCard" aria-labelledby="sdRec-h">
         <div class="card-head"><div class="ch-main"><h2 id="sdRec-h"><span class="ch-ico tone-violet">${icon("calendar", 16)}</span><span class="ch-title">Recently added</span><span class="sd-count" id="sdRecN"></span></h2><p class="muted ch-sub">Newest first, from every Plex library</p></div>
           <div class="card-tools"><button type="button" class="pill pop-mini" id="sdRecMore" aria-expanded="false" aria-controls="sdRecent">Show all</button></div></div>
-        <div class="sd-strip" id="sdRecent" role="list"><div class="ad-skel tall"></div></div>
+        <div class="sd-strip" id="sdRecent" role="list"><div class="ac-skel tall"></div></div>
       </section>`;
     q("#sdRecMore").addEventListener("click", () => { st.recentOpen = !st.recentOpen; store.set("stream.recent", st.recentOpen ? "1" : "0"); paintRecent(); });
     if (st.data) paintRecent();
@@ -91,7 +91,7 @@
         : s.id === "plex" ? `${s.name} is up, but the panel can't sign in to it yet (no token).`
         : `${s.name}${s.version ? " " + s.version : ""} is up. The panel can't read its API key (${s.name} keeps it in its own database), so its streams and libraries aren't counted here: open ${s.name} to see them.`;
       const url = appUrl(s.id);
-      const inner = `<i class="ad-dot ${lv}" aria-hidden="true"></i><span>${esc(s.name)}</span><small>${esc(word)}</small>`;
+      const inner = `<i class="ac-dot ${lv}" aria-hidden="true"></i><span>${esc(s.name)}</span><small>${esc(word)}</small>`;
       return url ? `<a class="sd-chip" href="${esc(url)}" target="_blank" rel="noopener" data-info="${esc(tip)}" aria-label="${esc(s.name)}: ${esc(word)}. ${esc(tip)}">${inner}</a>`
         : `<span class="sd-chip" tabindex="0" data-info="${esc(tip)}">${inner}</span>`;
     }).join("");
@@ -107,7 +107,7 @@
     const parts = [["Movies", t.movies, "film"], ["Series", t.shows, "series"], ["Episodes", t.episodes, "tv"], ["Artists", t.artists, "music"], ["Tracks", t.tracks, "music"], ["Photos", t.photos, "calendar"]]
       .filter((p, i) => i < 3 || p[1]);
     box.innerHTML = `<div class="sd-libtot">${parts.map(([k, v, ic]) => `<span class="sd-lt">${ico(ic, 15)}<span>${k}</span><b>${fmt.num(v)}</b></span>`).join("")}
-      <button type="button" class="ad-link" id="sdLibBtn" aria-expanded="${st.libsOpen}" aria-controls="sdLibList">${L.libraries.length} librar${L.libraries.length === 1 ? "y" : "ies"} ${icon("chevron", 14)}</button></div>
+      <button type="button" class="ac-link" id="sdLibBtn" aria-expanded="${st.libsOpen}" aria-controls="sdLibList">${L.libraries.length} librar${L.libraries.length === 1 ? "y" : "ies"} ${icon("chevron", 14)}</button></div>
       <div class="sd-liblist" id="sdLibList"${st.libsOpen ? "" : " hidden"}>${L.libraries.map((l) => `<div class="sd-lib">${ico(TYPE_ICON[l.type === "show" ? "show" : l.type === "artist" ? "artist" : "movie"] || "tv", 15)}<b>${esc(l.title)}</b>
         <span>${fmt.num(l.count)} ${l.type === "movie" ? "movies" : l.type === "show" ? "series" : l.type === "artist" ? "artists" : "items"}${l.items != null ? ` · ${fmt.num(l.items)} ${l.type === "show" ? "episodes" : "tracks"}` : ""}</span></div>`).join("")}</div>`;
   }
@@ -212,8 +212,8 @@
       <section class="glass card" data-span="12" id="whList" aria-labelledby="whList-h">
         <div class="card-head"><div class="ch-main"><h2 id="whList-h"><span class="ch-title">Plays</span></h2><p class="muted ch-sub" id="whListSub"></p></div>
           <div class="card-tools"><label class="sr" for="whSearch">Search plays</label><input class="search" id="whSearch" type="search" placeholder="Search titles, people…" autocomplete="off"></div></div>
-        <div class="ad-tablewrap"><table class="ad-table wh-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Library</th></tr></thead><tbody id="whRows"></tbody></table></div>
-        <div class="ad-foot" id="whFoot"></div>
+        <div class="ac-tablewrap"><table class="ac-table wh-table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Library</th></tr></thead><tbody id="whRows"></tbody></table></div>
+        <div class="ac-foot" id="whFoot"></div>
       </section>`;
     hq("#whDays").addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b) return; hs.days = +b.dataset.d; store.set("hist.days", String(hs.days)); hs.page = 1; hLoad(); });
     hq("#whSearch").addEventListener("input", (e) => { hs.q = e.target.value.trim().toLowerCase(); hs.page = 1; hPaintList(); });
@@ -263,9 +263,9 @@
       <td><span class="wh-what">${poster(p, "sd-poster mini")}<span><b>${esc(p.title)}</b>${p.subtitle ? `<small>${esc(p.subtitle)}</small>` : ""}</span></span></td><td class="muted">${esc(p.library || "–")}</td></tr>`).join("")
       : `<tr><td colspan="4">${ui.empty("No plays match.")}</td></tr>`;
     const a = list.length ? (hs.page - 1) * hs.per + 1 : 0, b = Math.min(hs.page * hs.per, list.length);
-    hq("#whFoot").innerHTML = `<span class="ad-show" role="status">Showing <b>${a}–${b}</b> of <b>${list.length}</b></span><span class="ad-pager">
-      <button type="button" class="ad-pb" data-pg="${hs.page - 1}" aria-label="Previous page"${hs.page <= 1 ? " disabled" : ""}>‹</button><span class="ad-pn">Page ${hs.page} / ${pages}</span>
-      <button type="button" class="ad-pb" data-pg="${hs.page + 1}" aria-label="Next page"${hs.page >= pages ? " disabled" : ""}>›</button></span>`;
+    hq("#whFoot").innerHTML = `<span class="ac-show" role="status">Showing <b>${a}–${b}</b> of <b>${list.length}</b></span><span class="ac-pager">
+      <button type="button" class="ac-pb" data-pg="${hs.page - 1}" aria-label="Previous page"${hs.page <= 1 ? " disabled" : ""}>‹</button><span class="ac-pn">Page ${hs.page} / ${pages}</span>
+      <button type="button" class="ac-pb" data-pg="${hs.page + 1}" aria-label="Next page"${hs.page >= pages ? " disabled" : ""}>›</button></span>`;
   }
   let hTimer = 0;
   async function hLoad() {

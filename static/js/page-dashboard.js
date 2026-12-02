@@ -39,7 +39,7 @@
   function gaugesHTML() {
     return `<section class="glass card dash-gauges" id="dashGauges" aria-labelledby="dashGauges-h">
       <div class="card-head"><div class="ch-main"><h2 id="dashGauges-h"><span class="ch-ico tone-blue">${icon("cpu", 16)}</span><span class="ch-title">CPU and memory</span>${ui.info("Live, every 2 seconds. CPU: share of all processor threads busy (100% = every thread fully used). Memory: what programs use (total minus what Linux reports as available); cache that can be freed at once isn't counted.", "CPU and memory")}</h2></div>
-        <div class="card-tools"><a class="ad-link" href="#/performance">CPU &amp; Memory <span aria-hidden="true">›</span></a></div></div>
+        <div class="card-tools"><a class="ac-link" href="#/performance">CPU &amp; Memory <span aria-hidden="true">›</span></a></div></div>
       <div class="card-body dash-gauge-row">${gaugeHTML("cpu", "CPU")}${gaugeHTML("mem", "Memory")}</div>
     </section>`;
   }
@@ -188,7 +188,7 @@
       meta(); clearInterval(st.meta); st.meta = setInterval(meta, 5000);
       // #/dashboard/downloads, #/dashboard/stopped …: that tab or filter of Application Control, scrolled into view
       if (S.appControl && S.appControl.show(arg) && arg) {
-        const c = document.getElementById("adCtl");
+        const c = document.getElementById("acCtl");
         requestAnimationFrame(() => c.scrollIntoView({ block: "start", behavior: S.calm() ? "auto" : "smooth" }));
       }
     },
