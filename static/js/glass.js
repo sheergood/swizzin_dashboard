@@ -972,10 +972,16 @@
         ([g.type, g.speed].filter(Boolean).length ? ` · ${[g.type, g.speed].filter(Boolean).join(" ")}` : ""));
       add("RAM", lines.map(esc).join("<br>") + ` <small>${bytes(m.total, 0)} usable</small>`, lines.join("; "));
     } else if (m.total) add("RAM", `${bytes(m.total, 0)} <small>module details appear after the panel's hourly host scan</small>`, bytes(m.total, 0));
-    for (const st of d.storage || []) {
+    // the drives in one row: the first three models, then how many more (the copied text lists them all);
+    // each drive's health and I/O are on the Storage page
+    const drives = (d.storage || []).map((st) => {
       const raid = (st.raid || []).map((r) => `${(r.level || "").replace(/^raid/i, "RAID ")} (${r.name})`).join(", ");
-      const line = `${st.model} ${decSize(st.capacity)} ${st.kind === "ZFS" ? "" : st.kind}${st.count > 1 ? " × " + st.count : ""}${raid ? " · " + raid : ""}`.replace(/\s+/g, " ").trim();
-      add({ HDD: "HDD", ZFS: "ZFS", RAID: "RAID disk", NVMe: "NVMe SSD" }[st.kind] || "SSD", esc(line));
+      return `${st.model} ${decSize(st.capacity)} ${st.kind === "ZFS" ? "" : st.kind}${st.count > 1 ? " × " + st.count : ""}${raid ? " · " + raid : ""}`.replace(/\s+/g, " ").trim();
+    });
+    if (drives.length) {
+      const n = (d.storage || []).reduce((a, st) => a + (st.kind === "ZFS" ? 0 : st.count || 1), 0), more = drives.length - 3;
+      add("Drives", drives.slice(0, 3).map(esc).join("<br>") + (more > 0 ? ` <small>and ${more} more · <a href="#/storage">Storage →</a></small>` : ""),
+        `${n ? n + (n === 1 ? " drive: " : " drives: ") : ""}${drives.join("; ")}`);
     }
     const nics = (d.network || []).filter((n) => n.kind === "Ethernet" || n.kind === "Wi-Fi");
     for (const n of nics) add(n.kind === "Wi-Fi" ? "Wi-Fi" : "Ethernet card", esc(n.name) + ` <small>${esc([n.iface, gbit(n.speed), !n.up ? "down" : ""].filter(Boolean).join(" · "))}</small>`, n.name);
@@ -1018,9 +1024,10 @@
     if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
   }
 
-  /* ------------------------------------------------------------ speed test (M-Lab ndt7)
-     The test runs on the server (core/ndt7.py), never in the viewer's browser, so it measures the
-     server's own line to the nearest M-Lab site. It only starts when the admin presses the button. */
+  /* ------------------------------------------------------------ speed test (M-Lab ndt7): the last result
+     Tests are run, scheduled and kept on Network, Speed tests (page-netperf.js, /api/netperf); every test goes
+     through core/speedtest.py, so GET /api/speedtest has the last one whoever started it. Here it is only read:
+     the Specs popover and the Dashboard's Network card show it (and a test in progress) with a link there. */
   let speed = null, speedTimer = null, specsRows = [], portMbps = null;
   const mbit = (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " Gbit/s" : (v >= 100 ? Math.round(v) : v.toFixed(1)) + " Mbit/s");
   const PHASE = { locate: "Finding the nearest M-Lab server…", download: "Testing download", upload: "Testing upload" };
@@ -1033,8 +1040,8 @@
   function buildSpecsText() {
     specsText = specsRows.map(([k, t]) => `${k} - ${t === "@speedtest" ? speedPlain(speed && speed.last) : t}`).join("\n");
   }
-  // the test's status and last result; resultOnly: without the button and the note (the Dashboard card: tests run on Network)
-  function speedHTML(resultOnly) {
+  // the test's status and last result; link: the popover's "Speed tests →" (the Dashboard card has its own)
+  function speedHTML(link) {
     const st = speed, last = st && st.last;
     const where = last && last.server && [last.server.city, last.server.country].filter(Boolean).join(", ");
     let h = "";
@@ -1052,24 +1059,14 @@
     } else if (st) h += `<span class="muted">Not run yet</span>`;
     else h += `<span class="muted">…</span>`;
     if (st && st.error && !st.running) h += `<small class="st-err">${esc(st.error)}</small>`;
-    if (st && !st.running && !resultOnly) {
-      const wait = st.cooldown > 0;
-      h += `<span class="st-act"><button class="pill pop-mini" type="button" data-speedrun ${wait ? "disabled" : ""}>${last ? "Run again" : "Run speed test"}</button>` +
-        (wait ? `<small>available in ${Math.ceil(st.cooldown / 60)} min</small>` : "") + `</span>`;
-      h += `<small class="st-note">Runs from the server to the nearest M-Lab site for about 20&nbsp;s and moves up to ${
-        portMbps ? "about " + Math.max(1, Math.round(portMbps * 20 / 8 / 1000 * 10) / 10) + " GB" : "a few GB"}. M-Lab publishes every result, including this server's IP address.</small>`;
-    }
+    if (link) h += `<a class="pill pop-mini st-go" href="#/network/speed">${last || (st && st.running) ? "Speed tests →" : "Run one in Speed tests →"}</a>`;
     return h;
   }
-  // the same status in the Specs popover (with its button) and on the Dashboard (the result only)
+  // the same status in the Specs popover (with its link) and on the Dashboard's Network card
   function paintSpeed() {
     bus.emit("speedtest", speed);
-    const html = speedHTML(), res = speedHTML(true);
-    document.querySelectorAll("[data-speedtest]").forEach((el) => {
-      const had = el.contains(document.activeElement);
-      el.innerHTML = el.dataset.speedtest === "result" ? res : html;
-      if (had) { const b = el.querySelector("[data-speedrun]"); if (b) b.focus({ preventScroll: true }); }
-    });
+    const html = speedHTML(true), res = speedHTML(false);
+    document.querySelectorAll("[data-speedtest]").forEach((el) => { el.innerHTML = el.dataset.speedtest === "result" ? res : html; });
     buildSpecsText();
   }
   function pollSpeed(ms) {
@@ -1082,25 +1079,9 @@
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "dashboard"].includes(P.current()))) pollSpeed(30000);
   }
-  async function runSpeed(btn) {
-    btn.disabled = true;
-    try {
-      const r = await fetch(S.api.speedtest, { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } });
-      if (r.status === 401) { location.reload(); return; }
-      const d = await r.json();
-      if (d.error) throw new Error(d.error);
-      speed = d;
-      if (!d.started_now && d.message) toast(d.message);
-    } catch (e) { toast("Couldn't start the speed test" + (e.message ? ": " + e.message : "")); }
-    paintSpeed();
-    if (speed && speed.running) pollSpeed(800);
-  }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-speedrun]");
-    if (b) { e.stopPropagation(); runSpeed(b); }
-  });
+  // a popover closes on a click outside it; following one of its links to a page closes it too
+  document.addEventListener("click", (e) => { if (e.target.closest('.pop a[href^="#/"]') && openPop) closePop(); });
   async function loadSpecs() {
     try { renderSpecs(await getJSON(S.api.specs)); }
     catch (_) { if (!specsText) $("specs").innerHTML = `<div class="empty">Couldn't read the server's specifications.</div>`; }

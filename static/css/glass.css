@@ -728,11 +728,8 @@ html[data-theme="light"] .glass-logo .lit svg { filter: blur(1.6px) drop-shadow(
 .st-steps i.now { animation: st-pulse 1.4s ease-in-out infinite; }
 @keyframes st-pulse { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .st-steps i.now { animation: none; } }
-.st-act { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
-.st-act small { margin: 0; }
-.st .pill[disabled] { opacity: .5; cursor: default; }
+.st .st-go { align-self: flex-start; margin-top: 4px; font-weight: 500; }
 .spec .st-err { color: var(--crit); }
-.spec .st-note { max-width: 46ch; }
 
 /* ---------------------------------------------------------------- Streaming: how a stream is played (page-streaming.js) */
 .np-dec { font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
@@ -1273,11 +1270,10 @@ html[data-theme="light"] .ha-state.crit, html[data-theme="light"] .src-age.crit 
 #invCard .spec { grid-template-columns: 150px minmax(0, 1fr); }
 @media (max-width: 520px) { #invCard .spec { grid-template-columns: 1fr; } }
 
-/* speed test on the Network page: the same status as the Specs popover, bigger */
+/* the last speed test on the Dashboard's Network card: the same status as the Specs popover, bigger */
 .st-card { gap: 8px; }
 .st-card .st-res { font-size: 22px; font-weight: 650; letter-spacing: -.015em; gap: 4px 28px; }
 .st-card small { display: block; font-size: 12px; color: var(--ink-2); }
-.st-card .st-note { max-width: 72ch; color: var(--ink-2); }
 .st-card .st-err { color: var(--crit); }
 .st-card .st-run { font-size: 15px; }
 .st-card .st-steps { width: 200px; }

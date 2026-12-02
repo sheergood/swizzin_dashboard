@@ -1,7 +1,8 @@
 /* Dashboard, the home page (#/), top to bottom: the time / IP / weather bar (template); the CPU and memory gauges
    beside the Disk, Swap, Today and This month figures (here; each label opens the page with the details); Server
-   health and Needs attention (template); Network live and the last speed test (here); Application Control with its
-   Applications, Downloads and Packages tabs (page-apps.js, placed here; it shows each app's last 24 hours). Everything here
+   health and Needs attention (template); Network: the live rates and the last speed test (here; the interface,
+   the totals and the tests themselves are on Network); Application Control with its Applications, Downloads and
+   Install apps tabs (page-apps.js, placed here; it shows each app's last 24 hours). Everything here
    comes from what glass.js already loads (SWZ.bus); only Application Control asks the server for its own table.
    #/dashboard/<tab> opens a tab of Application Control (old addresses: pages.js). A shared server's other users
    get their apps and, with quotas, their disk. */
@@ -25,7 +26,7 @@
     { id: "month", label: "This month", icon: "calendar", tone: "pink", unit: "", go: "network/traffic",
       info: "Data received plus sent on the main network interface this calendar month, counted by vnStat." },
   ];
-  const st = { el: null, net: null, speed: null };
+  const st = { el: null, net: null };
   const q = (sel) => st.el && document.querySelector(sel);      // the top row is in the page's slot, the cards in the grid
 
   function kpiHTML(k) {
@@ -125,27 +126,17 @@
     const pj = t.month_projection;
     setBytesKpi("month", tot(t.month), `↓ ${fmt.bytes(t.month.rx)} · ↑ ${fmt.bytes(t.month.tx)}`,
       pj ? `On pace for ${fmt.bytes(pj.rx + pj.tx, 0)}` : `Last month ${fmt.bytes(tot(t.prev_month))}`);
-    paintNetLive((bus.last("live") || {}).data, (bus.last("system") || {}).data || {});
   }
 
+  // the Network card: down and up right now (with the share of the port when the card reports its speed)
   function paintNetLive(d, sys) {
     const box = q("#ovNetBody"); if (!box || !d) return;
-    const ifc = (d.net.ifaces || {})[d.net.iface] || {}, t = (bus.last("traffic") || {}).data;
-    const link = sys.link_speed > 0 ? (sys.link_speed >= 1000 ? sys.link_speed / 1000 + " Gbit/s" : sys.link_speed + " Mbit/s") : null;
+    const ifc = (d.net.ifaces || {})[d.net.iface] || {};
     const use = (v) => (sys.link_speed > 0 && v != null ? ` · ${Math.min(100, (v * 8) / (sys.link_speed * 1e4)).toFixed(v * 8 / (sys.link_speed * 1e6) < .1 ? 1 : 0)}% of the port` : "");
     q("#ovRx").textContent = fmt.rate(ifc.rx); q("#ovTx").textContent = fmt.rate(ifc.tx);
     q("#ovRxB").textContent = fmt.bits(ifc.rx) + use(ifc.rx); q("#ovTxB").textContent = fmt.bits(ifc.tx) + use(ifc.tx);
-    q("#ovNetKv").innerHTML = ui.kv([
-      ["Interface", `<code>${esc(d.net.iface || "–")}</code>`, "The interface with the default route: the one the internet traffic goes through."],
-      ["Port speed", link ? esc(link) : "not reported", "The link speed the network card negotiated. Virtual machines often don't report one."],
-      ["Since boot", `↓ ${fmt.bytes(ifc.rx_total)} · ↑ ${fmt.bytes(ifc.tx_total)}`, "Counted by the kernel since the server started."],
-      t && t.available ? ["Today", `↓ ${fmt.bytes(t.today.rx)} · ↑ ${fmt.bytes(t.today.tx)}`] : null,
-    ]);
-    ui.setStamp(q("#ovNet").stampEl, d.ts);
-  }
-
-  function onSpeed(sp) {
-    if (st.speed) ui.setStamp(st.speed.stampEl, sp && sp.last ? sp.last.at : null);
+    if (d.net.iface && st.iface !== d.net.iface) { st.iface = d.net.iface; st.net.setSub(`Live on ${d.net.iface}, every 2 seconds, and the last speed test`); }
+    ui.setStamp(st.net.stampEl, d.ts);
   }
 
   // the freshness line under the title: how old each kind of data on this page is
@@ -160,23 +151,19 @@
   function render(el) {
     st.el = el;
     el.innerHTML = gaugesHTML() + KPI.map(kpiHTML).join("");
-    st.net = ui.card({ id: "ovNet", span: 6, icon: "network", tone: "blue", title: "Network live", subtitle: "Throughput on the main interface, every 2 seconds",
-      info: "Bytes received (down) and sent (up) per second on the interface with the default route.",
-      tools: `<a class="pill pop-mini" href="#/network/traffic">Network →</a>` });
+    st.net = ui.card({ id: "ovNet", span: 12, icon: "network", tone: "blue", title: "Network", subtitle: "Live on the main interface, every 2 seconds, and the last speed test",
+      info: "Down and up: bytes received and sent per second on the interface with the default route. The speed test is measured on the server (not in your browser) with M-Lab's ndt7 test; tests are run, scheduled and kept on Network, Speed tests.",
+      tools: `<a class="pill pop-mini" href="#/network/traffic">Traffic →</a><a class="pill pop-mini" href="#/network/speed">Speed tests →</a>` });
     st.net.body.innerHTML = `<div class="ov-net" id="ovNetBody"><div class="ov-rate"><span class="key"><i class="dot s1"></i>Down</span><b id="ovRx">–</b><small id="ovRxB"></small></div>`
-      + `<div class="ov-rate"><span class="key"><i class="dot s2"></i>Up</span><b id="ovTx">–</b><small id="ovTxB"></small></div></div><div id="ovNetKv"></div>`;
-    st.speed = ui.card({ id: "ovSpeed", span: 6, icon: "speed", tone: "green", title: "Last speed test",
-      subtitle: "From this server to the nearest M-Lab site",
-      info: "Measured on the server (not in your browser) with M-Lab's ndt7 test. Tests are run, scheduled and kept on Network, Speed tests.",
-      tools: `<a class="pill pop-mini" href="#/network/speed">Speed tests →</a>` });
-    st.speed.body.innerHTML = `<div class="st st-card st-compact" data-speedtest="result"><span class="muted">…</span></div>`;
+      + `<div class="ov-rate"><span class="key"><i class="dot s2"></i>Up</span><b id="ovTx">–</b><small id="ovTxB"></small></div>`
+      + `<div class="ov-speed"><span class="key">Last speed test</span><div class="st st-card" data-speedtest="result"><span class="muted">…</span></div></div></div>`;
     // after Server health and Needs attention (template cards on this page), then Application Control
-    const after = document.getElementById("attnCard"), cards = [st.net, st.speed];
+    const after = document.getElementById("attnCard"), cards = [st.net];
     if (S.appControl) cards.push(S.appControl.card());
     cards.forEach((c) => { c.dataset.section = "dashboard"; });
     if (after && after.parentElement === el.parentElement) after.after(...cards); else cards.forEach((c) => el.appendChild(c));
-    bus.on("live", onLive); bus.on("storage", onStorage); bus.on("traffic", onTraffic); bus.on("health", meta); bus.on("speedtest", onSpeed);
-    ["live", "storage", "traffic", "speedtest"].forEach((n) => { const l = bus.last(n); if (l) ({ live: onLive, storage: onStorage, traffic: onTraffic, speedtest: onSpeed })[n](l.data); });
+    bus.on("live", onLive); bus.on("storage", onStorage); bus.on("traffic", onTraffic); bus.on("health", meta);
+    ["live", "storage", "traffic"].forEach((n) => { const l = bus.last(n); if (l) ({ live: onLive, storage: onStorage, traffic: onTraffic })[n](l.data); });
   }
 
   P.register({

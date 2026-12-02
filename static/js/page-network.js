@@ -2,7 +2,7 @@
    Traffic: throughput over time (the standard history chart, 5 minutes to 30 days, live for short ranges) with
    the live rate, the interface and vnStat's totals under it, then vnStat's tables: the last 24 hours, 30 days,
    12 months and the top days. Data: /api/metrics (via SWZ.telemetry), /api/live and /api/traffic (bus),
-   /api/netinfo (core/netinfo.py) and the last speed test (bus "speedtest"). #/network/traffic, #/network/speed. */
+   /api/netinfo (core/netinfo.py). #/network/traffic, #/network/speed. */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, ui, bus, icon, store } = S;
@@ -55,14 +55,13 @@
   }
   function paintIf() {
     const box = st.foot && st.foot.querySelector("#nwIf"); if (!box) return;
-    const i = (st.info && st.info.iface) || null, d = (bus.last("live") || {}).data, sp = (bus.last("speedtest") || {}).data;
+    const i = (st.info && st.info.iface) || null, d = (bus.last("live") || {}).data;
     const reveal = st.foot.querySelector("#nwReveal");
     if (!i) { box.innerHTML = `<p class="muted">Loading…</p>`; return; }
     if (!i.available) { box.innerHTML = `<p class="muted">${esc(i.reason || "No interface.")}</p>`; reveal.hidden = true; return; }
     const v4 = (i.addresses || []).filter((a) => a.family === "inet"), v6 = (i.addresses || []).filter((a) => a.family === "inet6" && a.scope === "global");
     reveal.hidden = !(v4.length || v6.length || i.mac);
     const m = st.panel && st.panel.resp;
-    const last = sp && sp.last;
     box.innerHTML = ui.kv([
       ["Name", `<code>${esc(i.name)}</code> <span class="badge ${i.operstate === "up" ? "good" : i.operstate === "down" ? "crit" : ""}">${esc(i.operstate || "unknown")}</span>`],
       ["Link", i.speed ? `${esc(linkText(i.speed))}${i.duplex ? ` · ${esc(i.duplex)} duplex` : ""}` : i.virtual ? "virtual (no speed reported)" : "not reported",
@@ -76,10 +75,8 @@
       ["TCP", `${esc(i.tcp_cc || "–")} · ${esc(i.qdisc || "–")}`, "TCP congestion control and the default queueing discipline. BBR with fq usually gets the most out of a long-distance line."],
       ["Source", `${d ? "live counters every 2 s" : "live counters…"}${m && m.available ? " · history from the metrics collector" : " · no history yet"}`,
         "Live numbers come from /proc/net/dev through the panel; the chart's history from swizzin's metrics collector (5-second samples)."],
-      ["Speed test", last ? `↓ ${esc(mbit(last.download))} · ↑ ${esc(mbit(last.upload))} <span class="muted">${esc(fmt.agoTs(last.at))}</span> <a class="nw-link" href="#/network/speed">Details</a>` : `<a class="nw-link" href="#/network/speed">Run one in Speed tests</a>`],
     ]);
   }
-  const mbit = (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " Gbit/s" : (v >= 100 ? Math.round(v) : (+v).toFixed(1)) + " Mbit/s");
   function totals() {
     const v = st.info && st.info.vnstat;
     if (v && v.available) return v.totals;
@@ -199,7 +196,6 @@
     let lastLive = 0;
     bus.on("live", () => { if (st.shown && Date.now() - lastLive > 1900) { lastLive = Date.now(); paintLive(); } });
     bus.on("traffic", () => { if (st.shown) paintTotals(); });
-    bus.on("speedtest", () => { if (st.shown) paintIf(); });
     bus.on("system", () => { if (st.shown) paintLive(); });
     bus.on("refresh", () => { if (st.shown) loadInfo(true); });
     paintVn();

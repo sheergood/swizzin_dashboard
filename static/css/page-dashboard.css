@@ -28,11 +28,13 @@ html[data-motion="off"] .dash-g-dial .g-arc { transition: none; }
 .dash-g-sub b { color: var(--ink); font-weight: 600; }
 
 /* Network live and the last speed test */
-.ov-net { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.ov-rate { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgba(var(--hl), .045); border: 1px solid var(--line); min-width: 0; }
+/* Network: down | up | the last speed test */
+.ov-net { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px; }
+.ov-rate, .ov-speed { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgba(var(--hl), .045); border: 1px solid var(--line); min-width: 0; }
 .ov-rate b { font: 600 18px/1.2 var(--mono); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-rate small { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#ovNetKv .kvl { grid-template-columns: 1fr; margin-top: 6px; }
-#ovSpeed .st-compact { min-height: 0; }
-#ovSpeed .card-body, #ovNet .card-body { display: flex; flex-direction: column; gap: 10px; }
+.ov-speed .st-card { gap: 4px; }
+.ov-speed .st-card .st-res { font-size: 18px; gap: 2px 20px; }
+#ovNet .card-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+@media (max-width: 900px) { .ov-net { grid-template-columns: 1fr 1fr; } .ov-speed { grid-column: 1 / -1; } }
 @media (max-width: 420px) { .ov-net { grid-template-columns: 1fr; } }
