@@ -122,7 +122,7 @@ def _unit_active():
     try:
         return sp.run(["systemctl", "is-active", "-q", "swizzin-apt-upgrade.service"], stdout=sp.DEVNULL,
                       stderr=sp.DEVNULL, timeout=5).returncode == 0
-    except (OSError, sp.SubprocessError):
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
         return None
 
 
@@ -181,7 +181,7 @@ def packages(cfg, fresh=False):
             data = clean_list(parse_list(p.stdout)) if p.returncode == 0 else None
             if data is None:
                 err = "apt couldn't list the upgradable packages"
-        except (OSError, sp.SubprocessError):
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
             err = "apt isn't available on this server"
     else:
         err = sudo.message(rc, e, "Listing the packages")

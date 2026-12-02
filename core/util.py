@@ -222,7 +222,7 @@ def _use_wrapper():
         try:
             _ctl["wrapper"] = sp.run(('sudo', '-n', '-l', PANEL_CTL), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
                                      timeout=10).returncode == 0
-        except (OSError, sp.SubprocessError):
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
             _ctl["wrapper"] = False
     return _ctl["wrapper"]
 
