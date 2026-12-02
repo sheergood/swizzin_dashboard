@@ -74,7 +74,7 @@ html[data-theme="light"] .ac-failnote { color: #b42324; }
 .ac-ctl .search, #whList .search { width: min(260px, 100%); }
 
 .ac-tablewrap { overflow-x: auto; margin: 0 -20px; padding: 0 20px; outline: none; }
-.ac-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 860px; }
+.ac-table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 1000px; }
 .ac-table th { text-align: left; font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); padding: 8px 10px;
   border-bottom: 1px solid var(--line); white-space: nowrap; }
 .ac-table th .infob { margin-left: 2px; }
@@ -89,7 +89,12 @@ html[data-theme="light"] .ac-failnote { color: #b42324; }
 th.on .ac-sort-i { opacity: 1; }
 .c-x { width: 34px; padding-right: 0 !important; }
 .c-act { text-align: right !important; width: 124px; }
-.c-st { width: 140px; } .c-ver { width: 170px; } .c-addr { width: 190px; } .c-use { width: 120px; }
+.c-st { width: 140px; } .c-ver { width: 170px; } .c-addr { width: 190px; } .c-up { width: 150px; } .c-use { width: 120px; }
+/* Last 24 h: one thin bar per hour, then the share of the day the app was up */
+.ac-up { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+.ac-mini { width: 84px; gap: 1px; flex: none; }
+.ac-mini .uc { height: 14px; border-radius: 2px; }
+.ac-up-p { font-weight: 600; font-size: 12.5px; min-width: 4.2em; }
 .ac-x { width: 28px; height: 28px; border-radius: 8px; border: 0; background: none; color: var(--ink-2); display: grid; place-items: center; cursor: pointer; padding: 0; }
 .ac-x:hover { background: rgba(var(--hl), .09); color: var(--ink); }
 .ac-x .ico { transform: rotate(-90deg); transition: transform .2s; }
@@ -173,13 +178,14 @@ html[data-theme="light"] .ac-ab.start { color: #15803d; }
   .ac-ctl .ac-table { min-width: 0; }
   .ac-ctl .ac-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .ac-ctl .ac-table, .ac-ctl .ac-table tbody, .ac-ctl .ac-table tr, .ac-ctl .ac-table td { display: block; }
-  .ac-ctl .ac-table tr.ac-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; grid-template-areas: "x app act" "x st ver" "x addr use";
+  .ac-ctl .ac-table tr.ac-row { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; grid-template-areas: "x app act" "x st ver" "x addr use" "x up up";
     gap: 8px 8px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
   .ac-ctl .ac-row.open { border-bottom-color: transparent; }
   .ac-ctl .ac-row > td { border: 0; padding: 0; width: auto; background: none !important; }
   .ac-ctl .c-x { grid-area: x; align-self: start; } .ac-ctl .c-app { grid-area: app; } .ac-ctl .c-act { grid-area: act; }
   .ac-ctl .c-st { grid-area: st; } .ac-ctl .c-ver { grid-area: ver; justify-self: end; } .ac-ctl .c-addr { grid-area: addr; }
   .ac-ctl .c-use { grid-area: use; justify-self: end; text-align: right; }
+  .ac-ctl .c-up { grid-area: up; } .ac-ctl .ac-up { display: flex; } .ac-ctl .ac-mini { flex: 1 1 auto; width: auto; }
   .ac-ctl .ac-use { align-items: flex-end; }
   .ac-ctl .ac-ab { width: 30px; height: 30px; }
   .ac-ctl .ac-detail > td { padding: 0 0 12px; border-bottom: 1px solid var(--line); }

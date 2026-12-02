@@ -161,7 +161,7 @@
 
     <!-- Dashboard, top to bottom: the time / IP / weather bar, the CPU and memory gauges with the figures
          (page-dashboard.js), the health cards, Network live and the last speed test (page-dashboard.js),
-         Application Control (page-apps.js) and App uptime -->
+         Application Control (page-apps.js, with each app's last 24 hours) -->
     <section class="statusbar glass liquid" data-span="12" data-section="dashboard" aria-label="Server time, IP address and weather">
       <button class="sb" data-pop="popClock" aria-haspopup="dialog" aria-expanded="false">
         <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
@@ -203,13 +203,6 @@
     </section>
 
     <!-- page-dashboard.js puts Network live, the last speed test and Application Control here -->
-    <section class="glass card" data-span="12" id="uptimeCard" data-section="dashboard" hidden>
-      <div class="card-head">
-        <div><h2>App uptime</h2><p class="muted" id="uptimeNote">Last 24 hours · checked every minute</p></div>
-        <span class="legend up-legend"><span><i class="uc ok"></i>Running</span><span><i class="uc part"></i>Partly down</span><span><i class="uc down"></i>Down</span><span><i class="uc off"></i>Stopped on purpose / no data</span></span>
-      </div>
-      <div class="up-grid" id="uptimeGrid"></div>
-    </section>
 
     <!-- CPU & Memory: live tiles, the history charts (page-performance.js), per-core load and the processes -->
     <section class="glass tile liquid" id="tCpu" data-span="3" data-section="performance">
@@ -415,7 +408,6 @@
         specs: {{ url_for('api_specs')|tojson }},
         speedtest: {{ url_for('api_speedtest')|tojson }},
         prefs: {{ url_for('api_prefs')|tojson }},
-        uptime: {{ url_for('api_uptime')|tojson }},
         media: {{ url_for('api_media')|tojson }},
         updates: {{ url_for('api_updates')|tojson }},
         health: {{ url_for('api_health')|tojson }},

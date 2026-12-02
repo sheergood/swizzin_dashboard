@@ -394,7 +394,8 @@ def build_rows(pages, statuses, user, upd=None, uptime_report=None, show=None, u
 
 # ------------------------------------------------------------------------------------------------ query
 FILTERS = ("all", "running", "stopped", "updates")
-SORTS = ("name", "status", "category", "version", "cpu", "mem")
+SORTS = ("name", "status", "category", "version", "cpu", "mem", "uptime")
+UP_WARN = 99.0            # an app up less than this share of the last 24 hours is flagged
 STATE_ORDER = {"failed": 0, "stopped": 1, "unknown": 2, "running": 3, "web": 4}
 
 
@@ -410,6 +411,12 @@ def _matches(row, flt):
 
 def _vkey(v):
     return tuple(int(x) for x in re.findall(r"\d+", str(v or ""))[:4]) or (-1,)
+
+
+def up_pct(row):
+    """The app's share of the last 24 hours it was running (None: no samples, or nothing to check)."""
+    u = row.get("uptime")
+    return u.get("pct") if isinstance(u, dict) else None
 
 
 def query(rows, flt="all", q="", sort="name", desc=False, page=1, per=10):
@@ -445,9 +452,11 @@ def query(rows, flt="all", q="", sort="name", desc=False, page=1, per=10):
         "version": lambda r: (not r.get("update"), _vkey(r.get("version")), r["pretty"].lower()),
         "cpu": lambda r: (r.get("cpu") is None, -(r.get("cpu") or 0) if not desc else (r.get("cpu") or 0)),
         "mem": lambda r: (r.get("mem") is None, -(r.get("mem") or 0) if not desc else (r.get("mem") or 0)),
+        "uptime": lambda r: (up_pct(r) is None, (up_pct(r) or 0) if not desc else -(up_pct(r) or 0), r["pretty"].lower()),
     }
-    if sort in ("cpu", "mem"):
-        # biggest first by default; "desc" flips to smallest first; unmeasured always last
+    if sort in ("cpu", "mem", "uptime"):
+        # cpu/mem: biggest first by default; uptime: least up first (the apps that went down); "desc" flips;
+        # unmeasured always last
         sel.sort(key=keys[sort])
     else:
         sel.sort(key=keys[sort], reverse=bool(desc))
@@ -555,10 +564,12 @@ def overview(cfg, user, host, pages_fn, status_fn, upd_fn=None, uptime_fn=None, 
 def summary(rows):
     """Counts for the header and the Downloads card."""
     out = {"installed": len(rows), "running": 0, "stopped": 0, "failed": 0, "web": 0, "updates": 0,
-           "download_clients": []}
+           "below99": 0, "download_clients": []}
     for r in rows:
         out[r["state"]] = out.get(r["state"], 0) + 1
         out["updates"] += 1 if r.get("update") else 0
+        pct = up_pct(r)
+        out["below99"] += 1 if pct is not None and pct < UP_WARN else 0
         if r["category"] == "download-clients":
             out["download_clients"].append({"name": r["name"], "pretty": r["pretty"], "state": r["state"],
                                             "url": r.get("url"), "img": r.get("img")})
