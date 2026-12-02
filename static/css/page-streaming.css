@@ -28,9 +28,9 @@ a.sd-chip:hover { background: rgba(var(--hl), .1); }
 .sd-libtot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; font-size: 13px; color: var(--ink-2); }
 .sd-lt { display: inline-flex; align-items: center; gap: 6px; }
 .sd-lt b { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 650; }
-.sd-libtot .ad-link { margin-left: auto; }
-.sd-libtot .ad-link .ico { transition: transform .2s; }
-.sd-libtot .ad-link[aria-expanded="true"] .ico { transform: rotate(180deg); }
+.sd-libtot .ac-link { margin-left: auto; }
+.sd-libtot .ac-link .ico { transition: transform .2s; }
+.sd-libtot .ac-link[aria-expanded="true"] .ico { transform: rotate(180deg); }
 .sd-liblist { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 6px 16px; margin-top: 10px; }
 .sd-liblist[hidden] { display: none; }
 .sd-lib { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 6px 10px; border-radius: 10px; background: rgba(var(--hl), .04); min-width: 0; }
@@ -135,7 +135,7 @@ html[data-theme="light"] .sd-card .np-dec.warn { color: #7a4f00; }
   .sd-stat.big b { font-size: 28px; }
   .sd-stat b { font-size: 24px; }
   .sd-card .sd-poster { width: 58px; }
-  .sd-libtot .ad-link { margin-left: 0; }
+  .sd-libtot .ac-link { margin-left: 0; }
 }
 @media (max-width: 480px) {
   .sd-prog { flex-wrap: wrap; gap: 4px 10px; }

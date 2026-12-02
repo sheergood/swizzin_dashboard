@@ -3,6 +3,14 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-43] — Dec 2 2026
+
+### Fixed
+- **Application Control was empty in Brave** (and with uBlock Origin, AdBlock, and similar blockers). The table, Downloads
+  and Packages tabs used class names and ids starting with `ad-`, and ad blockers hide anything named like an advert.
+  With Brave Shields on, the card showed its header and nothing else. These names are renamed in Application Control
+  and in Streaming's Watch history, and a test now stops any page from using a name an ad blocker would hide.
+
 ## [sheergood-42] — Dec 2 2026
 
 ### Changed

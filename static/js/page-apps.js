@@ -58,9 +58,9 @@
 
   /* ============================================================ Applications tab */
   function appsPanelHTML() {
-    return `<div class="ad-bar"><div class="ad-filters" role="group" aria-label="Show" id="adFilters"></div>
-        <div class="ad-tools"><label class="sr" for="adSearch">Search apps</label><input class="search" id="adSearch" type="search" placeholder="Search apps, categories, ports…" autocomplete="off">${ui.stamp(null)}</div></div>
-      <div class="ad-tablewrap" tabindex="-1"><table class="ad-table" aria-label="Installed apps">
+    return `<div class="ac-bar"><div class="ac-filters" role="group" aria-label="Show" id="acFilters"></div>
+        <div class="ac-tools"><label class="sr" for="acSearch">Search apps</label><input class="search" id="acSearch" type="search" placeholder="Search apps, categories, ports…" autocomplete="off">${ui.stamp(null)}</div></div>
+      <div class="ac-tablewrap" tabindex="-1"><table class="ac-table" aria-label="Installed apps">
         <thead><tr><th class="c-x"><span class="sr">Details</span></th>
           <th class="c-app" data-sort="name">${sortBtn("name", "Application")}</th>
           <th class="c-st" data-sort="status">${sortBtn("status", "Status")}</th>
@@ -68,15 +68,15 @@
           <th class="c-addr">Address ${ui.info("Where the app is: its port on this server (nginx passes the app's web address to it) and the path under your domain. Hidden until you show it, so screenshots don't give it away.", "Address")}</th>
           <th class="c-use" data-sort="mem">${sortBtn("mem", "Uses")} ${ui.info("Memory the app's service uses (its working set: without file cache the kernel can drop at once) and CPU since the last check, where 100% is one thread fully busy.", "Uses")}</th>
           <th class="c-act"><span>Actions</span></th></tr></thead>
-        <tbody id="adRows"><tr><td colspan="7"><div class="ad-skel tall"></div></td></tr></tbody></table></div>
-      <div class="ad-foot" id="adFoot"></div>`;
+        <tbody id="acRows"><tr><td colspan="7"><div class="ac-skel tall"></div></td></tr></tbody></table></div>
+      <div class="ac-foot" id="acFoot"></div>`;
   }
   function sortBtn(key, label) {
-    return `<button type="button" class="ad-sort" data-sort="${key}">${esc(label)}<span class="ad-sort-i" aria-hidden="true"></span></button>`;
+    return `<button type="button" class="ac-sort" data-sort="${key}">${esc(label)}<span class="ac-sort-i" aria-hidden="true"></span></button>`;
   }
   function paintSortHeads() {
     st.el.querySelectorAll("th[data-sort]").forEach((th) => {
-      const on = th.dataset.sort === st.sort, i = th.querySelector(".ad-sort-i");
+      const on = th.dataset.sort === st.sort, i = th.querySelector(".ac-sort-i");
       th.setAttribute("aria-sort", on ? (st.desc !== (th.dataset.sort === "mem") ? "descending" : "ascending") : "none");
       i.innerHTML = on ? ico(st.desc !== (th.dataset.sort === "mem") ? "down" : "up", 13) : ico("sort", 13);
       th.classList.toggle("on", on);
@@ -84,9 +84,9 @@
   }
   const FLT = [["all", "All"], ["running", "Running"], ["stopped", "Stopped"], ["updates", "Updates"]];
   function paintFilters(c) {
-    const box = q("#adFilters"); if (!box) return;
-    const html = FLT.map(([k, l]) => `<button type="button" class="ad-f ad-f-${k}" data-f="${k}" aria-pressed="${st.flt === k}"><i class="ad-dot ${k === "running" ? "good" : k === "stopped" ? (c && c.failed ? "crit" : "") : k === "updates" ? "warn" : "info"}" aria-hidden="true"></i>${l}<span class="ad-fc">${c ? c[k] : "–"}</span></button>`).join("")
-      + (c && c.failed ? `<span class="ad-failnote" role="status">${ico("alert", 14)} ${c.failed} failed</span>` : "");
+    const box = q("#acFilters"); if (!box) return;
+    const html = FLT.map(([k, l]) => `<button type="button" class="ac-f ac-f-${k}" data-f="${k}" aria-pressed="${st.flt === k}"><i class="ac-dot ${k === "running" ? "good" : k === "stopped" ? (c && c.failed ? "crit" : "") : k === "updates" ? "warn" : "info"}" aria-hidden="true"></i>${l}<span class="ac-fc">${c ? c[k] : "–"}</span></button>`).join("")
+      + (c && c.failed ? `<span class="ac-failnote" role="status">${ico("alert", 14)} ${c.failed} failed</span>` : "");
     if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
   }
   function verText(v) { return v ? (/^\d/.test(v) ? v : v) : ""; }
@@ -94,39 +94,39 @@
     if (!r.port && !r.path && !r.socket) return `<span class="muted">–</span>`;
     const shown = st.reveal.has(r.name);
     const val = [r.port ? `:${r.port}` : r.socket ? "socket" : "", r.path || ""].filter(Boolean).join(" ");
-    return `<span class="ad-addr"><span class="ad-addr-v${shown ? "" : " masked"}" ${shown ? "" : 'aria-hidden="true"'}>${shown ? esc(val) : "•••••"}</span>${shown ? "" : `<span class="sr">hidden</span>`}
-      <button type="button" class="ad-ib" data-a="reveal" data-fk="${esc(r.name)}:reveal" aria-pressed="${shown}" aria-label="${shown ? "Hide" : "Show"} the address of ${esc(r.pretty)}" title="${shown ? "Hide" : "Show"}">${ico(shown ? "eyeOff" : "eye", 15)}</button>
-      <button type="button" class="ad-ib" data-a="copy" data-fk="${esc(r.name)}:copy" aria-label="Copy the address of ${esc(r.pretty)}" title="Copy ${r.url ? "the link" : "the port"}">${icon("copy", 15)}</button></span>`;
+    return `<span class="ac-addr"><span class="ac-addr-v${shown ? "" : " masked"}" ${shown ? "" : 'aria-hidden="true"'}>${shown ? esc(val) : "•••••"}</span>${shown ? "" : `<span class="sr">hidden</span>`}
+      <button type="button" class="ac-ib" data-a="reveal" data-fk="${esc(r.name)}:reveal" aria-pressed="${shown}" aria-label="${shown ? "Hide" : "Show"} the address of ${esc(r.pretty)}" title="${shown ? "Hide" : "Show"}">${ico(shown ? "eyeOff" : "eye", 15)}</button>
+      <button type="button" class="ac-ib" data-a="copy" data-fk="${esc(r.name)}:copy" aria-label="Copy the address of ${esc(r.pretty)}" title="Copy ${r.url ? "the link" : "the port"}">${icon("copy", 15)}</button></span>`;
   }
   function useHTML(r) {
     if (!r.measured) return `<span class="muted" title="${r.state === "web" ? "A page nginx serves: no service of its own" : r.state === "running" ? "No cgroup to read for this service" : "Not running"}">–</span>`;
     const cpu = r.cpu == null ? (r.state === "running" ? `<span class="muted">measuring…</span>` : "") : `<b>${fmt.pct(r.cpu, r.cpu < 10 ? 1 : 0)}</b> CPU`;
-    return `<span class="ad-use"><span><b>${esc(fmt.bytes(r.mem))}</b></span><small>${cpu}</small></span>`;
+    return `<span class="ac-use"><span><b>${esc(fmt.bytes(r.mem))}</b></span><small>${cpu}</small></span>`;
   }
   function actHTML(r) {
     const b = st.busy[r.name], P2 = esc(r.pretty);
-    const open = r.url ? `<a class="ad-ab" href="${esc(r.url)}" target="_blank" rel="noopener" data-fk="${esc(r.name)}:open" aria-label="Open ${P2} in a new tab" title="Open in a new tab">${ico("external", 16)}</a>` : `<span class="ad-ab ghost" aria-hidden="true"></span>`;
-    if (!r.controllable) return `<span class="ad-acts"><span class="ad-ab ghost" aria-hidden="true"></span><span class="ad-ab ghost" aria-hidden="true"></span>${open}</span>`;
-    if (b) return `<span class="ad-acts" role="status"><span class="ad-spin" aria-hidden="true"></span><span class="ad-busy">${esc({ start: "Starting", stop: "Stopping", restart: "Restarting", enable: "Enabling", disable: "Disabling" }[b] || "Working")}…</span>${open}</span>`;
+    const open = r.url ? `<a class="ac-ab" href="${esc(r.url)}" target="_blank" rel="noopener" data-fk="${esc(r.name)}:open" aria-label="Open ${P2} in a new tab" title="Open in a new tab">${ico("external", 16)}</a>` : `<span class="ac-ab ghost" aria-hidden="true"></span>`;
+    if (!r.controllable) return `<span class="ac-acts"><span class="ac-ab ghost" aria-hidden="true"></span><span class="ac-ab ghost" aria-hidden="true"></span>${open}</span>`;
+    if (b) return `<span class="ac-acts" role="status"><span class="ac-spin" aria-hidden="true"></span><span class="ac-busy">${esc({ start: "Starting", stop: "Stopping", restart: "Restarting", enable: "Enabling", disable: "Disabling" }[b] || "Working")}…</span>${open}</span>`;
     const run = r.state === "running";
-    return `<span class="ad-acts">
-      ${run ? `<button type="button" class="ad-ab stop" data-a="stop" data-fk="${esc(r.name)}:stop" aria-label="Stop ${P2}" title="Stop">${ico("stop", 16)}</button>`
-        : `<button type="button" class="ad-ab start" data-a="start" data-fk="${esc(r.name)}:start" aria-label="Start ${P2}" title="Start">${icon("play", 16)}</button>`}
-      <button type="button" class="ad-ab" data-a="restart" data-fk="${esc(r.name)}:restart" aria-label="Restart ${P2}" title="${run ? "Restart" : "Start it first"}"${run ? "" : " disabled"}>${icon("refresh", 16)}</button>
+    return `<span class="ac-acts">
+      ${run ? `<button type="button" class="ac-ab stop" data-a="stop" data-fk="${esc(r.name)}:stop" aria-label="Stop ${P2}" title="Stop">${ico("stop", 16)}</button>`
+        : `<button type="button" class="ac-ab start" data-a="start" data-fk="${esc(r.name)}:start" aria-label="Start ${P2}" title="Start">${icon("play", 16)}</button>`}
+      <button type="button" class="ac-ab" data-a="restart" data-fk="${esc(r.name)}:restart" aria-label="Restart ${P2}" title="${run ? "Restart" : "Start it first"}"${run ? "" : " disabled"}>${icon("refresh", 16)}</button>
       ${open}</span>`;
   }
   function rowHTML(r) {
-    const s = STATE[r.state] || STATE.unknown, open = st.open.has(r.name), id = "adD-" + r.name;
-    const upd = r.job === "running" ? `<span class="ad-tag info">Updating…</span>` : r.update ? `<a class="ad-tag warn" href="#/updates" title="${esc(r.latest ? "Newest: " + r.latest : "")}">Update</a>` : r.held ? `<span class="ad-tag" title="Held at ${esc(r.held.version || "")}">Held</span>` : "";
-    return `<tr class="ad-row${open ? " open" : ""}${r.state === "failed" ? " failed" : ""}" data-app="${esc(r.name)}">
-      <td class="c-x"><button type="button" class="ad-x" data-a="expand" data-fk="${esc(r.name)}:expand" aria-expanded="${open}" aria-controls="${id}" aria-label="${open ? "Hide" : "Show"} details for ${esc(r.pretty)}">${icon("chevron", 16)}</button></td>
-      <td class="c-app"><span class="ad-app">${iconBox("app-icon ad-ico", r.pretty, r.img, r.icon)}<span class="ad-app-t"><b>${esc(r.pretty)}</b><span class="ad-cat cat-${esc(r.category)}">${esc(r.category_label)}</span></span></span></td>
-      <td class="c-st"><span class="badge ${s[1]}">${s[0]}</span>${r.state === "stopped" && r.enabled ? `<span class="ad-sub warnc" title="Set to start at boot, but not running">should be running</span>` : ""}</td>
-      <td class="c-ver"><span class="ad-ver">${r.version ? `<code>${esc(verText(r.version))}</code>` : `<span class="muted" title="The update check doesn't follow this app's version">–</span>`}${upd}</span></td>
+    const s = STATE[r.state] || STATE.unknown, open = st.open.has(r.name), id = "acD-" + r.name;
+    const upd = r.job === "running" ? `<span class="ac-tag info">Updating…</span>` : r.update ? `<a class="ac-tag warn" href="#/updates" title="${esc(r.latest ? "Newest: " + r.latest : "")}">Update</a>` : r.held ? `<span class="ac-tag" title="Held at ${esc(r.held.version || "")}">Held</span>` : "";
+    return `<tr class="ac-row${open ? " open" : ""}${r.state === "failed" ? " failed" : ""}" data-app="${esc(r.name)}">
+      <td class="c-x"><button type="button" class="ac-x" data-a="expand" data-fk="${esc(r.name)}:expand" aria-expanded="${open}" aria-controls="${id}" aria-label="${open ? "Hide" : "Show"} details for ${esc(r.pretty)}">${icon("chevron", 16)}</button></td>
+      <td class="c-app"><span class="ac-app">${iconBox("app-icon ac-ico", r.pretty, r.img, r.icon)}<span class="ac-app-t"><b>${esc(r.pretty)}</b><span class="ac-cat cat-${esc(r.category)}">${esc(r.category_label)}</span></span></span></td>
+      <td class="c-st"><span class="badge ${s[1]}">${s[0]}</span>${r.state === "stopped" && r.enabled ? `<span class="ac-sub warnc" title="Set to start at boot, but not running">should be running</span>` : ""}</td>
+      <td class="c-ver"><span class="ac-ver">${r.version ? `<code>${esc(verText(r.version))}</code>` : `<span class="muted" title="The update check doesn't follow this app's version">–</span>`}${upd}</span></td>
       <td class="c-addr">${addrHTML(r)}</td>
       <td class="c-use">${useHTML(r)}</td>
       <td class="c-act">${actHTML(r)}</td></tr>
-      ${open ? `<tr class="ad-detail" id="${id}"><td colspan="7">${detailHTML(r)}</td></tr>` : ""}`;
+      ${open ? `<tr class="ac-detail" id="${id}"><td colspan="7">${detailHTML(r)}</td></tr>` : ""}`;
   }
 
   /* expanded row: last 24 hours, what the service uses, the service itself, updates */
@@ -138,8 +138,8 @@
   function detailHTML(r) {
     const u = r.uptime, s = STATE[r.state] || STATE.unknown;
     const pct = u && u.pct != null ? (u.pct >= 99.995 ? "100%" : u.pct.toFixed(u.pct >= 99 ? 2 : 1) + "%") : "–";
-    const strip = u && u.hours && u.hours.length ? `<span class="up-strip ad-strip" data-app="${esc(r.name)}" role="img" aria-label="${esc(r.pretty)}: ${pct} up in the last 24 hours">${u.hours.map((c, i) => `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>
-      <div class="ad-strip-x" aria-hidden="true"><span>24 h ago</span><span>now</span></div>` : `<p class="ad-fine">No samples yet: the panel checks every minute, and the strip fills in over a day.</p>`;
+    const strip = u && u.hours && u.hours.length ? `<span class="up-strip ac-strip" data-app="${esc(r.name)}" role="img" aria-label="${esc(r.pretty)}: ${pct} up in the last 24 hours">${u.hours.map((c, i) => `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>
+      <div class="ac-strip-x" aria-hidden="true"><span>24 h ago</span><span>now</span></div>` : `<p class="ac-fine">No samples yet: the panel checks every minute, and the strip fills in over a day.</p>`;
     const since = r.since ? `${fmt.time(r.since, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })} <span class="muted">(${esc(fmt.agoTs(r.since))})</span>` : "–";
     const verRow = r.version || r.latest ? [
       ["Installed", r.version ? `<code>${esc(r.version)}</code>` : "–"],
@@ -147,22 +147,22 @@
       ["Status", r.job === "running" ? "Updating now" : r.held ? `Held at <code>${esc(r.held.version || r.version || "")}</code>` : r.update ? (r.update_action === "notify" ? "Newer version out (update it yourself)" : `<b class="warnc">Update available</b>`) : "Up to date"],
       ["Checked", r.checked ? esc(fmt.agoTs(r.checked)) : "–"],
     ] : null;
-    return `<div class="ad-det">
-      <div class="ad-det-b"><div class="ad-det-h">Last 24 hours ${ui.info("Whether the app was running, checked once a minute by the panel. Green: running all hour; amber: down part of the hour; red: down most of it; grey: stopped on purpose, or the panel wasn't running.", "Last 24 hours")}<b class="ad-det-pct">${pct}</b></div>${strip}</div>
-      <div class="ad-det-b"><div class="ad-det-h">Uses now</div>${ui.kv([
+    return `<div class="ac-det">
+      <div class="ac-det-b"><div class="ac-det-h">Last 24 hours ${ui.info("Whether the app was running, checked once a minute by the panel. Green: running all hour; amber: down part of the hour; red: down most of it; grey: stopped on purpose, or the panel wasn't running.", "Last 24 hours")}<b class="ac-det-pct">${pct}</b></div>${strip}</div>
+      <div class="ac-det-b"><div class="ac-det-h">Uses now</div>${ui.kv([
         ["CPU", r.cpu != null ? `<b>${fmt.pct(r.cpu, 1)}</b> <span class="muted">of one thread</span>` : r.measured && r.state === "running" ? `<span class="muted">measuring…</span>` : "–", "CPU time the service used since the last check (about 10 seconds), as a share of one thread."],
         ["Memory", r.mem != null ? `<b>${esc(fmt.bytes(r.mem))}</b>` : "–", "The service's working set: its memory without the file cache the kernel can drop at once."],
         ["File cache", r.cache != null ? esc(fmt.bytes(r.cache)) : "–", "File data the kernel cached for this service (a torrent client's can be large). It's freed as soon as anything else needs the memory."],
         ["Processes", r.tasks != null ? fmt.num(r.tasks) : "–", "Tasks (processes and threads) in the service's cgroup."],
-      ])}${r.measured ? "" : `<p class="ad-fine">${r.state === "web" ? "A page nginx serves: it has no service of its own." : "Nothing to measure while the service isn't running."}</p>`}</div>
-      <div class="ad-det-b"><div class="ad-det-h">Service</div>${ui.kv([
+      ])}${r.measured ? "" : `<p class="ac-fine">${r.state === "web" ? "A page nginx serves: it has no service of its own." : "Nothing to measure while the service isn't running."}</p>`}</div>
+      <div class="ac-det-b"><div class="ac-det-h">Service</div>${ui.kv([
         ["Unit", r.unit ? `<code title="${esc(r.unit)}">${esc(r.unit.replace(/\.service$/, ""))}</code>` : "none (web app)", "The systemd service that runs the app (.service)."],
         ["State", `${esc(s[0])}${r.sub && r.sub !== "running" && r.sub !== "dead" ? ` <span class="muted">(${esc(r.sub)})</span>` : ""}`],
         [r.state === "running" ? "Running since" : "Stopped since", since, "When systemd last started (or stopped) the service: the last restart."],
         ["Restarted by systemd", r.restarts != null ? fmt.num(r.restarts) : "–", "How often systemd restarted the service by itself after it stopped unexpectedly, since it was last started by hand or the server booted."],
-      ])}${r.controllable ? `<label class="ad-boot"><span>Start at boot</span><span class="switch"><input type="checkbox" data-a="boot" data-fk="${esc(r.name)}:boot"${r.enabled ? " checked" : ""} aria-label="Start ${esc(r.pretty)} at boot"><i></i></span></label>` : ""}</div>
-      <div class="ad-det-b"><div class="ad-det-h">Updates</div>${verRow ? ui.kv(verRow) : `<p class="ad-fine">swizzin's update check doesn't follow this app. <code>box update</code> keeps swizzin's own scripts current; the app updates itself or with its packages.</p>`}
-        <a class="ad-link" href="#/updates">Open in Updates <span aria-hidden="true">›</span></a></div>
+      ])}${r.controllable ? `<label class="ac-boot"><span>Start at boot</span><span class="switch"><input type="checkbox" data-a="boot" data-fk="${esc(r.name)}:boot"${r.enabled ? " checked" : ""} aria-label="Start ${esc(r.pretty)} at boot"><i></i></span></label>` : ""}</div>
+      <div class="ac-det-b"><div class="ac-det-h">Updates</div>${verRow ? ui.kv(verRow) : `<p class="ac-fine">swizzin's update check doesn't follow this app. <code>box update</code> keeps swizzin's own scripts current; the app updates itself or with its packages.</p>`}
+        <a class="ac-link" href="#/updates">Open in Updates <span aria-hidden="true">›</span></a></div>
     </div>`;
   }
 
@@ -172,18 +172,18 @@
     st.sub.applications = `${sm.installed || 0} installed · ${sm.running || 0} running · ${(sm.stopped || 0) + (sm.failed || 0)} stopped${sm.failed ? ` (${sm.failed} failed)` : ""}${sm.updates ? ` · ${sm.updates} update${sm.updates === 1 ? "" : "s"}` : ""}`;
     paintSub(); paintFilters(d.counts); paintSortHeads();
     const fk = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk;
-    const body = q("#adRows");
+    const body = q("#acRows");
     body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="7">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see the Packages tab.")}</td></tr>`;
     if (fk) { const el = body.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (el) el.focus({ preventScroll: true }); }
     const a = d.total ? (d.page - 1) * d.per + 1 : 0, b = Math.min(d.page * d.per, d.total);
-    q("#adFoot").innerHTML = `<span class="ad-show" role="status">Showing <b>${a}–${b}</b> of <b>${d.total}</b> ${d.total === 1 ? "app" : "apps"}</span>
-      <span class="ad-pager"><label>Per page <select id="adPer">${[10, 25, 50].map((n) => `<option${n === d.per ? " selected" : ""}>${n}</option>`).join("")}</select></label>
-      <button type="button" class="ad-pb" data-pg="1" aria-label="First page"${d.page <= 1 ? " disabled" : ""}>«</button>
-      <button type="button" class="ad-pb" data-pg="${d.page - 1}" aria-label="Previous page"${d.page <= 1 ? " disabled" : ""}>‹</button>
-      <span class="ad-pn">Page ${d.page} / ${d.pages}</span>
-      <button type="button" class="ad-pb" data-pg="${d.page + 1}" aria-label="Next page"${d.page >= d.pages ? " disabled" : ""}>›</button>
-      <button type="button" class="ad-pb" data-pg="${d.pages}" aria-label="Last page"${d.page >= d.pages ? " disabled" : ""}>»</button></span>`;
-    ui.setStamp(q("#adP-applications .stamp"), d.t);
+    q("#acFoot").innerHTML = `<span class="ac-show" role="status">Showing <b>${a}–${b}</b> of <b>${d.total}</b> ${d.total === 1 ? "app" : "apps"}</span>
+      <span class="ac-pager"><label>Per page <select id="acPer">${[10, 25, 50].map((n) => `<option${n === d.per ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+      <button type="button" class="ac-pb" data-pg="1" aria-label="First page"${d.page <= 1 ? " disabled" : ""}>«</button>
+      <button type="button" class="ac-pb" data-pg="${d.page - 1}" aria-label="Previous page"${d.page <= 1 ? " disabled" : ""}>‹</button>
+      <span class="ac-pn">Page ${d.page} / ${d.pages}</span>
+      <button type="button" class="ac-pb" data-pg="${d.page + 1}" aria-label="Next page"${d.page >= d.pages ? " disabled" : ""}>›</button>
+      <button type="button" class="ac-pb" data-pg="${d.pages}" aria-label="Last page"${d.page >= d.pages ? " disabled" : ""}>»</button></span>`;
+    ui.setStamp(q("#acP-applications .stamp"), d.t);
   }
 
   async function load(soon) {
@@ -200,7 +200,7 @@
       if (!st.firstCpu) { st.firstCpu = true; st.timer = setTimeout(load, 4600); return; }
     } catch (e) {
       if (my !== st.seq) return;
-      if (!st.data) q("#adRows").innerHTML = `<tr><td colspan="7">${ui.empty("Couldn't load the apps: " + e.message)}</td></tr>`;
+      if (!st.data) q("#acRows").innerHTML = `<tr><td colspan="7">${ui.empty("Couldn't load the apps: " + e.message)}</td></tr>`;
       else S.toast("Couldn't refresh the apps: " + e.message);
     }
     if (st.shown && st.tab === "applications") st.timer = setTimeout(load, soon || (document.hidden ? 60000 : 10000));
@@ -263,37 +263,37 @@
     return s > 0 ? `${fmt.dur(s)} left` : "";
   }
   function dlPanelHTML() {
-    return `<div class="ad-bar"><p class="ad-fine">Only what Sonarr and Radarr sent to a download client ${ui.info("What Sonarr and Radarr are downloading, from their queues, and what their calendars expect next. Updated every minute. The panel can't sign in to the torrent and Usenet clients themselves, so downloads you added there directly aren't listed.", "Downloads")}</p><div class="media-links" id="adMediaLinks"></div></div>
-      <div class="media-cols" id="adMediaCols">
-        <div><div class="sub-head"><span>Downloading</span><span class="muted" id="adMqN"></span></div><div class="mq" id="adMq"><div class="ad-skel"></div></div></div>
-        <div><div class="sub-head"><span id="adMcT">Coming up</span><span class="muted" id="adMcN"></span></div><div class="mc" id="adMc"></div></div>
+    return `<div class="ac-bar"><p class="ac-fine">Only what Sonarr and Radarr sent to a download client ${ui.info("What Sonarr and Radarr are downloading, from their queues, and what their calendars expect next. Updated every minute. The panel can't sign in to the torrent and Usenet clients themselves, so downloads you added there directly aren't listed.", "Downloads")}</p><div class="media-links" id="acMediaLinks"></div></div>
+      <div class="media-cols" id="acMediaCols">
+        <div><div class="sub-head"><span>Downloading</span><span class="muted" id="acMqN"></span></div><div class="mq" id="acMq"><div class="ac-skel"></div></div></div>
+        <div><div class="sub-head"><span id="acMcT">Coming up</span><span class="muted" id="acMcN"></span></div><div class="mc" id="acMc"></div></div>
       </div>
-      <div id="adMediaWhy" hidden></div>`;
+      <div id="acMediaWhy" hidden></div>`;
   }
   function onMedia(d) {
     if (!st.el || !d) return;
-    const n = d.available ? (d.queue || []).length : 0, badge = q("#adTab-downloads .ad-count");
+    const n = d.available ? (d.queue || []).length : 0, badge = q("#acTab-downloads .ac-count");
     badge.hidden = !n; badge.innerHTML = n ? `${n}<span class="sr"> in the queue</span>` : "";
-    const why = q("#adMediaWhy");
-    q("#adMediaCols").hidden = !d.available; why.hidden = !!d.available;
+    const why = q("#acMediaWhy");
+    q("#acMediaCols").hidden = !d.available; why.hidden = !!d.available;
     if (!d.available) {
       st.sub.downloads = "Sonarr and Radarr";
-      q("#adMediaLinks").innerHTML = "";
+      q("#acMediaLinks").innerHTML = "";
       why.innerHTML = d.reason === "not-configured"
         ? ui.empty("The panel reads Sonarr and Radarr's queues with the API keys swizzin shares with it. Run box update on the server to set that up.")
-        : `<div class="empty">Neither Sonarr nor Radarr is installed. Install one (see <button type="button" class="ad-link" data-tab-go="packages">Packages</button>) to see downloads and upcoming episodes here.</div>`;
+        : `<div class="empty">Neither Sonarr nor Radarr is installed. Install one (see <button type="button" class="ac-link" data-tab-go="packages">Packages</button>) to see downloads and upcoming episodes here.</div>`;
       paintSub(); return;
     }
     const bad = d.apps.filter((a) => !a.ok);
     st.sub.downloads = d.apps.map((a) => ARRN[a.name] || a.name).join(" and ")
       + (bad.length ? ` · ${bad.map((a) => `${ARRN[a.name] || a.name} ${a.error}`).join(", ")}` : " · updates every minute");
     paintSub();
-    q("#adMediaLinks").innerHTML = d.apps.map((a) => {
+    q("#acMediaLinks").innerHTML = d.apps.map((a) => {
       const p = (S.apps || []).find((x) => x.name === a.name);
       return p && p.url ? `<a class="pill pop-mini" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(ARRN[a.name] || a.name)}</a>` : "";
     }).join("");
-    q("#adMqN").textContent = d.queue.length ? String(d.queue.length) : "";
-    q("#adMq").innerHTML = d.queue.length ? d.queue.slice(0, 8).map((x) => `
+    q("#acMqN").textContent = d.queue.length ? String(d.queue.length) : "";
+    q("#acMq").innerHTML = d.queue.length ? d.queue.slice(0, 8).map((x) => `
       <div class="mq-row${x.warn ? " warn" : ""}" title="${esc(x.client ? "Download client: " + x.client : "")}">
         <div class="mq-top"><span class="mq-title">${esc(x.title)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</span>
           <span class="mq-pct">${x.pct == null ? esc(x.state || "queued") : x.pct.toFixed(0) + "%"}</span></div>
@@ -301,10 +301,10 @@
         <div class="mq-meta"><span>${esc(ARRN[x.app] || x.app)}${x.state && x.pct != null ? " · " + esc(x.state) : ""}${x.warn ? " · needs attention" : ""}${x.client ? " · " + esc(x.client) : ""}</span>
           <span>${x.left > 0 ? esc(fmt.bytes(x.left, 1)) + " to go" : ""}${etaText(x) ? " · " + esc(etaText(x)) : ""}</span></div>
       </div>`).join("") : `<div class="empty">Nothing downloading</div>`;
-    q("#adMcT").textContent = `Coming up · next ${d.days} days`;
-    q("#adMcN").textContent = d.upcoming.length ? String(d.upcoming.length) : "";
+    q("#acMcT").textContent = `Coming up · next ${d.days} days`;
+    q("#acMcN").textContent = d.upcoming.length ? String(d.upcoming.length) : "";
     let last = "";
-    q("#adMc").innerHTML = d.upcoming.length ? d.upcoming.slice(0, 12).map((u) => {
+    q("#acMc").innerHTML = d.upcoming.length ? d.upcoming.slice(0, 12).map((u) => {
       const t = new Date(u.when), lab = dayLabel(t), head = lab !== last ? `<div class="mc-day">${esc(lab)}</div>` : "";
       last = lab;
       return `${head}<div class="mc-row"><span class="mc-time">${u.app === "sonarr" ? esc(HM.format(t)) : ""}</span>
@@ -315,17 +315,17 @@
 
   /* ============================================================ Packages tab */
   function pkgPanelHTML() {
-    return `<div class="ad-howto">${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>. swizzin sets it up behind nginx with your login, and it appears under Applications and in Apps. <code>sudo box remove &lt;app&gt;</code> takes it off again.</p></div>
-      <div class="ad-bar"><div class="ad-filters" role="group" aria-label="Show" id="adPkgF"></div>
-        <div class="ad-tools"><label class="ad-catpick">Category <select id="adPkgCat"><option value="all">All categories</option></select></label>
-        <label class="sr" for="adPkgSearch">Search the catalogue</label><input class="search" id="adPkgSearch" type="search" placeholder="Search apps…" autocomplete="off"></div></div>
-      <div class="ad-pkgs" id="adPkgList" role="list"><div class="ad-skel tall"></div></div>`;
+    return `<div class="ac-howto">${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>. swizzin sets it up behind nginx with your login, and it appears under Applications and in Apps. <code>sudo box remove &lt;app&gt;</code> takes it off again.</p></div>
+      <div class="ac-bar"><div class="ac-filters" role="group" aria-label="Show" id="acPkgF"></div>
+        <div class="ac-tools"><label class="ac-catpick">Category <select id="acPkgCat"><option value="all">All categories</option></select></label>
+        <label class="sr" for="acPkgSearch">Search the catalogue</label><input class="search" id="acPkgSearch" type="search" placeholder="Search apps…" autocomplete="off"></div></div>
+      <div class="ac-pkgs" id="acPkgList" role="list"><div class="ac-skel tall"></div></div>`;
   }
   async function loadCatalogue() {
     if (st.cat) return paintPkgs();
     try { st.cat = await S.getJSON(S.url("api/apps/catalogue")); }
-    catch (e) { st.cat = null; q("#adPkgList").innerHTML = ui.empty("Couldn't load the catalogue: " + e.message); return; }
-    q("#adPkgCat").innerHTML = `<option value="all">All categories</option>` + st.cat.categories.map((c) => `<option value="${esc(c.key)}">${esc(c.label)} (${c.count})</option>`).join("");
+    catch (e) { st.cat = null; q("#acPkgList").innerHTML = ui.empty("Couldn't load the catalogue: " + e.message); return; }
+    q("#acPkgCat").innerHTML = `<option value="all">All categories</option>` + st.cat.categories.map((c) => `<option value="${esc(c.key)}">${esc(c.label)} (${c.count})</option>`).join("");
     paintPkgs();
   }
   function paintPkgs() {
@@ -336,34 +336,34 @@
     const list = inCat.filter((a) => f.flt === "all" || (f.flt === "installed") === a.installed);
     st.sub.packages = `${c.installed} installed · ${c.available} available${c.source === "builtin" ? " · the panel's own list (it can't read swizzin's install scripts here)" : ""}`;
     paintSub();
-    q("#adPkgF").innerHTML = [["all", "All"], ["installed", "Installed"], ["available", "Available"]].map(([k, l]) =>
-      `<button type="button" class="ad-f" data-pf="${k}" aria-pressed="${f.flt === k}"><i class="ad-dot ${k === "installed" ? "good" : k === "available" ? "info" : ""}" aria-hidden="true"></i>${l}<span class="ad-fc">${n[k]}</span></button>`).join("");
-    q("#adPkgList").innerHTML = list.length ? list.map((a) => `<div class="ad-pk${a.installed ? " inst" : ""}" role="listitem">
-      <div class="ad-pk-top">${iconBox("app-icon ad-ico", a.pretty, a.name, a.icon)}<div class="ad-pk-t"><b>${esc(a.pretty)}</b><span class="ad-cat cat-${esc(a.category)}">${esc(a.category_label)}</span></div>
+    q("#acPkgF").innerHTML = [["all", "All"], ["installed", "Installed"], ["available", "Available"]].map(([k, l]) =>
+      `<button type="button" class="ac-f" data-pf="${k}" aria-pressed="${f.flt === k}"><i class="ac-dot ${k === "installed" ? "good" : k === "available" ? "info" : ""}" aria-hidden="true"></i>${l}<span class="ac-fc">${n[k]}</span></button>`).join("");
+    q("#acPkgList").innerHTML = list.length ? list.map((a) => `<div class="ac-pk${a.installed ? " inst" : ""}" role="listitem">
+      <div class="ac-pk-top">${iconBox("app-icon ac-ico", a.pretty, a.name, a.icon)}<div class="ac-pk-t"><b>${esc(a.pretty)}</b><span class="ac-cat cat-${esc(a.category)}">${esc(a.category_label)}</span></div>
         ${a.installed ? `<span class="badge good">Installed</span>` : `<span class="badge">Available</span>`}</div>
-      <p class="ad-pk-d">${esc(a.desc || "")}</p>
-      ${a.installed ? `<div class="ad-pk-row">${a.url ? `<a class="ad-link" href="${esc(a.url)}" target="_blank" rel="noopener">Open ${ico("external", 13)}</a>` : ""}${(S.apps || []).some((x) => x.name === a.name) ? `<button type="button" class="ad-link" data-manage="${esc(a.name)}">In Applications <span aria-hidden="true">›</span></button>` : `<span class="ad-fine">Part of the server's setup</span>`}</div>`
-        : `<div class="ad-cmd"><code>${esc(a.command)}</code><button type="button" class="ad-ib" data-copy="${esc(a.command)}" aria-label="Copy: ${esc(a.command)}" title="Copy the command">${icon("copy", 15)}</button></div>`}
+      <p class="ac-pk-d">${esc(a.desc || "")}</p>
+      ${a.installed ? `<div class="ac-pk-row">${a.url ? `<a class="ac-link" href="${esc(a.url)}" target="_blank" rel="noopener">Open ${ico("external", 13)}</a>` : ""}${(S.apps || []).some((x) => x.name === a.name) ? `<button type="button" class="ac-link" data-manage="${esc(a.name)}">In Applications <span aria-hidden="true">›</span></button>` : `<span class="ac-fine">Part of the server's setup</span>`}</div>`
+        : `<div class="ac-cmd"><code>${esc(a.command)}</code><button type="button" class="ac-ib" data-copy="${esc(a.command)}" aria-label="Copy: ${esc(a.command)}" title="Copy the command">${icon("copy", 15)}</button></div>`}
     </div>`).join("") : ui.empty(qq ? `Nothing in the catalogue matches “${f.q}”.` : "Nothing here.");
   }
 
   /* ============================================================ the card */
   const INFO = "Applications: every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl. Downloads: Sonarr and Radarr's queues and calendars. Packages: every app swizzin can install (swizzin leaves a /install/.<app>.lock for each); installing needs root, so it's done in a terminal on the server.";
   function cardHTML() {
-    return `<div class="card-head"><div class="ch-main"><h2 id="adCtl-h"><span class="ch-ico tone-violet">${ico("sliders", 16)}</span><span class="ch-title">Application Control</span>${ui.info(INFO, "Application Control")}</h2><p class="muted ch-sub" id="adCtlSub" aria-live="off">Loading…</p></div>
-        <div class="card-tools"><div class="ad-tabs" role="tablist" aria-label="Application Control">${TABS.map((t) =>
-          `<button type="button" class="ad-tab" role="tab" id="adTab-${t.id}" data-tab="${t.id}" aria-controls="adP-${t.id}" aria-selected="false" tabindex="-1">${ico(t.icon, 16)}<span>${t.title}</span>${t.id === "downloads" ? `<b class="ad-count" hidden></b>` : ""}</button>`).join("")}</div></div></div>
-      ${TABS.map((t) => `<div class="ad-panel" role="tabpanel" id="adP-${t.id}" aria-labelledby="adTab-${t.id}" tabindex="0" hidden>${{ applications: appsPanelHTML, downloads: dlPanelHTML, packages: pkgPanelHTML }[t.id]()}</div>`).join("")}`;
+    return `<div class="card-head"><div class="ch-main"><h2 id="acCtl-h"><span class="ch-ico tone-violet">${ico("sliders", 16)}</span><span class="ch-title">Application Control</span>${ui.info(INFO, "Application Control")}</h2><p class="muted ch-sub" id="acCtlSub" aria-live="off">Loading…</p></div>
+        <div class="card-tools"><div class="ac-tabs" role="tablist" aria-label="Application Control">${TABS.map((t) =>
+          `<button type="button" class="ac-tab" role="tab" id="acTab-${t.id}" data-tab="${t.id}" aria-controls="acP-${t.id}" aria-selected="false" tabindex="-1">${ico(t.icon, 16)}<span>${t.title}</span>${t.id === "downloads" ? `<b class="ac-count" hidden></b>` : ""}</button>`).join("")}</div></div></div>
+      ${TABS.map((t) => `<div class="ac-panel" role="tabpanel" id="acP-${t.id}" aria-labelledby="acTab-${t.id}" tabindex="0" hidden>${{ applications: appsPanelHTML, downloads: dlPanelHTML, packages: pkgPanelHTML }[t.id]()}</div>`).join("")}`;
   }
-  function paintSub() { const e = q("#adCtlSub"); if (e) e.textContent = st.sub[st.tab] || "Loading…"; }
+  function paintSub() { const e = q("#acCtlSub"); if (e) e.textContent = st.sub[st.tab] || "Loading…"; }
   // user: picked here, so the address follows (#/dashboard/downloads)
   function setTab(tab, focus, user) {
     if (!TABS.some((t) => t.id === tab)) tab = "applications";
     const was = st.tab; st.tab = tab; store.set("apps.tab", tab);
     TABS.forEach((t) => {
-      const b = q("#adTab-" + t.id), on = t.id === tab;
+      const b = q("#acTab-" + t.id), on = t.id === tab;
       b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus();
-      q("#adP-" + t.id).hidden = !on;
+      q("#acP-" + t.id).hidden = !on;
     });
     paintSub();
     if (tab === "packages" && st.shown) loadCatalogue();
@@ -373,11 +373,11 @@
   let qTimer = 0;
   function build() {
     const el = document.createElement("section");
-    el.className = "glass card ad-ctl"; el.id = "adCtl"; el.dataset.span = "12"; el.setAttribute("aria-labelledby", "adCtl-h");
+    el.className = "glass card ac-ctl"; el.id = "acCtl"; el.dataset.span = "12"; el.setAttribute("aria-labelledby", "acCtl-h");
     st.el = el;
     el.innerHTML = cardHTML();
-    const tabs = q(".ad-tabs");
-    tabs.addEventListener("click", (e) => { const b = e.target.closest(".ad-tab"); if (b && b.dataset.tab !== st.tab) setTab(b.dataset.tab, false, true); });
+    const tabs = q(".ac-tabs");
+    tabs.addEventListener("click", (e) => { const b = e.target.closest(".ac-tab"); if (b && b.dataset.tab !== st.tab) setTab(b.dataset.tab, false, true); });
     tabs.addEventListener("keydown", (e) => {
       const ids = TABS.map((t) => t.id), i = ids.indexOf(st.tab), n = ids.length;
       const j = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
@@ -385,19 +385,19 @@
       e.preventDefault(); setTab(ids[j], true, true);
     });
     el.addEventListener("click", (e) => { const b = e.target.closest("[data-tab-go]"); if (b) setTab(b.dataset.tabGo, false, true); });
-    q("#adSearch").addEventListener("input", (e) => {
+    q("#acSearch").addEventListener("input", (e) => {
       clearTimeout(qTimer); qTimer = setTimeout(() => { st.q = e.target.value.trim(); st.page = 1; load(); }, 220);
     });
-    q("#adFilters").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; st.flt = b.dataset.f; st.page = 1; load(); });
-    q("#adP-applications thead").addEventListener("click", (e) => {
-      const b = e.target.closest("button.ad-sort"); if (!b) return;
+    q("#acFilters").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; st.flt = b.dataset.f; st.page = 1; load(); });
+    q("#acP-applications thead").addEventListener("click", (e) => {
+      const b = e.target.closest("button.ac-sort"); if (!b) return;
       const k = b.dataset.sort;
       if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = false; }
       store.set("apps.sort", st.sort); store.set("apps.desc", st.desc ? "1" : "0"); load();
     });
-    q("#adFoot").addEventListener("click", (e) => { const b = e.target.closest("[data-pg]"); if (!b || b.disabled) return; st.page = +b.dataset.pg; load(); });
-    q("#adFoot").addEventListener("change", (e) => { if (e.target.id === "adPer") { st.per = +e.target.value; store.set("apps.per", String(st.per)); st.page = 1; load(); } });
-    const rows = q("#adRows");
+    q("#acFoot").addEventListener("click", (e) => { const b = e.target.closest("[data-pg]"); if (!b || b.disabled) return; st.page = +b.dataset.pg; load(); });
+    q("#acFoot").addEventListener("change", (e) => { if (e.target.id === "acPer") { st.per = +e.target.value; store.set("apps.per", String(st.per)); st.page = 1; load(); } });
+    const rows = q("#acRows");
     rows.addEventListener("click", async (e) => {
       const b = e.target.closest("[data-a]"); if (!b || b.tagName === "INPUT") return;
       const tr = b.closest("tr"), name = tr && (tr.dataset.app || (tr.previousElementSibling && tr.previousElementSibling.dataset.app));
@@ -417,7 +417,7 @@
     // the uptime strip: what each hour was
     const HR = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric" });
     rows.addEventListener("pointermove", (e) => {
-      const cell = e.target.closest(".ad-strip .uc"); if (!cell) { S.tip.hide(); return; }
+      const cell = e.target.closest(".ac-strip .uc"); if (!cell) { S.tip.hide(); return; }
       const r = rowOf(cell.parentElement.dataset.app); if (!r || !r.uptime) return;
       const i = +cell.dataset.h, c = r.uptime.hours[i], start = Math.floor(Date.now() / 3600000) * 3600 - (23 - i) * 3600;
       const what = !c ? "No data (the panel wasn't running)" : !c.expected ? "Stopped and disabled on purpose" : `Running ${c.up} of ${c.expected} minutes checked`;
@@ -425,21 +425,21 @@
     });
     rows.addEventListener("pointerleave", () => S.tip.hide());
 
-    const pk = q("#adP-packages");
-    q("#adPkgSearch").addEventListener("input", (e) => { st.pkg.q = e.target.value.trim(); paintPkgs(); });
-    q("#adPkgCat").addEventListener("change", (e) => { st.pkg.cat = e.target.value; paintPkgs(); });
+    const pk = q("#acP-packages");
+    q("#acPkgSearch").addEventListener("input", (e) => { st.pkg.q = e.target.value.trim(); paintPkgs(); });
+    q("#acPkgCat").addEventListener("change", (e) => { st.pkg.cat = e.target.value; paintPkgs(); });
     pk.addEventListener("click", (e) => {
       const f = e.target.closest("[data-pf]"); if (f) { st.pkg.flt = f.dataset.pf; paintPkgs(); return; }
       const c = e.target.closest("[data-copy]"); if (c) { copy(c.dataset.copy, "the command"); return; }
       const m = e.target.closest("[data-manage]");
       if (m) { const a = (st.cat.apps.find((x) => x.name === m.dataset.manage) || {}).pretty || m.dataset.manage;
-        st.q = a; st.flt = "all"; st.page = 1; q("#adSearch").value = a; setTab("applications", false, true); q("#adSearch").focus(); }
+        st.q = a; st.flt = "all"; st.page = 1; q("#acSearch").value = a; setTab("applications", false, true); q("#acSearch").focus(); }
     });
 
     bus.on("media", onMedia);
     bus.on("refresh", () => { if (st.shown) { st.cat = null; if (st.tab === "applications") load(); if (st.tab === "packages") loadCatalogue(); } });
     const m = bus.last("media"); if (m) onMedia(m.data);
-    TABS.forEach((t) => { q("#adP-" + t.id).hidden = t.id !== st.tab; });
+    TABS.forEach((t) => { q("#acP-" + t.id).hidden = t.id !== st.tab; });
     return el;
   }
 
