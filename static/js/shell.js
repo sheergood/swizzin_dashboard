@@ -10,11 +10,11 @@
   let firstId = null;
 
   /* ------------------------------------------------------------ navigation
-     Desktop: a slim rail of sections (Dashboard, Apps) and, next to it, the menu column with the grouped
-     pages. The column can be unpinned: then only the rail stays, and a rail button opens the menu over the
-     page. Phones: both slide in as a drawer from the hamburger. Group open/closed and the pin are remembered
-     in this browser. */
-  const RAIL = [{ id: "pages", title: "Dashboard", icon: "dashboard" }, { id: "apps", title: "Apps", icon: "apps" }];
+     Desktop: a slim rail of sections (Pages, Apps) and, next to it, the menu column with the pages: the
+     Dashboard, the System Dashboard group, Streaming. The column can be unpinned: then only the rail stays,
+     and a rail button opens the menu over the page. Phones: both slide in as a drawer from the hamburger.
+     Group open/closed and the pin are remembered in this browser. */
+  const RAIL = [{ id: "pages", title: "Pages", icon: "dashboard" }, { id: "apps", title: "Apps", icon: "apps" }];
   let railCur = "pages";
   const wide = () => !matchMedia("(max-width: 900px)").matches;
   const pinned = () => store.get("navpin", store.get("side", "full") === "mini" ? "0" : "1") === "1";
@@ -79,16 +79,19 @@
     applyNav();
   }
 
-  // the grouped page menu, generated from the registry
+  // the page menu, generated from the registry: a group with a heading that opens and closes, or a flat group's
+  // pages as items of their own (the Dashboard, Streaming)
   const groupOpen = (g) => store.get("ng." + g, "1") === "1";
   function buildMenu() {
     const box = $("navPages"), b = S.nav.badges();
+    const item = (p) => `<li><a class="side-item side-sec" href="#/${p.id}" data-sec="${p.id}" title="${esc(p.title)}">`
+      + `<span class="side-ico">${icon(p.icon, 17)}<i class="side-badge" hidden></i></span><span class="side-label">${esc(p.title)}</span><span class="side-count" hidden></span></a></li>`;
     box.innerHTML = `<span class="side-pill" id="sidePill" aria-hidden="true"></span>` + P.groups().map((g) => {
+      if (g.flat) return `<div class="ng ng-flat" data-g="${g.id}"><ul class="ng-list" role="list" aria-label="${esc(g.title)}">${g.pages.map(item).join("")}</ul></div>`;
       const open = groupOpen(g.id);
       return `<div class="ng${open ? "" : " shut"}" data-g="${g.id}"><button type="button" class="ng-head" aria-expanded="${open}" aria-controls="ng-${g.id}">`
         + `<span class="ng-ico">${icon(g.icon, 15)}</span><span class="ng-title">${esc(g.title)}</span><span class="ng-dot" hidden></span>${icon("chevron", 15, ' class="ng-chev"')}</button>`
-        + `<ul class="ng-list" id="ng-${g.id}" role="list">${g.pages.map((p) => `<li><a class="side-item side-sec" href="#/${p.id}" data-sec="${p.id}" title="${esc(p.title)}">`
-          + `<span class="side-ico">${icon(p.icon, 17)}<i class="side-badge" hidden></i></span><span class="side-label">${esc(p.title)}</span><span class="side-count" hidden></span></a></li>`).join("")}</ul></div>`;
+        + `<ul class="ng-list" id="ng-${g.id}" role="list">${g.pages.map(item).join("")}</ul></div>`;
     }).join("");
     Object.keys(b).forEach(paintBadge);
     markCurrent();
@@ -111,6 +114,7 @@
     document.querySelectorAll("#navPages .ng").forEach((g) => {
       const lv = [...g.querySelectorAll(".side-count:not([hidden])")].map((e) => e.classList.contains("crit") ? 2 : e.classList.contains("warn") ? 1 : 0);
       const d = g.querySelector(".ng-dot"), m = lv.length ? Math.max(...lv) : -1;
+      if (!d) return;
       d.hidden = m < 0; d.className = "ng-dot" + (m === 2 ? " crit" : m === 1 ? " warn" : "");
     });
     const all = Object.values(S.nav.badges()), rd = document.querySelector('.rail-btn[data-rail="pages"] .rail-dot');
@@ -141,7 +145,7 @@
   /* ------------------------------------------------------------ router
      #/<page> opens a page (#/<page>/<detail> passes the detail to its onShow). Old or unknown addresses are
      replaced, so Back never returns to them. Every page has its own container in the grid; the cards in the
-     template (data-section="overview network") are shown on the pages they list. */
+     template (data-section="dashboard network") are shown on the pages they list. */
   const EMPTY = {
     performance: "Nothing to show yet.",
   };
@@ -200,7 +204,7 @@
   function paintHeader() {
     const p = P.get(P.cur); if (!p) return;
     const g = P.groupOf(p.id);
-    $("phKicker").textContent = g ? g.title : "";
+    $("phKicker").textContent = g && !g.flat ? g.title : "";
     $("phTitle").textContent = p.title;
     $("phDesc").textContent = p.subtitle || "";
     paintMeta();
@@ -341,7 +345,7 @@
   function boot() {
     if (P.booted) return;
     buildRail(); buildMenu(); showRail("pages");
-    const list = P.list(); firstId = list.length ? list.find((p) => p.id === "overview") ? "overview" : list[0].id : null;
+    const list = P.list(); firstId = list.length ? list.find((p) => p.id === "dashboard") ? "dashboard" : list[0].id : null;
     if (!firstId) return;
     P.booted = true;
     list.forEach(container);             // every page's slot becomes its (hidden) container, even before it opens

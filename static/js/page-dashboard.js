@@ -1,22 +1,21 @@
-/* Overview (System Dashboard), top to bottom: the time / IP / weather bar (template), the KPI row (here; each tile
-   opens the page with the details), Server health and Needs attention (template), Network live and the last speed
-   test (here, placed after Needs attention), Applications at a glance and Plex now playing (template). Everything
-   here comes from what glass.js already loads (SWZ.bus): the Overview asks the server for nothing of its own. */
+/* Dashboard, the home page (#/), top to bottom: the time / IP / weather bar (template); the CPU and memory gauges
+   beside the Disk, Swap, Today and This month figures (here; each label opens the page with the details); Server
+   health and Needs attention (template); Network live and the last speed test (here); Application Control with its
+   Applications, Downloads and Packages tabs (page-apps.js, placed here); App uptime (template). Everything here
+   comes from what glass.js already loads (SWZ.bus); only Application Control asks the server for its own table.
+   #/dashboard/<tab> opens a tab of Application Control (old addresses: pages.js). A shared server's other users
+   get their apps and, with quotas, their disk. */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, icon, ui, bus } = S;
 
   if (!S.admin) {
-    P.register({ id: "overview", admin: false, group: "apps", order: 10, icon: "dashboard", title: "Overview",
+    P.register({ id: "dashboard", admin: false, group: "home", order: 10, icon: "dashboard", title: "Dashboard",
       subtitle: S.quota ? "Your disk quota and your apps." : "Your apps." });
     return;
   }
 
   const KPI = [
-    { id: "cpu", label: "CPU", icon: "cpu", tone: "blue", unit: "%", go: "performance",
-      info: "Share of all processor threads busy right now, averaged over the last 2 seconds (100% = every thread fully used)." },
-    { id: "mem", label: "Memory", icon: "memory", tone: "violet", unit: "%", go: "performance",
-      info: "Memory programs are using: total minus what Linux reports as available. Cache that can be freed at once doesn't count." },
     { id: "disk", label: "Disk", icon: "disk", tone: "amber", unit: "%", go: "storage",
       info: "The fullest of the server's filesystems (the ones the panel watches), by space used." },
     { id: "swap", label: "Swap", icon: "swap", tone: "teal", unit: "%", go: "performance",
@@ -27,15 +26,38 @@
       info: "Data received plus sent on the main network interface this calendar month, counted by vnStat." },
   ];
   const st = { el: null, net: null, speed: null };
-  const q = (sel) => st.el && document.querySelector(sel);      // the KPI row is in the page's slot, the cards in the grid
+  const q = (sel) => st.el && document.querySelector(sel);      // the top row is in the page's slot, the cards in the grid
 
   function kpiHTML(k) {
-    return `<section class="glass kpi tone-${k.tone}" data-span="2" id="kpi-${k.id}" aria-labelledby="kpi-${k.id}-l">
+    return `<section class="glass kpi dash-kpi tone-${k.tone}" id="kpi-${k.id}" aria-labelledby="kpi-${k.id}-l">
       <div class="kpi-top"><span class="kpi-ico" aria-hidden="true">${icon(k.icon, 17)}</span><a class="kpi-label kpi-go" href="#/${k.go}" title="Open ${esc(P.title(k.go))}"><span id="kpi-${k.id}-l">${esc(k.label)}</span><span class="sr">, open ${esc(P.title(k.go))}</span></a>${ui.info(k.info, k.label)}<span class="kpi-flag" hidden></span></div>
       <div class="kpi-val"><b class="kpi-num">–</b><small class="kpi-unit">${esc(k.unit)}</small></div>
       <div class="kpi-bar" aria-hidden="true"${k.unit === "%" ? "" : " hidden"}><i></i></div>
       <div class="kpi-sub kpi-s1">&nbsp;</div><div class="kpi-sub kpi-s2">&nbsp;</div></section>`;
   }
+  // CPU and memory as two dials, the width of two figures and the height of two rows of them
+  function gaugesHTML() {
+    return `<section class="glass card dash-gauges" id="dashGauges" aria-labelledby="dashGauges-h">
+      <div class="card-head"><div class="ch-main"><h2 id="dashGauges-h"><span class="ch-ico tone-blue">${icon("cpu", 16)}</span><span class="ch-title">CPU and memory</span>${ui.info("Live, every 2 seconds. CPU: share of all processor threads busy (100% = every thread fully used). Memory: what programs use (total minus what Linux reports as available); cache that can be freed at once isn't counted.", "CPU and memory")}</h2></div>
+        <div class="card-tools"><a class="ad-link" href="#/performance">CPU &amp; Memory <span aria-hidden="true">›</span></a></div></div>
+      <div class="card-body dash-gauge-row">${gaugeHTML("cpu", "CPU")}${gaugeHTML("mem", "Memory")}</div>
+    </section>`;
+  }
+  function gaugeHTML(id, label) {
+    return `<div class="dash-gauge" id="dg-${id}"><div class="dash-g-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="g-track" cx="50" cy="50" r="42"/><circle class="g-arc" cx="50" cy="50" r="42"/></svg>
+      <div class="dash-g-val"><b class="dash-g-num">–</b><small>${esc(label)}</small></div></div><div class="dash-g-sub"><span class="s1">&nbsp;</span><span class="s2">&nbsp;</span></div></div>`;
+  }
+  const ARC = 2 * Math.PI * 42 * 0.75;                               // the dial is three quarters of a circle
+  function setGauge(id, pct, lv, s1, s2, label) {
+    const g = q("#dg-" + id); if (!g) return;
+    const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+    g.querySelector(".g-arc").style.strokeDasharray = `${(ARC * v / 100).toFixed(2)} 400`;
+    g.className = "dash-gauge " + (lv || "");
+    ui.tween(g.querySelector(".dash-g-num"), pct, (x) => x.toFixed(1) + "%");
+    g.querySelector(".s1").innerHTML = s1 || "&nbsp;"; g.querySelector(".s2").innerHTML = s2 || "&nbsp;";
+    g.setAttribute("role", "img"); g.setAttribute("aria-label", `${label}: ${pct == null ? "unknown" : pct.toFixed(1) + "%"}`);
+  }
+
   // value, level (good / warn / crit) and the two lines under it
   function setKpi(id, val, f, lv, s1, s2, barPct) {
     const k = q("#kpi-" + id); if (!k) return;
@@ -67,13 +89,13 @@
     if (!st.el) return;
     const sys = (bus.last("system") || {}).data || {}, c = d.cpu || {}, m = d.mem || {};
     const threads = sys.cpu_threads || (c.cores || []).length || 1;
-    setKpi("cpu", c.total, one, S.lvl(c.total, 75, 92),
-      `Load <b>${fmt.load(d.load[0])}</b> · ${threads} thread${threads === 1 ? "" : "s"}`,
-      `iowait ${fmt.pct(c.iowait, 1)}${c.freq_avg ? ` · ${fmt.mhz(c.freq_avg)}` : ""}`, c.total);
+    setGauge("cpu", c.total, S.lvl(c.total, 75, 92),
+      `${c.temp != null ? `<b>${fmt.temp(c.temp)}</b> · ` : ""}${threads} thread${threads === 1 ? "" : "s"}`,
+      `Load ${fmt.load(d.load && d.load[0])}${c.freq_avg ? ` · ${fmt.mhz(c.freq_avg)}` : ""}`, "CPU");
     const mp = m.total ? (m.used / m.total) * 100 : null;
+    setGauge("mem", mp, S.lvl(mp, 85, 95), `<b>${fmt.bytes(m.used)}</b> of ${fmt.bytes(m.total, 0)}`,
+      `${fmt.bytes(m.available)} available`, "Memory");
     q("#kpi-swap .kpi-unit").textContent = m.swap_total ? "%" : "";
-    setKpi("mem", mp, one, S.lvl(mp, 85, 95), `<b>${fmt.bytes(m.used)}</b> of ${fmt.bytes(m.total, 0)}`,
-      `${fmt.bytes(m.available)} available · ${fmt.bytes(m.cache)} cache`, mp);
     if (m.swap_total) {
       const sp = (m.swap_used / m.swap_total) * 100;
       setKpi("swap", sp, one, S.lvl(sp, 50, 80), `<b>${fmt.bytes(m.swap_used)}</b> of ${fmt.bytes(m.swap_total, 0)}`, `${fmt.bytes(m.swap_total - m.swap_used)} free`, sp);
@@ -128,16 +150,16 @@
 
   // the freshness line under the title: how old each kind of data on this page is
   function meta() {
-    if (P.current() !== "overview") return;
+    if (P.current() !== "dashboard") return;
     const h = (bus.last("health") || {}).data, tr = bus.last("traffic"), parts = [];
     if (h) parts.push(`Health checked ${fmt.agoTs(h.t)}`);
     if (tr && tr.data && tr.data.available) parts.push(`vnStat read ${fmt.ago((Date.now() - tr.t) / 1000)}`);
-    P.setMeta("overview", parts.join(" · "));
+    P.setMeta("dashboard", parts.join(" · "));
   }
 
   function render(el) {
     st.el = el;
-    el.innerHTML = KPI.map(kpiHTML).join("");
+    el.innerHTML = gaugesHTML() + KPI.map(kpiHTML).join("");
     st.net = ui.card({ id: "ovNet", span: 6, icon: "network", tone: "blue", title: "Network live", subtitle: "Throughput on the main interface, every 2 seconds",
       info: "Bytes received (down) and sent (up) per second on the interface with the default route.",
       tools: `<a class="pill pop-mini" href="#/network/traffic">Network →</a>` });
@@ -148,19 +170,29 @@
       info: "Measured on the server (not in your browser) with M-Lab's ndt7 test. Tests are run, scheduled and kept on Network, Speed tests.",
       tools: `<a class="pill pop-mini" href="#/network/speed">Speed tests →</a>` });
     st.speed.body.innerHTML = `<div class="st st-card st-compact" data-speedtest="result"><span class="muted">…</span></div>`;
-    // after Server health and Needs attention (template cards on this page), before Applications at a glance
-    const after = document.getElementById("attnCard");
-    [st.net, st.speed].forEach((c) => { c.dataset.section = "overview"; });
-    if (after && after.parentElement === el.parentElement) after.after(st.net, st.speed); else { el.appendChild(st.net); el.appendChild(st.speed); }
+    // after Server health and Needs attention (template cards on this page), then Application Control; App uptime
+    // (template) follows
+    const after = document.getElementById("attnCard"), cards = [st.net, st.speed];
+    if (S.appControl) cards.push(S.appControl.card());
+    cards.forEach((c) => { c.dataset.section = "dashboard"; });
+    if (after && after.parentElement === el.parentElement) after.after(...cards); else cards.forEach((c) => el.appendChild(c));
     bus.on("live", onLive); bus.on("storage", onStorage); bus.on("traffic", onTraffic); bus.on("health", meta); bus.on("speedtest", onSpeed);
     ["live", "storage", "traffic", "speedtest"].forEach((n) => { const l = bus.last(n); if (l) ({ live: onLive, storage: onStorage, traffic: onTraffic, speedtest: onSpeed })[n](l.data); });
   }
 
   P.register({
-    id: "overview", group: "system", order: 10, icon: "dashboard", title: "Overview",
-    subtitle: "How the server is doing right now, and anything that needs a look.",
+    id: "dashboard", group: "home", order: 10, icon: "dashboard", title: "Dashboard",
+    subtitle: "How the server and your apps are doing right now, and anything that needs a look.",
     render,
-    onShow() { meta(); st.meta = setInterval(meta, 5000); },
-    onHide() { clearInterval(st.meta); },
+    onShow(el, arg) {
+      meta(); clearInterval(st.meta); st.meta = setInterval(meta, 5000);
+      // #/dashboard/downloads, #/dashboard/stopped …: that tab or filter of Application Control, scrolled into view
+      if (S.appControl && S.appControl.show(arg) && arg) {
+        const c = document.getElementById("adCtl");
+        requestAnimationFrame(() => c.scrollIntoView({ block: "start", behavior: S.calm() ? "auto" : "smooth" }));
+      }
+    },
+    onHide() { clearInterval(st.meta); if (S.appControl) S.appControl.hide(); },
+    commands: () => (S.appControl ? S.appControl.commands() : []),
   });
 })();

@@ -1,11 +1,14 @@
-/* App Dashboard (group "apps"): storage, CPU and memory, downloads, then Application Control (every installed app:
-   state, version, address, what its service uses, start / stop / restart) and Package Management (every app swizzin
-   can install, with the command). Also the Media queue page (the template's media card, glass.js).
-   Data: /api/apps/overview and /api/apps/catalogue (core/appdash.py); live CPU / memory, storage and the media queue
-   from what glass.js already loads (SWZ.bus). Actions go through the existing /apps/service (panel-systemctl). */
+/* Application Control, the Dashboard's app card (page-dashboard.js puts it on the page), in three tabs:
+   - Applications: every installed app (state, version, address, what its service uses, its last 24 hours, start /
+     stop / restart, start at boot), filtered, searched, sorted and paged by the server;
+   - Downloads: what Sonarr and Radarr are downloading, and what's coming in the next 7 days;
+   - Packages: every app swizzin can install, with the command.
+   Data: /api/apps/overview and /api/apps/catalogue (core/appdash.py), asked for only while their tab is open; the
+   media queue from what glass.js already loads (SWZ.bus "media"). Actions go through /apps/service
+   (panel-systemctl). For page-dashboard.js: SWZ.appControl = { card(), show(arg), hide(), commands() }. */
 (() => {
   "use strict";
-  const S = window.SWZ, P = S.pages, { $, esc, fmt, icon, ui, bus, store } = S;
+  const S = window.SWZ, P = S.pages, { esc, fmt, icon, ui, bus, store } = S;
   if (!S.admin) return;
 
   const IC = {
@@ -15,7 +18,6 @@
     eyeOff: '<path d="M4 4l16 16"/><path d="M9.9 5.8A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.7M6.3 7.4A16.6 16.6 0 0 0 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.3-1"/><path d="M10 10.1a2.8 2.8 0 0 0 3.9 3.9"/>',
     box: '<path d="M12 3l8.5 4.6v8.8L12 21l-8.5-4.6V7.6z"/><path d="M3.5 7.6L12 12.3l8.5-4.7M12 12.3V21"/>',
     sliders: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
-    queue: '<path d="M4 6.5h16M4 12h16M4 17.5h10"/><path d="M17.5 15.5l2.5 2-2.5 2"/>',
     sort: '<path d="M8 9.5l4-4 4 4M8 14.5l4 4 4-4"/>',
     up: '<path d="M8 13.5l4-4 4 4"/>',
     down: '<path d="M8 10.5l4 4 4-4"/>',
@@ -25,15 +27,22 @@
     running: ["Running", "good"], stopped: ["Stopped", ""], failed: ["Failed", "crit"], web: ["Web app", "info"], unknown: ["Checking", ""],
   };
   const st = {
-    el: null, shown: false, data: null, timer: 0, seq: 0, firstCpu: false,
-    tab: store.get("apps.tab", "control") === "packages" ? "packages" : "control",
+    el: null, shown: false, data: null, timer: 0, seq: 0, firstCpu: false, tab: "applications", sub: {},
     flt: "all", q: "", sort: store.get("apps.sort", "name"), desc: store.get("apps.desc", "0") === "1", page: 1,
     per: +store.get("apps.per", "10") || 10, open: new Set(), reveal: new Set(), busy: {},
-    stTab: "system", mount: store.get("apps.mount", ""), cat: null, pkg: { flt: "all", q: "", cat: "all" },
+    cat: null, pkg: { flt: "all", q: "", cat: "all" },
   };
   const q = (sel) => st.el && st.el.querySelector(sel);
   // the app's picture, or its first letter when the panel has none (has = false: don't ask for a missing file)
   const iconBox = (cls, name, img, has) => `<span class="${cls}" data-letter="${esc((name || "?")[0])}">${has === false ? "" : `<img src="${S.iconBase}${encodeURIComponent(img)}.png" alt="" decoding="async" loading="lazy">`}</span>`;
+
+  const TABS = [
+    { id: "applications", title: "Applications", icon: "sliders", hint: "start, stop and restart your apps" },
+    { id: "downloads", title: "Downloads", icon: "download", hint: "Sonarr and Radarr's queues and calendars" },
+    { id: "packages", title: "Packages", icon: "box", hint: "every app swizzin can install" },
+  ];
+  const FILTERS = ["all", "running", "stopped", "updates"];
+  { const t = store.get("apps.tab", ""); st.tab = t === "control" ? "applications" : TABS.some((x) => x.id === t) ? t : "applications"; }
 
   /* ------------------------------------------------------------ copy */
   async function copy(text, what) {
@@ -47,137 +56,11 @@
     } catch (_) { S.toast("Couldn't copy: select the text and copy it yourself"); }
   }
 
-  /* ============================================================ top row */
-  function topHTML() {
-    return `
-    <section class="glass card ad-stor" data-span="5" id="adStorage" aria-labelledby="adStorage-h">
-      <div class="card-head"><div class="ch-main"><h2 id="adStorage-h"><span class="ch-ico tone-amber">${icon("disk", 16)}</span><span class="ch-title">Storage</span>${ui.info("Space on the server's filesystems (System), or each user's disk quota (Quota, when swizzin's quota is installed). Used counts the way df does: space reserved for root isn't free to use.", "Storage")}</h2></div>
-        <div class="card-tools"><div class="seg ad-seg" role="tablist" aria-label="Storage view" id="adStTabs"><button type="button" role="tab" aria-selected="true" data-st="system">System</button></div>
-        <a class="ad-link" href="#/storage" title="Storage">Details</a></div></div>
-      <div class="card-body ad-stor-body" id="adStBody"><div class="ad-skel"></div></div>
-    </section>
-    <section class="glass card ad-gauges" data-span="4" id="adGauges" aria-labelledby="adGauges-h">
-      <div class="card-head"><div class="ch-main"><h2 id="adGauges-h"><span class="ch-ico tone-blue">${icon("cpu", 16)}</span><span class="ch-title">CPU and memory</span>${ui.info("Live, every 2 seconds. CPU: share of all threads busy. Memory: what programs use (total minus available); cache that Linux can free at once isn't counted.", "CPU and memory")}</h2></div>
-        <div class="card-tools"><a class="ad-link" href="#/performance">Details</a></div></div>
-      <div class="card-body ad-gauge-row">${gaugeHTML("cpu", "CPU")}${gaugeHTML("mem", "Memory")}</div>
-    </section>
-    <section class="glass card ad-dl" data-span="3" id="adDl" aria-labelledby="adDl-h">
-      <div class="card-head"><div class="ch-main"><h2 id="adDl-h"><span class="ch-ico tone-green">${icon("download", 16)}</span><span class="ch-title">Downloads</span>${ui.info("What Sonarr and Radarr are downloading, by download client, from their queues (updated every minute). The panel can't sign in to the torrent and Usenet clients themselves, so downloads you added there directly aren't counted.", "Downloads")}</h2></div></div>
-      <div class="card-body" id="adDlBody"><div class="ad-skel"></div></div>
-      <a class="ad-viewall" href="#/media">View all <span aria-hidden="true">›</span></a>
-    </section>`;
-  }
-  function gaugeHTML(id, label) {
-    return `<div class="ad-gauge" id="adG-${id}"><div class="ad-g-dial"><svg viewBox="0 0 100 100" aria-hidden="true"><circle class="g-track" cx="50" cy="50" r="42"/><circle class="g-arc" cx="50" cy="50" r="42"/></svg>
-      <div class="ad-g-val"><b class="ad-g-num">–</b><small>${esc(label)}</small></div></div><div class="ad-g-sub"><span class="s1">&nbsp;</span><span class="s2">&nbsp;</span></div></div>`;
-  }
-  const ARC = 2 * Math.PI * 42 * 0.75;
-  function setGauge(id, pct, lv, s1, s2, label) {
-    const g = q("#adG-" + id); if (!g) return;
-    const arc = g.querySelector(".g-arc"), v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
-    arc.style.strokeDasharray = `${(ARC * v / 100).toFixed(2)} 400`;
-    g.className = "ad-gauge " + (lv || "");
-    ui.tween(g.querySelector(".ad-g-num"), pct, (x) => x.toFixed(1) + "%");
-    g.querySelector(".s1").innerHTML = s1 || "&nbsp;"; g.querySelector(".s2").innerHTML = s2 || "&nbsp;";
-    g.setAttribute("role", "img"); g.setAttribute("aria-label", `${label}: ${pct == null ? "unknown" : pct.toFixed(1) + "%"}`);
-  }
-  function onLive(d) {
-    if (!st.el || !d) return;
-    const sys = (bus.last("system") || {}).data || {}, c = d.cpu || {}, m = d.mem || {};
-    const threads = sys.cpu_threads || (c.cores || []).length || 1;
-    setGauge("cpu", c.total, S.lvl(c.total, 75, 92),
-      `${c.temp != null ? `<b>${fmt.temp(c.temp)}</b> · ` : ""}${threads} thread${threads === 1 ? "" : "s"}`,
-      `Load ${fmt.load(d.load && d.load[0])}${c.freq_avg ? ` · ${fmt.mhz(c.freq_avg)}` : ""}`, "CPU");
-    const mp = m.total ? (m.used / m.total) * 100 : null;
-    setGauge("mem", mp, S.lvl(mp, 85, 95), `<b>${fmt.bytes(m.used)}</b> used`, `of ${fmt.bytes(m.total, 0)}${m.swap_total ? ` · swap ${fmt.pct((m.swap_used / m.swap_total) * 100)}` : ""}`, "Memory");
-  }
-
-  /* ------------------------------------------------------------ storage */
-  function quotaOn() { return !!(st.data && st.data.quota && st.data.quota.enabled); }
-  function paintStTabs() {
-    const box = q("#adStTabs"); if (!box) return;
-    const want = quotaOn() ? ["system", "quota"] : ["system"];
-    if (!want.includes(st.stTab)) st.stTab = "system";
-    const html = want.map((k) => `<button type="button" role="tab" aria-selected="${k === st.stTab}" data-st="${k}">${k === "system" ? "System" : "Quota"}</button>`).join("");
-    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
-  }
-  function onStorage() {
-    if (!st.el) return;
-    paintStTabs();
-    const body = q("#adStBody");
-    if (st.stTab === "quota") { body.innerHTML = quotaHTML(); return; }
-    const s = (bus.last("storage") || {}).data;
-    if (!s) { body.innerHTML = `<div class="ad-skel"></div>`; return; }
-    const mounts = (s.mounts || []).filter((m) => m.total > 0);
-    if (!mounts.length) { body.innerHTML = ui.empty("The panel couldn't read any filesystem."); return; }
-    const pctOf = (m) => (m.used / Math.max(m.used + m.free, 1)) * 100;
-    const real = mounts.filter((m) => !m.readonly);
-    let m = mounts.find((x) => x.mount === st.mount);
-    if (!m) m = (real.length ? real : mounts).slice().sort((a, b) => b.total - a.total)[0];
-    const p = pctOf(m), lv = S.lvl(p, 85, 95);
-    const fullest = real.map((x) => Object.assign({ p: pctOf(x) }, x)).sort((a, b) => b.p - a.p)[0];
-    const pick = mounts.length > 1 ? `<label class="ad-mount"><span class="sr">Filesystem</span><select id="adMount">${mounts.map((x) =>
-      `<option value="${esc(x.mount)}"${x.mount === m.mount ? " selected" : ""}>${esc(x.mount)}</option>`).join("")}</select></label>` : `<code class="ad-mount-one">${esc(m.mount)}</code>`;
-    body.innerHTML = `
-      <div class="ad-st-big"><b>${esc(fmt.bytes(m.used))}</b><span>/ ${esc(fmt.bytes(m.total, 1))}</span>${pick}</div>
-      <div class="ad-st-line"><span>Usage${m.readonly ? ` <span class="ad-tag">read-only</span>` : ""}</span><b class="ad-pct ${lv}">${fmt.pct(p, 1)}</b></div>
-      <div class="bar ad-st-bar" role="img" aria-label="${esc(m.mount)}: ${fmt.pct(p, 1)} used"><i class="${lv}" style="width:${Math.max(p, .5).toFixed(1)}%"></i></div>
-      <div class="ad-st-meta"><span>${icon("disk", 14)} <b>${esc(fmt.bytes(m.free))}</b> free</span><span>${icon("layers", 14)} ${mounts.length} filesystem${mounts.length === 1 ? "" : "s"}</span>
-      ${fullest && fullest.mount !== m.mount && fullest.p >= 80 ? `<span class="ad-warnline">Fullest: <code>${esc(fullest.mount)}</code> ${fmt.pct(fullest.p)}</span>` : ""}</div>`;
-  }
-  function quotaHTML() {
-    const qd = st.data && st.data.quota;
-    if (!qd || !qd.enabled) return ui.empty("Disk quotas aren't installed on this server (box install quota).");
-    const users = (qd.users || []).slice().sort((a, b) => (b.user === S.user) - (a.user === S.user) || a.user.localeCompare(b.user));
-    if (!users.length) return ui.empty("No panel users found.");
-    return `<div class="ad-quota" role="list">${users.map((u) => {
-      if (!u.total) return `<div class="ad-q" role="listitem"><span class="ad-q-u">${esc(u.user)}${u.user === S.user ? ` <small>(you)</small>` : ""}</span><span class="muted">No quota set</span></div>`;
-      const p = (u.used / u.total) * 100, lv = u.over ? "crit" : S.lvl(p, 85, 95);
-      return `<div class="ad-q" role="listitem"><span class="ad-q-u">${esc(u.user)}${u.user === S.user ? ` <small>(you)</small>` : ""}</span>
-        <span class="bar" role="img" aria-label="${esc(u.user)}: ${fmt.pct(p)} of the quota"><i class="${lv}" style="width:${Math.min(100, Math.max(p, .5)).toFixed(1)}%"></i></span>
-        <span class="ad-q-v"><b>${esc(fmt.bytes(u.used))}</b> / ${esc(fmt.bytes(u.total, 0))}${u.over ? ` <span class="ad-tag crit">over</span>` : ""}</span></div>`;
-    }).join("")}</div><p class="ad-fine">Quota on <code>${esc((users.find((u) => u.fs) || {}).fs || "–")}</code> · checked ${esc(fmt.agoTs(qd.t))}</p>`;
-  }
-
-  /* ------------------------------------------------------------ downloads (the *arr queues glass.js loads) */
-  const ARRN = { sonarr: "Sonarr", radarr: "Radarr" };
-  function onMedia() {
-    const body = q("#adDlBody"); if (!body) return;
-    const d = (bus.last("media") || {}).data, sum = st.data && st.data.summary;
-    const clients = (sum && sum.download_clients) || [];
-    if (!d) { body.innerHTML = `<div class="ad-skel"></div>`; return; }
-    if (!d.available) {
-      body.innerHTML = `<div class="ad-dl-big"><b>–</b><span>active</span></div>${clientChips(clients, {})}
-        <p class="ad-fine">${d.reason === "not-configured" ? "Sonarr and Radarr's queues show here once swizzin shares their API keys with the panel: run <code>box update</code>." : "Install Sonarr or Radarr to see what they're downloading here."}</p>`;
-      return;
-    }
-    const queue = d.queue || [], by = {}, apps = {};
-    queue.forEach((x) => { const k = (x.client || "Unknown client").trim(); by[k] = (by[k] || 0) + 1; apps[x.app] = (apps[x.app] || 0) + 1; });
-    const active = queue.filter((x) => /download/.test(x.state || "") || (x.pct != null && x.pct < 100)).length;
-    const bad = (d.apps || []).filter((a) => !a.ok);
-    body.innerHTML = `<div class="ad-dl-big"><b>${active}</b><span>active${queue.length !== active ? ` · ${queue.length} queued` : ""}</span></div>
-      ${clientChips(clients, by)}
-      <p class="ad-fine">${Object.keys(apps).length ? Object.keys(apps).map((a) => `${esc(ARRN[a] || a)} ${apps[a]}`).join(" · ") : "Nothing in Sonarr or Radarr's queue"}${bad.length ? ` · <span class="ad-warnline">${bad.map((a) => `${esc(ARRN[a.name] || a.name)} ${esc(a.error)}`).join(", ")}</span>` : ""}</p>`;
-  }
-  function clientChips(clients, by) {
-    const used = new Set(), chips = [];
-    clients.forEach((c) => {
-      const key = Object.keys(by).find((k) => k.toLowerCase().replace(/\s/g, "").includes(c.name) || k.toLowerCase().includes(c.pretty.toLowerCase()));
-      if (key) used.add(key);
-      const n = key ? by[key] : 0, s = STATE[c.state] || STATE.unknown;
-      chips.push(`<span class="ad-chip" title="${esc(c.pretty)}: ${esc(s[0])}${key ? ` · ${n} in the queue` : ""}">${iconBox("ad-chip-ico", c.pretty, c.img, c.icon)}<span>${esc(c.pretty)}</span><i class="ad-dot ${s[1]}" aria-hidden="true"></i>${n ? `<b class="ad-count">${n}</b>` : ""}<span class="sr">${esc(s[0])}</span></span>`);
-    });
-    Object.keys(by).filter((k) => !used.has(k)).forEach((k) => chips.push(`<span class="ad-chip"><span>${esc(k)}</span><b class="ad-count">${by[k]}</b></span>`));
-    return chips.length ? `<div class="ad-chips">${chips.join("")}</div>` : `<p class="ad-fine">No download client installed.</p>`;
-  }
-
-  /* ============================================================ Application Control */
-  function controlHTML() {
-    return `<section class="glass card ad-ctl" data-span="12" id="adCtl" role="tabpanel" aria-labelledby="adTab-control">
-      <div class="card-head"><div class="ch-main"><h2><span class="ch-ico tone-violet">${ico("sliders", 16)}</span><span class="ch-title">Application Control</span>${ui.info("Every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl.", "Application Control")}</h2><p class="muted ch-sub" id="adCtlSub">Loading…</p></div>
-        <div class="card-tools"><label class="sr" for="adSearch">Search apps</label><input class="search" id="adSearch" type="search" placeholder="Search apps, categories, ports…" autocomplete="off">${ui.stamp(null)}</div></div>
-      <div class="ad-bar"><div class="ad-filters" role="group" aria-label="Show" id="adFilters"></div></div>
-      <div class="ad-tablewrap" tabindex="-1"><table class="ad-table" aria-describedby="adCtlSub">
+  /* ============================================================ Applications tab */
+  function appsPanelHTML() {
+    return `<div class="ad-bar"><div class="ad-filters" role="group" aria-label="Show" id="adFilters"></div>
+        <div class="ad-tools"><label class="sr" for="adSearch">Search apps</label><input class="search" id="adSearch" type="search" placeholder="Search apps, categories, ports…" autocomplete="off">${ui.stamp(null)}</div></div>
+      <div class="ad-tablewrap" tabindex="-1"><table class="ad-table" aria-label="Installed apps">
         <thead><tr><th class="c-x"><span class="sr">Details</span></th>
           <th class="c-app" data-sort="name">${sortBtn("name", "Application")}</th>
           <th class="c-st" data-sort="status">${sortBtn("status", "Status")}</th>
@@ -186,8 +69,7 @@
           <th class="c-use" data-sort="mem">${sortBtn("mem", "Uses")} ${ui.info("Memory the app's service uses (its working set: without file cache the kernel can drop at once) and CPU since the last check, where 100% is one thread fully busy.", "Uses")}</th>
           <th class="c-act"><span>Actions</span></th></tr></thead>
         <tbody id="adRows"><tr><td colspan="7"><div class="ad-skel tall"></div></td></tr></tbody></table></div>
-      <div class="ad-foot" id="adFoot"></div>
-    </section>`;
+      <div class="ad-foot" id="adFoot"></div>`;
   }
   function sortBtn(key, label) {
     return `<button type="button" class="ad-sort" data-sort="${key}">${esc(label)}<span class="ad-sort-i" aria-hidden="true"></span></button>`;
@@ -287,11 +169,11 @@
   function paintControl() {
     const d = st.data; if (!d || !st.el) return;
     const sm = d.summary || {};
-    q("#adCtlSub").textContent = `${sm.installed || 0} installed · ${sm.running || 0} running · ${(sm.stopped || 0) + (sm.failed || 0)} stopped${sm.failed ? ` (${sm.failed} failed)` : ""}${sm.updates ? ` · ${sm.updates} update${sm.updates === 1 ? "" : "s"}` : ""}`;
-    paintFilters(d.counts); paintSortHeads();
+    st.sub.applications = `${sm.installed || 0} installed · ${sm.running || 0} running · ${(sm.stopped || 0) + (sm.failed || 0)} stopped${sm.failed ? ` (${sm.failed} failed)` : ""}${sm.updates ? ` · ${sm.updates} update${sm.updates === 1 ? "" : "s"}` : ""}`;
+    paintSub(); paintFilters(d.counts); paintSortHeads();
     const fk = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.fk;
     const body = q("#adRows");
-    body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="7">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see Package Management.")}</td></tr>`;
+    body.innerHTML = d.rows.length ? d.rows.map(rowHTML).join("") : `<tr><td colspan="7">${ui.empty(st.q ? `No app matches “${st.q}”.` : st.flt === "updates" ? "Every app is up to date (as of the last update check)." : st.flt === "stopped" ? "Nothing is stopped." : st.flt === "running" ? "Nothing is running." : "No apps installed yet: see the Packages tab.")}</td></tr>`;
     if (fk) { const el = body.querySelector(`[data-fk="${CSS.escape(fk)}"]`); if (el) el.focus({ preventScroll: true }); }
     const a = d.total ? (d.page - 1) * d.per + 1 : 0, b = Math.min(d.page * d.per, d.total);
     q("#adFoot").innerHTML = `<span class="ad-show" role="status">Showing <b>${a}–${b}</b> of <b>${d.total}</b> ${d.total === 1 ? "app" : "apps"}</span>
@@ -301,20 +183,19 @@
       <span class="ad-pn">Page ${d.page} / ${d.pages}</span>
       <button type="button" class="ad-pb" data-pg="${d.page + 1}" aria-label="Next page"${d.page >= d.pages ? " disabled" : ""}>›</button>
       <button type="button" class="ad-pb" data-pg="${d.pages}" aria-label="Last page"${d.page >= d.pages ? " disabled" : ""}>»</button></span>`;
-    ui.setStamp(st.el.querySelector("#adCtl .stamp"), d.t);
-    P.setMeta("apps", `${sm.installed || 0} apps · ${sm.running || 0} running${sm.failed ? ` · ${sm.failed} failed` : ""}`);
+    ui.setStamp(q("#adP-applications .stamp"), d.t);
   }
 
   async function load(soon) {
-    if (!st.shown) return;
     clearTimeout(st.timer);
+    if (!st.shown || st.tab !== "applications") return;   // only while the Applications tab is on screen
     const my = ++st.seq;
     const qs = new URLSearchParams({ filter: st.flt, q: st.q, sort: st.sort, desc: st.desc ? "1" : "0", page: st.page, per: st.per });
     try {
       const d = await S.getJSON(S.url("api/apps/overview?" + qs));
       if (my !== st.seq) return;                    // a newer request (typing, paging) is on its way
       st.data = d; st.page = d.page;
-      paintControl(); onMedia(); paintStTabs(); if (st.stTab === "quota") onStorage();
+      paintControl();
       // CPU needs two reads of the service's counter: ask again soon the first time
       if (!st.firstCpu) { st.firstCpu = true; st.timer = setTimeout(load, 4600); return; }
     } catch (e) {
@@ -322,10 +203,10 @@
       if (!st.data) q("#adRows").innerHTML = `<tr><td colspan="7">${ui.empty("Couldn't load the apps: " + e.message)}</td></tr>`;
       else S.toast("Couldn't refresh the apps: " + e.message);
     }
-    if (st.shown) st.timer = setTimeout(load, soon || (document.hidden ? 60000 : 10000));
+    if (st.shown && st.tab === "applications") st.timer = setTimeout(load, soon || (document.hidden ? 60000 : 10000));
   }
 
-  /* start / stop / restart / start at boot: the same /apps/service the Applications card uses (panel-systemctl) */
+  /* start / stop / restart / start at boot: /apps/service (panel-systemctl), as Ctrl+K does */
   const VERB = {
     start: ["Start", "started", "It starts now; it'll be up in a few seconds."],
     stop: ["Stop", "stopped", "It stops until you start it again (or the server restarts, if it starts at boot). Anyone using it is cut off."],
@@ -366,21 +247,84 @@
   }
   const rowOf = (name) => st.data && st.data.rows.find((r) => r.name === name);
 
-  /* ============================================================ Package Management */
-  function pkgHTML() {
-    return `<section class="glass card ad-pkg" data-span="12" id="adPkg" role="tabpanel" aria-labelledby="adTab-packages" hidden>
-      <div class="card-head"><div class="ch-main"><h2><span class="ch-ico tone-teal">${ico("box", 16)}</span><span class="ch-title">Package Management</span>${ui.info("Every app swizzin can install, and which are installed (swizzin leaves a /install/.<app>.lock for each). Installing needs root, so it's done in a terminal on the server, not from the panel.", "Package Management")}</h2><p class="muted ch-sub" id="adPkgSub">Loading…</p></div>
-        <div class="card-tools"><label class="sr" for="adPkgSearch">Search the catalogue</label><input class="search" id="adPkgSearch" type="search" placeholder="Search apps…" autocomplete="off"></div></div>
-      <div class="ad-howto">${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>. swizzin sets it up behind nginx with your login, and it appears here and in Apps. <code>sudo box remove &lt;app&gt;</code> takes it off again.</p></div>
+  /* ============================================================ Downloads tab (the *arr queues glass.js loads) */
+  const ARRN = { sonarr: "Sonarr", radarr: "Radarr" };
+  const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+  const HM = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  function dayLabel(d) {
+    const a = new Date(); a.setHours(0, 0, 0, 0);
+    const b = new Date(d); b.setHours(0, 0, 0, 0);
+    const n = Math.round((b - a) / 86400000);
+    return n <= 0 ? "Today" : n === 1 ? "Tomorrow" : WEEKDAY.format(d);
+  }
+  function etaText(x) {
+    if (!x.eta) return "";
+    const s = (new Date(x.eta) - Date.now()) / 1000;
+    return s > 0 ? `${fmt.dur(s)} left` : "";
+  }
+  function dlPanelHTML() {
+    return `<div class="ad-bar"><p class="ad-fine">Only what Sonarr and Radarr sent to a download client ${ui.info("What Sonarr and Radarr are downloading, from their queues, and what their calendars expect next. Updated every minute. The panel can't sign in to the torrent and Usenet clients themselves, so downloads you added there directly aren't listed.", "Downloads")}</p><div class="media-links" id="adMediaLinks"></div></div>
+      <div class="media-cols" id="adMediaCols">
+        <div><div class="sub-head"><span>Downloading</span><span class="muted" id="adMqN"></span></div><div class="mq" id="adMq"><div class="ad-skel"></div></div></div>
+        <div><div class="sub-head"><span id="adMcT">Coming up</span><span class="muted" id="adMcN"></span></div><div class="mc" id="adMc"></div></div>
+      </div>
+      <div id="adMediaWhy" hidden></div>`;
+  }
+  function onMedia(d) {
+    if (!st.el || !d) return;
+    const n = d.available ? (d.queue || []).length : 0, badge = q("#adTab-downloads .ad-count");
+    badge.hidden = !n; badge.innerHTML = n ? `${n}<span class="sr"> in the queue</span>` : "";
+    const why = q("#adMediaWhy");
+    q("#adMediaCols").hidden = !d.available; why.hidden = !!d.available;
+    if (!d.available) {
+      st.sub.downloads = "Sonarr and Radarr";
+      q("#adMediaLinks").innerHTML = "";
+      why.innerHTML = d.reason === "not-configured"
+        ? ui.empty("The panel reads Sonarr and Radarr's queues with the API keys swizzin shares with it. Run box update on the server to set that up.")
+        : `<div class="empty">Neither Sonarr nor Radarr is installed. Install one (see <button type="button" class="ad-link" data-tab-go="packages">Packages</button>) to see downloads and upcoming episodes here.</div>`;
+      paintSub(); return;
+    }
+    const bad = d.apps.filter((a) => !a.ok);
+    st.sub.downloads = d.apps.map((a) => ARRN[a.name] || a.name).join(" and ")
+      + (bad.length ? ` · ${bad.map((a) => `${ARRN[a.name] || a.name} ${a.error}`).join(", ")}` : " · updates every minute");
+    paintSub();
+    q("#adMediaLinks").innerHTML = d.apps.map((a) => {
+      const p = (S.apps || []).find((x) => x.name === a.name);
+      return p && p.url ? `<a class="pill pop-mini" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(ARRN[a.name] || a.name)}</a>` : "";
+    }).join("");
+    q("#adMqN").textContent = d.queue.length ? String(d.queue.length) : "";
+    q("#adMq").innerHTML = d.queue.length ? d.queue.slice(0, 8).map((x) => `
+      <div class="mq-row${x.warn ? " warn" : ""}" title="${esc(x.client ? "Download client: " + x.client : "")}">
+        <div class="mq-top"><span class="mq-title">${esc(x.title)}${x.sub ? ` <small>${esc(x.sub)}</small>` : ""}</span>
+          <span class="mq-pct">${x.pct == null ? esc(x.state || "queued") : x.pct.toFixed(0) + "%"}</span></div>
+        <div class="mq-bar"><i style="width:${x.pct == null ? 0 : Math.max(1, x.pct)}%"></i></div>
+        <div class="mq-meta"><span>${esc(ARRN[x.app] || x.app)}${x.state && x.pct != null ? " · " + esc(x.state) : ""}${x.warn ? " · needs attention" : ""}${x.client ? " · " + esc(x.client) : ""}</span>
+          <span>${x.left > 0 ? esc(fmt.bytes(x.left, 1)) + " to go" : ""}${etaText(x) ? " · " + esc(etaText(x)) : ""}</span></div>
+      </div>`).join("") : `<div class="empty">Nothing downloading</div>`;
+    q("#adMcT").textContent = `Coming up · next ${d.days} days`;
+    q("#adMcN").textContent = d.upcoming.length ? String(d.upcoming.length) : "";
+    let last = "";
+    q("#adMc").innerHTML = d.upcoming.length ? d.upcoming.slice(0, 12).map((u) => {
+      const t = new Date(u.when), lab = dayLabel(t), head = lab !== last ? `<div class="mc-day">${esc(lab)}</div>` : "";
+      last = lab;
+      return `${head}<div class="mc-row"><span class="mc-time">${u.app === "sonarr" ? esc(HM.format(t)) : ""}</span>
+        <span class="mc-title">${esc(u.title)}${u.sub ? ` <small>${esc(u.sub)}</small>` : ""}</span>
+        <span class="mc-st ${u.has_file ? "got" : ""}">${u.has_file ? "Downloaded" : esc(ARRN[u.app] || u.app)}</span></div>`;
+    }).join("") : `<div class="empty">Nothing scheduled this week</div>`;
+  }
+
+  /* ============================================================ Packages tab */
+  function pkgPanelHTML() {
+    return `<div class="ad-howto">${icon("info", 16)}<p>To install an app, sign in to the server over SSH and run its command: <code>sudo box install &lt;app&gt;</code>. swizzin sets it up behind nginx with your login, and it appears under Applications and in Apps. <code>sudo box remove &lt;app&gt;</code> takes it off again.</p></div>
       <div class="ad-bar"><div class="ad-filters" role="group" aria-label="Show" id="adPkgF"></div>
-        <label class="ad-catpick">Category <select id="adPkgCat"><option value="all">All categories</option></select></label></div>
-      <div class="ad-pkgs" id="adPkgList" role="list"><div class="ad-skel tall"></div></div>
-    </section>`;
+        <div class="ad-tools"><label class="ad-catpick">Category <select id="adPkgCat"><option value="all">All categories</option></select></label>
+        <label class="sr" for="adPkgSearch">Search the catalogue</label><input class="search" id="adPkgSearch" type="search" placeholder="Search apps…" autocomplete="off"></div></div>
+      <div class="ad-pkgs" id="adPkgList" role="list"><div class="ad-skel tall"></div></div>`;
   }
   async function loadCatalogue() {
     if (st.cat) return paintPkgs();
     try { st.cat = await S.getJSON(S.url("api/apps/catalogue")); }
-    catch (e) { q("#adPkgList").innerHTML = ui.empty("Couldn't load the catalogue: " + e.message); return; }
+    catch (e) { st.cat = null; q("#adPkgList").innerHTML = ui.empty("Couldn't load the catalogue: " + e.message); return; }
     q("#adPkgCat").innerHTML = `<option value="all">All categories</option>` + st.cat.categories.map((c) => `<option value="${esc(c.key)}">${esc(c.label)} (${c.count})</option>`).join("");
     paintPkgs();
   }
@@ -390,49 +334,62 @@
     const inCat = c.apps.filter((a) => (f.cat === "all" || a.category === f.cat) && (!qq || (a.name + " " + a.pretty + " " + a.desc + " " + a.category_label).toLowerCase().includes(qq)));
     const n = { all: inCat.length, installed: inCat.filter((a) => a.installed).length, available: inCat.filter((a) => !a.installed).length };
     const list = inCat.filter((a) => f.flt === "all" || (f.flt === "installed") === a.installed);
-    q("#adPkgSub").textContent = `${c.installed} installed · ${c.available} available${c.source === "builtin" ? " · the panel's own list (it can't read swizzin's install scripts here)" : ""}`;
+    st.sub.packages = `${c.installed} installed · ${c.available} available${c.source === "builtin" ? " · the panel's own list (it can't read swizzin's install scripts here)" : ""}`;
+    paintSub();
     q("#adPkgF").innerHTML = [["all", "All"], ["installed", "Installed"], ["available", "Available"]].map(([k, l]) =>
       `<button type="button" class="ad-f" data-pf="${k}" aria-pressed="${f.flt === k}"><i class="ad-dot ${k === "installed" ? "good" : k === "available" ? "info" : ""}" aria-hidden="true"></i>${l}<span class="ad-fc">${n[k]}</span></button>`).join("");
     q("#adPkgList").innerHTML = list.length ? list.map((a) => `<div class="ad-pk${a.installed ? " inst" : ""}" role="listitem">
       <div class="ad-pk-top">${iconBox("app-icon ad-ico", a.pretty, a.name, a.icon)}<div class="ad-pk-t"><b>${esc(a.pretty)}</b><span class="ad-cat cat-${esc(a.category)}">${esc(a.category_label)}</span></div>
         ${a.installed ? `<span class="badge good">Installed</span>` : `<span class="badge">Available</span>`}</div>
       <p class="ad-pk-d">${esc(a.desc || "")}</p>
-      ${a.installed ? `<div class="ad-pk-row">${a.url ? `<a class="ad-link" href="${esc(a.url)}" target="_blank" rel="noopener">Open ${ico("external", 13)}</a>` : ""}${(S.apps || []).some((x) => x.name === a.name) ? `<button type="button" class="ad-link" data-manage="${esc(a.name)}">In Application Control <span aria-hidden="true">›</span></button>` : `<span class="ad-fine">Part of the server's setup</span>`}</div>`
+      ${a.installed ? `<div class="ad-pk-row">${a.url ? `<a class="ad-link" href="${esc(a.url)}" target="_blank" rel="noopener">Open ${ico("external", 13)}</a>` : ""}${(S.apps || []).some((x) => x.name === a.name) ? `<button type="button" class="ad-link" data-manage="${esc(a.name)}">In Applications <span aria-hidden="true">›</span></button>` : `<span class="ad-fine">Part of the server's setup</span>`}</div>`
         : `<div class="ad-cmd"><code>${esc(a.command)}</code><button type="button" class="ad-ib" data-copy="${esc(a.command)}" aria-label="Copy: ${esc(a.command)}" title="Copy the command">${icon("copy", 15)}</button></div>`}
     </div>`).join("") : ui.empty(qq ? `Nothing in the catalogue matches “${f.q}”.` : "Nothing here.");
   }
 
-  /* ============================================================ the page */
-  function setTab(tab, focus) {
-    st.tab = tab; store.set("apps.tab", tab);
-    st.el.querySelectorAll(".ad-tab").forEach((b) => { const on = b.dataset.tab === tab; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
-    q("#adCtl").hidden = tab !== "control"; q("#adPkg").hidden = tab !== "packages";
-    const up = $("uptimeCard"); if (up) up.classList.toggle("ad-offtab", tab !== "control");
-    if (tab === "packages") loadCatalogue();
+  /* ============================================================ the card */
+  const INFO = "Applications: every app installed for you. Status is checked every 10 seconds; CPU and memory come from the app's own systemd service (its cgroup), so they include every process it started. Starting, stopping and restarting asks first, and goes through swizzin's panel-systemctl. Downloads: Sonarr and Radarr's queues and calendars. Packages: every app swizzin can install (swizzin leaves a /install/.<app>.lock for each); installing needs root, so it's done in a terminal on the server.";
+  function cardHTML() {
+    return `<div class="card-head"><div class="ch-main"><h2 id="adCtl-h"><span class="ch-ico tone-violet">${ico("sliders", 16)}</span><span class="ch-title">Application Control</span>${ui.info(INFO, "Application Control")}</h2><p class="muted ch-sub" id="adCtlSub" aria-live="off">Loading…</p></div>
+        <div class="card-tools"><div class="ad-tabs" role="tablist" aria-label="Application Control">${TABS.map((t) =>
+          `<button type="button" class="ad-tab" role="tab" id="adTab-${t.id}" data-tab="${t.id}" aria-controls="adP-${t.id}" aria-selected="false" tabindex="-1">${ico(t.icon, 16)}<span>${t.title}</span>${t.id === "downloads" ? `<b class="ad-count" hidden></b>` : ""}</button>`).join("")}</div></div></div>
+      ${TABS.map((t) => `<div class="ad-panel" role="tabpanel" id="adP-${t.id}" aria-labelledby="adTab-${t.id}" tabindex="0" hidden>${{ applications: appsPanelHTML, downloads: dlPanelHTML, packages: pkgPanelHTML }[t.id]()}</div>`).join("")}`;
+  }
+  function paintSub() { const e = q("#adCtlSub"); if (e) e.textContent = st.sub[st.tab] || "Loading…"; }
+  // user: picked here, so the address follows (#/dashboard/downloads)
+  function setTab(tab, focus, user) {
+    if (!TABS.some((t) => t.id === tab)) tab = "applications";
+    const was = st.tab; st.tab = tab; store.set("apps.tab", tab);
+    TABS.forEach((t) => {
+      const b = q("#adTab-" + t.id), on = t.id === tab;
+      b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus();
+      q("#adP-" + t.id).hidden = !on;
+    });
+    paintSub();
+    if (tab === "packages" && st.shown) loadCatalogue();
+    if (tab === "applications") { if (was !== tab || !st.data) load(); } else clearTimeout(st.timer);
+    if (user && P.current() === "dashboard") history.replaceState(null, "", "#/dashboard/" + tab);
   }
   let qTimer = 0;
-  function render(el) {
+  function build() {
+    const el = document.createElement("section");
+    el.className = "glass card ad-ctl"; el.id = "adCtl"; el.dataset.span = "12"; el.setAttribute("aria-labelledby", "adCtl-h");
     st.el = el;
-    el.innerHTML = topHTML()
-      + `<div class="ad-tabs" data-span="12" role="tablist" aria-label="App Dashboard">
-          <button type="button" class="ad-tab" role="tab" id="adTab-control" data-tab="control" aria-controls="adCtl">${ico("sliders", 16)}Application Control</button>
-          <button type="button" class="ad-tab" role="tab" id="adTab-packages" data-tab="packages" aria-controls="adPkg">${ico("box", 16)}Package Management</button></div>`
-      + controlHTML() + pkgHTML();
-    setTab(st.tab);
-
-    q("#adStTabs").addEventListener("click", (e) => { const b = e.target.closest("[data-st]"); if (!b) return; st.stTab = b.dataset.st; onStorage(); });
-    q("#adStBody").addEventListener("change", (e) => { if (e.target.id === "adMount") { st.mount = e.target.value; store.set("apps.mount", st.mount); onStorage(); } });
+    el.innerHTML = cardHTML();
     const tabs = q(".ad-tabs");
-    tabs.addEventListener("click", (e) => { const b = e.target.closest(".ad-tab"); if (b) setTab(b.dataset.tab); });
+    tabs.addEventListener("click", (e) => { const b = e.target.closest(".ad-tab"); if (b && b.dataset.tab !== st.tab) setTab(b.dataset.tab, false, true); });
     tabs.addEventListener("keydown", (e) => {
-      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
-      e.preventDefault(); setTab(st.tab === "control" ? "packages" : "control", true);
+      const ids = TABS.map((t) => t.id), i = ids.indexOf(st.tab), n = ids.length;
+      const j = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i - 1 + n) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+      if (j < 0) return;
+      e.preventDefault(); setTab(ids[j], true, true);
     });
+    el.addEventListener("click", (e) => { const b = e.target.closest("[data-tab-go]"); if (b) setTab(b.dataset.tabGo, false, true); });
     q("#adSearch").addEventListener("input", (e) => {
       clearTimeout(qTimer); qTimer = setTimeout(() => { st.q = e.target.value.trim(); st.page = 1; load(); }, 220);
     });
     q("#adFilters").addEventListener("click", (e) => { const b = e.target.closest("[data-f]"); if (!b) return; st.flt = b.dataset.f; st.page = 1; load(); });
-    q("#adCtl thead").addEventListener("click", (e) => {
+    q("#adP-applications thead").addEventListener("click", (e) => {
       const b = e.target.closest("button.ad-sort"); if (!b) return;
       const k = b.dataset.sort;
       if (st.sort === k) st.desc = !st.desc; else { st.sort = k; st.desc = false; }
@@ -468,7 +425,7 @@
     });
     rows.addEventListener("pointerleave", () => S.tip.hide());
 
-    const pk = q("#adPkg");
+    const pk = q("#adP-packages");
     q("#adPkgSearch").addEventListener("input", (e) => { st.pkg.q = e.target.value.trim(); paintPkgs(); });
     q("#adPkgCat").addEventListener("change", (e) => { st.pkg.cat = e.target.value; paintPkgs(); });
     pk.addEventListener("click", (e) => {
@@ -476,62 +433,34 @@
       const c = e.target.closest("[data-copy]"); if (c) { copy(c.dataset.copy, "the command"); return; }
       const m = e.target.closest("[data-manage]");
       if (m) { const a = (st.cat.apps.find((x) => x.name === m.dataset.manage) || {}).pretty || m.dataset.manage;
-        st.q = a; st.flt = "all"; st.page = 1; q("#adSearch").value = a; setTab("control"); load(); q("#adSearch").focus(); }
+        st.q = a; st.flt = "all"; st.page = 1; q("#adSearch").value = a; setTab("applications", false, true); q("#adSearch").focus(); }
     });
 
-    bus.on("live", onLive);
-    bus.on("storage", onStorage);
     bus.on("media", onMedia);
-    bus.on("refresh", () => { if (st.shown) { st.cat = null; load(); if (st.tab === "packages") loadCatalogue(); } });
-    const l = bus.last("live"); if (l) onLive(l.data);
-    onStorage(); onMedia();
+    bus.on("refresh", () => { if (st.shown) { st.cat = null; if (st.tab === "applications") load(); if (st.tab === "packages") loadCatalogue(); } });
+    const m = bus.last("media"); if (m) onMedia(m.data);
+    TABS.forEach((t) => { q("#adP-" + t.id).hidden = t.id !== st.tab; });
+    return el;
   }
 
-  P.register({
-    id: "apps", group: "apps", order: 10, icon: "apps", title: "App Dashboard",
-    subtitle: "Your installed apps: start, stop and restart them, their versions and what they use, and every app you can add.",
-    render,
-    onShow(el, arg) {
+  S.appControl = {
+    card: () => st.el || build(),
+    // arg: a tab ("downloads"), or a filter of Applications ("stopped"); true when it named one
+    show(arg) {
+      if (!st.el) build();
       st.shown = true;
-      if (arg === "packages" || arg === "control") setTab(arg);
-      else if (arg && ["running", "stopped", "updates", "all"].includes(arg)) { st.flt = arg; st.page = 1; }
-      load();
+      const a = String(arg || "").split("/")[0], f = FILTERS.includes(a);
+      if (f) { st.flt = a; st.page = 1; }
+      const tab = a === "control" ? "applications" : f ? "applications" : TABS.some((t) => t.id === a) ? a : st.tab;
+      st.tab = null;                         // draw the tab and load it, even when it's the one already open
+      setTab(tab);
+      return f || tab === a || a === "control";
     },
-    onHide() { st.shown = false; clearTimeout(st.timer); S.tip.hide(); },
-    commands: () => [
-      { label: "Show stopped apps", hint: "App Dashboard", run() { S.go("apps", { arg: "stopped" }); } },
-      { label: "Show apps with updates", hint: "App Dashboard", run() { S.go("apps", { arg: "updates" }); } },
-      { label: "Install an app (package management)", hint: "App Dashboard", run() { S.go("apps", { arg: "packages" }); } },
-    ],
-  });
-  // the old addresses (Applications, before the App Dashboard) open it
-  P.alias("services", "apps");
-  P.alias("applications", "apps");
-  P.alias("packages", "apps");
-
-  // down apps on the menu: enabled at boot but not running (glass.js checks every 10 s)
-  bus.on("status", (list) => {
-    const down = (list || []).filter((s) => s.enabled && !s.active).length;
-    S.nav.badge("apps", down, `${down} app${down === 1 ? "" : "s"} down`, "crit");
-  });
-
-  /* ============================================================ Media queue (the template's card, glass.js) */
-  P.register({
-    id: "media", group: "apps", order: 20, icon: IC.queue, title: "Media queue",
-    subtitle: "What Sonarr and Radarr are downloading now, and what's coming in the next 7 days.",
-    render(el) {
-      const c = ui.card({ id: "mediaWhy", span: 12, icon: "download", tone: "green", title: "Media queue", stamp: false,
-        subtitle: "Sonarr and Radarr's download queues and calendars" });
-      c.hidden = true; el.appendChild(c);
-      const paint = (d) => {
-        if (!d) return;
-        c.hidden = !!d.available;
-        c.body.innerHTML = d.available ? "" : ui.empty(d.reason === "not-configured"
-          ? "The panel reads Sonarr and Radarr's queues with the API keys swizzin shares with it. Run box update on the server to set that up."
-          : "Neither Sonarr nor Radarr is installed. Install one in App Dashboard › Package Management to see downloads and upcoming episodes here.");
-      };
-      bus.on("media", paint);
-      const l = bus.last("media"); if (l) paint(l.data);
-    },
-  });
+    hide() { st.shown = false; clearTimeout(st.timer); S.tip.hide(); },
+    commands: () => TABS.map((t) => ({ label: `Go to Dashboard: ${t.title}`, hint: t.hint, run() { S.go("dashboard", { arg: t.id }); } })).concat([
+      { label: "Show stopped apps", hint: "Dashboard · Applications", run() { S.go("dashboard", { arg: "stopped" }); } },
+      { label: "Show apps with updates", hint: "Dashboard · Applications", run() { S.go("dashboard", { arg: "updates" }); } },
+      { label: "Install an app", hint: "Dashboard · Packages", run() { S.go("dashboard", { arg: "packages" }); } },
+    ]),
+  };
 })();

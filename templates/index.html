@@ -89,7 +89,7 @@
         <div class="dropdown glass alerts" id="alerts" hidden>
           <div class="alerts-head" id="alertsHead"></div>
           <ul class="alerts-list" id="alertsList" aria-live="polite"></ul>
-          <a class="alerts-foot" href="#/overview">Open the overview →</a>
+          <a class="alerts-foot" href="#/dashboard">Open the Dashboard →</a>
         </div>
       </div>
       {% endif %}
@@ -119,7 +119,7 @@
     <header class="page-head" id="pageHead">
       <div class="ph-main">
         <span class="ph-kicker" id="phKicker"></span>
-        <div class="ph-title"><h1 id="phTitle" tabindex="-1">Overview</h1>{% if admin %}<span class="live" id="live" title="The numbers on this page update every 2 seconds"><i class="live-dot" aria-hidden="true"></i><span class="live-txt" id="liveTxt">Live</span><time class="live-clock" id="liveClock"></time></span>{% endif %}</div>
+        <div class="ph-title"><h1 id="phTitle" tabindex="-1">Dashboard</h1>{% if admin %}<span class="live" id="live" title="The numbers on this page update every 2 seconds"><i class="live-dot" aria-hidden="true"></i><span class="live-txt" id="liveTxt">Live</span><time class="live-clock" id="liveClock"></time></span>{% endif %}</div>
         <p class="ph-desc" id="phDesc"></p>
         <p class="ph-meta" id="phMeta" aria-live="off"></p>
       </div>
@@ -159,9 +159,10 @@
       <p class="muted pop-note">📍 switches between the server's location and this device's.</p>
     </div>
 
-    <!-- Overview: the time / IP / weather bar first, then the KPI row (page-overview.js), the health cards, the
-         live network and the last speed test (page-overview.js puts those two after Needs attention) -->
-    <section class="statusbar glass liquid" data-span="12" data-section="overview" aria-label="Server time, IP address and weather">
+    <!-- Dashboard, top to bottom: the time / IP / weather bar, the CPU and memory gauges with the figures
+         (page-dashboard.js), the health cards, Network live and the last speed test (page-dashboard.js),
+         Application Control (page-apps.js) and App uptime -->
+    <section class="statusbar glass liquid" data-span="12" data-section="dashboard" aria-label="Server time, IP address and weather">
       <button class="sb" data-pop="popClock" aria-haspopup="dialog" aria-expanded="false">
         <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span class="sb-main"><b id="clockTime">--:--:--</b><small id="clockAmPm"></small></span>
@@ -181,10 +182,10 @@
       </div>
     </section>
 
-    <div data-page-slot="overview"></div>
+    <div data-page-slot="dashboard"></div>
 
-    <!-- Overview: health score and what needs a look (core/health.py) -->
-    <section class="glass card" data-span="5" id="healthCard" data-section="overview">
+    <!-- Dashboard: health score and what needs a look (core/health.py) -->
+    <section class="glass card" data-span="5" id="healthCard" data-section="dashboard">
       <div class="card-head"><div><h2>Server health</h2><p class="muted" id="healthNote">Checking…</p></div></div>
       <div class="health-top">
         <div class="health-ring">
@@ -196,22 +197,18 @@
       <ul class="health-areas" id="healthAreas" aria-label="Status by area"></ul>
     </section>
 
-    <section class="glass card" data-span="7" id="attnCard" data-section="overview">
+    <section class="glass card" data-span="7" id="attnCard" data-section="dashboard">
       <div class="card-head"><div><h2>Needs attention</h2><p class="muted" id="attnNote">Checking…</p></div></div>
       <ul class="attn" id="attnList"></ul>
     </section>
 
-    <section class="glass card" data-span="12" id="glanceCard" data-section="overview">
-      <div class="card-head"><div><h2>Applications at a glance</h2><p class="muted" id="glanceNote">–</p></div><a class="pill pop-mini" href="#/services">Manage apps</a></div>
-      <div class="glance" id="glance"></div>
-    </section>
-
-    <section class="glass card" data-span="12" id="plexCard" data-section="overview" hidden>
+    <!-- page-dashboard.js puts Network live, the last speed test and Application Control here -->
+    <section class="glass card" data-span="12" id="uptimeCard" data-section="dashboard" hidden>
       <div class="card-head">
-        <div><h2>Now playing <span class="muted plex-tag">Plex</span></h2><p class="muted" id="plexNote">–</p></div>
-        <div class="plex-stats" id="plexStats"></div>
+        <div><h2>App uptime</h2><p class="muted" id="uptimeNote">Last 24 hours · checked every minute</p></div>
+        <span class="legend up-legend"><span><i class="uc ok"></i>Running</span><span><i class="uc part"></i>Partly down</span><span><i class="uc down"></i>Down</span><span><i class="uc off"></i>Stopped on purpose / no data</span></span>
       </div>
-      <div id="plexList"></div>
+      <div class="up-grid" id="uptimeGrid"></div>
     </section>
 
     <!-- CPU & Memory: live tiles, the history charts (page-performance.js), per-core load and the processes -->
@@ -299,7 +296,7 @@
     {% endif %}
 
     {% if quota %}
-    <section class="glass card" data-span="12" id="quotaCard" data-section="{{ 'storage' if admin else 'overview storage' }}">
+    <section class="glass card" data-span="12" id="quotaCard" data-section="{{ 'storage' if admin else 'dashboard' }}">
       <div class="card-head"><div><h2>Your quota</h2><p class="muted" id="quotaLine">–</p></div></div>
       <div id="quota"></div>
     </section>
@@ -324,17 +321,6 @@
       <div id="gpus"></div>
     </section>
 
-    <section class="glass card" data-span="12" id="mediaCard" data-section="media" hidden>
-      <div class="card-head">
-        <div><h2>Media queue</h2><p class="muted" id="mediaNote">–</p></div>
-        <div class="media-links" id="mediaLinks"></div>
-      </div>
-      <div class="media-cols">
-        <div><div class="sub-head"><span>Downloading</span><span class="muted" id="mqCount"></span></div><div class="mq" id="mediaQueue"></div></div>
-        <div><div class="sub-head"><span id="mcTitle">Coming up</span><span class="muted" id="mcCount"></span></div><div class="mc" id="mediaCal"></div></div>
-      </div>
-    </section>
-
     <!-- Diagnostics, Data sources tab: the collectors' freshness (page-diagnostics.js moves it into the tab) -->
     <section class="glass card" data-span="12" id="srcCard" data-section="">
       <div class="card-head"><div><h2>Data sources</h2><p class="muted" id="srcNote">The background collectors that feed these cards</p></div></div>
@@ -343,8 +329,8 @@
 
     {% endif %}
 
-    <!-- Services -->
-    <section class="glass card" data-span="12" id="appsCard" data-section="{{ 'services' if admin else 'overview services' }}">
+    <!-- A shared server's other users: their apps (the Dashboard's Application Control is page-apps.js) -->
+    <section class="glass card" data-span="12" id="appsCard" data-section="{{ '' if admin else 'dashboard' }}">
       <div class="card-head">
         <div><h2>Applications</h2><p class="muted" id="svcSummary">–</p></div>
         <div class="card-tools">
@@ -356,14 +342,6 @@
     </section>
 
     {% if admin %}
-    <div data-page-slot="apps"></div>
-    <section class="glass card" data-span="12" id="uptimeCard" data-section="apps" hidden>
-      <div class="card-head">
-        <div><h2>App uptime</h2><p class="muted" id="uptimeNote">Last 24 hours · checked every minute</p></div>
-        <span class="legend up-legend"><span><i class="uc ok"></i>Running</span><span><i class="uc part"></i>Partly down</span><span><i class="uc down"></i>Down</span><span><i class="uc off"></i>Stopped on purpose / no data</span></span>
-      </div>
-      <div class="up-grid" id="uptimeGrid"></div>
-    </section>
 
     <!-- Updates page: the same update data, dialog and actions as the app cards -->
     <section class="glass card" data-span="12" id="updCard" data-section="updates">
@@ -435,7 +413,6 @@
         fail2ban: {{ url_for('api_fail2ban')|tojson }},
         procs: {{ url_for('api_procs')|tojson }},
         specs: {{ url_for('api_specs')|tojson }},
-        plex: {{ url_for('api_plex')|tojson }},
         speedtest: {{ url_for('api_speedtest')|tojson }},
         prefs: {{ url_for('api_prefs')|tojson }},
         uptime: {{ url_for('api_uptime')|tojson }},
