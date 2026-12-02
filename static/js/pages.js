@@ -1,7 +1,7 @@
 /* The pages without a script of their own (their cards are in templates/index.html, drawn by glass.js), and the
-   old addresses. The menu is: the Dashboard (page-dashboard.js, with Application Control from page-apps.js); the
-   System Dashboard: CPU & Memory, Storage, Hardware, Network, Fail2Ban, Updates, Users, Diagnostics; Streaming
-   (page-streaming.js). Old addresses keep working: an alias opens the page that took the old one's place, at the
+   old addresses. The menu is: the Dashboard (page-dashboard.js, with Application Control from page-apps.js);
+   System: CPU & Memory, Storage, Hardware, Network; Administration: Updates, Fail2Ban, Users, Diagnostics;
+   Streaming (page-streaming.js). Old addresses keep working: an alias opens the page that took the old one's place, at the
    right tab or section, and whatever followed the old address is passed on (#/logs/apt-upgrade opens
    Diagnostics, Logs, apt-upgrade). */
 (() => {
@@ -10,7 +10,7 @@
   // the Overview and the App Dashboard became the Dashboard
   P.alias("overview", "dashboard");
   if (S.admin) {
-    P.register({ id: "updates", group: "system", order: 80, icon: "download", title: "Updates",
+    P.register({ id: "updates", group: "admin", order: 10, icon: "download", title: "Updates",
       subtitle: "App updates waiting, apps held at their version, and everything that changed." });
     P.alias("apps", "dashboard/applications");        // the App Dashboard: Application Control
     P.alias("applications", "dashboard/applications");
@@ -27,7 +27,7 @@
     P.alias("logs", "diagnostics/logs");
     P.alias("system", "diagnostics/inventory");   // System Inventory
     P.alias("inventory", "diagnostics/inventory");
-    P.alias("sources", "diagnostics/sources");    // "a collector is late" in Needs attention
+    P.alias("sources", "diagnostics/report/sources"); // "a collector is late" in Needs attention: the Data sources card
   } else {
     // a shared server's other users: their Dashboard has their apps and, with quotas, their disk
     ["apps", "applications", "services", "storage"].forEach((a) => P.alias(a, "dashboard"));

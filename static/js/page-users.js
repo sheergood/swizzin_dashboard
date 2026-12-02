@@ -1,4 +1,4 @@
-/* Users (System Dashboard): who can sign in to the panel (its htpasswd logins) with their role, when each was
+/* Users (Administration): who can sign in to the panel (its htpasswd logins) with their role, when each was
    last seen and, with quotas, their disk use; the server's own people accounts (uid >= 1000); and who used
    the panel lately. From /api/users (core/users.py). Last seen is noted at most once a minute per user and
    holds only the time: no addresses. */
@@ -116,7 +116,7 @@
 
   S.bus.on("refresh", () => { if (S.pages.current() === "users") load(); });
   S.pages.register({
-    id: "users", group: "system", order: 86, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14c2.6.1 4.5 2 5 5"/>',
+    id: "users", group: "admin", order: 30, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14c2.6.1 4.5 2 5 5"/>',
     title: "Users", subtitle: "Who can sign in to the panel, the server's own accounts, and who used the panel lately.",
     render,
     onShow() { load(); clearInterval(st.timer); st.timer = setInterval(() => { if (!document.hidden) load(); }, 60000); },

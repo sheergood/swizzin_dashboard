@@ -1,4 +1,4 @@
-/* Fail2Ban Protection (System Dashboard): what fail2ban is blocking, from where, and its settings.
+/* Fail2Ban Protection (Administration): what fail2ban is blocking, from where, and its settings.
    Figures come from /api/f2b (core/f2b.py), which reads swizzin's fail2ban collector (every 2 minutes) and the
    all-time ban record; the two tables are searched and paged on the server (/api/f2b/active, /api/f2b/top).
    Changes (unban, ban, jail settings, never-ban list) go through POST /api/f2b/action -> panel-f2b, each
@@ -690,7 +690,7 @@
 
   /* ------------------------------------------------------------ page */
   P.register({
-    id: "fail2ban", group: "system", order: 70, icon: "shield", title: "Fail2Ban Protection",
+    id: "fail2ban", group: "admin", order: 20, icon: "shield", title: "Fail2Ban Protection",
     subtitle: "Who fail2ban is blocking, from where and through which jail, with its settings.",
     render,
     onShow() { st.shown = true; load(); schedule(); },

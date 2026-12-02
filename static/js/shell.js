@@ -11,7 +11,7 @@
 
   /* ------------------------------------------------------------ navigation
      Desktop: a slim rail of sections (Pages, Apps) and, next to it, the menu column with the pages: the
-     Dashboard, the System Dashboard group, Streaming. The column can be unpinned: then only the rail stays,
+     Dashboard, the System and Administration groups, Streaming. The column can be unpinned: then only the rail stays,
      and a rail button opens the menu over the page. Phones: both slide in as a drawer from the hamburger.
      Group open/closed and the pin are remembered in this browser. */
   const RAIL = [{ id: "pages", title: "Pages", icon: "dashboard" }, { id: "apps", title: "Apps", icon: "apps" }];

@@ -1,4 +1,4 @@
-/* CPU & Memory (System Dashboard): the live tiles, per-core load, memory right now and the processes from
+/* CPU & Memory (System): the live tiles, per-core load, memory right now and the processes from
    templates/index.html (glass.js), with the CPU and memory history charts above them (SWZ.telemetry, chart.js:
    the toolbar goes from 5 minutes to 30 days, pauses, steps back and forward, zooms, goes full screen and saves a
    CSV). They start at the last 15 minutes so they read as live. Disk I/O history is on Storage, network on Network. */

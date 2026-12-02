@@ -1,4 +1,4 @@
-/* Storage (System Dashboard). The template's cards (glass.js) are the filesystems, the drives with their SMART
+/* Storage (System). The template's cards (glass.js) are the filesystems, the drives with their SMART
    detail and the disk history with what's using the disk; this module adds, in this order on the page:
    - RAID arrays (after the filesystems): one card per mdadm array and ZFS pool with its level, health, what it's
      doing (rebuild, resync, check) with progress, speed and time left, where it's mounted, its live I/O, and each

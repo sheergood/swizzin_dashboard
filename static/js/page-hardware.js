@@ -1,4 +1,4 @@
-/* Hardware (System Dashboard): what the machine is (platform), how the processor is doing (governor,
+/* Hardware (System): what the machine is (platform), how the processor is doing (governor,
    temperatures, fans, throttling, vulnerabilities, crash dumps) and the memory (modules, ECC, page cache),
    with a notices bar for anything that needs a look. Data: /api/hardware/detail (core/hwdetail.py), every 15 s
    while the page is open. Root actions (governor, power profile, drop page cache) go to /api/hardware/action

@@ -1,4 +1,4 @@
-/* Network (System Dashboard), two tabs: Traffic (this file) and Speed tests (page-netperf.js).
+/* Network (System), two tabs: Traffic (this file) and Speed tests (page-netperf.js).
    Traffic: throughput over time (the standard history chart, 5 minutes to 30 days, live for short ranges) with
    the live rate, the interface and vnStat's totals under it, then vnStat's tables: the last 24 hours, 30 days,
    12 months and the top days. Data: /api/metrics (via SWZ.telemetry), /api/live and /api/traffic (bus),
