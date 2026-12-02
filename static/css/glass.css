@@ -1178,11 +1178,7 @@ html[data-theme="dark"] .side-count:not(.warn):not(.crit), html[data-theme="sky"
 .top-btn { width: 34px; height: 34px; color: var(--ink-2); }
 .top-btn:hover { color: var(--ink); }
 .top-btn:disabled { opacity: .6; cursor: default; }
-.top-upd { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
-.top-upd .count { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
-  background: var(--accent, var(--s1)); color: #fff; font-variant-numeric: tabular-nums; }
-html[data-theme="dark"] .top-upd .count, html[data-theme="sky"] .top-upd .count { color: #0b0716; }
-.top-btn:focus-visible, .top-upd:focus-visible, .cmd-btn:focus-visible, #menuBtn:focus-visible, .side-item:focus-visible, .side-toggle:focus-visible {
+.top-btn:focus-visible, .cmd-btn:focus-visible, #menuBtn:focus-visible, .side-item:focus-visible, .side-toggle:focus-visible {
   outline: 2px solid var(--accent, var(--s1)); outline-offset: 2px; }
 @media (max-width: 640px) {
   .topbar { gap: 10px; padding-right: 10px; }

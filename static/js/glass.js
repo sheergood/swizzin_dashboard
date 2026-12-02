@@ -1418,10 +1418,8 @@
     renderUpdList();
     renderInventory();
   }
-  // how many updates wait: the top bar's Updates button, the sidebar and the Applications card
+  // how many updates wait: the menu badge (Updates) and the other users' Applications card
   function updCounts(n) {
-    const t = $("topUpdN"); t.hidden = !n; t.textContent = n;
-    $("topUpd").setAttribute("aria-label", n ? `Updates: ${n} waiting` : "Updates");
     S.nav.badge("updates", n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
     bus.emit("updates", { waiting: n, data: upd.data });
     const a = $("appsUpd"); a.hidden = !n; a.textContent = `${n} update${n === 1 ? "" : "s"} →`;
@@ -1856,7 +1854,6 @@
   }
   if (S.admin) {
     $("refreshBtn").addEventListener("click", refreshAll);
-    $("diagBtn").addEventListener("click", copyDiag);
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
     onSection("diagnostics", () => { if (!specsData) loadSpecs(); renderInventory(); });

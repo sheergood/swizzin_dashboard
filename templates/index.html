@@ -78,11 +78,6 @@
       <button class="pill cmd-btn" id="cmdOpen" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Search pages, apps and commands (Ctrl+K)">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span class="cmd-label">Search</span><kbd class="cmd-kbd" id="cmdKbd">Ctrl K</kbd></button>
-      <div class="seg sky-seg theme-seg" role="radiogroup" aria-label="Theme">
-        <button type="button" role="radio" data-skymode="auto" title="Auto: follows the sun" aria-label="Auto theme">{{ ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" fill="currentColor" stroke="none"/>', 15) }}</button>
-        <button type="button" role="radio" data-skymode="day" title="Light" aria-label="Light theme">{{ ico('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>', 15) }}</button>
-        <button type="button" role="radio" data-skymode="night" title="Dark" aria-label="Dark theme">{{ ico('<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>', 15) }}</button>
-      </div>
       {% if admin %}
       <div class="alerts-wrap">
         <button class="icon-btn top-btn bell" id="alertsBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="alerts" aria-label="Alerts">{{ ico('<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>', 17) }}<i class="bell-dot" hidden></i></button>
@@ -126,8 +121,6 @@
       {% if admin %}
       <div class="ph-actions">
         <button class="pill ph-btn" id="refreshBtn" type="button" title="Refresh every card now">{{ ico('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4.5V11h-6.5"/>', 15) }}<span>Refresh</span></button>
-        <button class="pill ph-btn" id="diagBtn" type="button" title="Copy diagnostics: a plain-text summary without IP addresses or user names">{{ ico('<rect x="8.5" y="3.5" width="11" height="13" rx="2"/><path d="M15.5 20.5H6.5a2 2 0 0 1-2-2V8"/><path d="M11.5 8h5M11.5 11.5h5"/>', 15) }}<span>Copy diagnostics</span></button>
-        <a class="pill ph-btn top-upd" id="topUpd" href="#/updates" title="App updates">{{ ico('<path d="M12 4v10.5M7.8 10.6L12 14.8l4.2-4.2"/><path d="M4.5 16.5v2.2c0 .7.6 1.3 1.3 1.3h12.4c.7 0 1.3-.6 1.3-1.3v-2.2"/>', 15) }}<span class="top-upd-l">Updates</span><b class="count" id="topUpdN" hidden></b></a>
       </div>
       {% endif %}
     </header>
