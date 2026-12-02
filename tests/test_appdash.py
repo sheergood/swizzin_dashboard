@@ -187,7 +187,10 @@ class Systemd(unittest.TestCase):
         statuses = [{"name": "sonarr", "active": True, "enabled": True}, {"name": "plex", "active": False, "enabled": True},
                     {"name": "qbittorrent", "active": True, "enabled": False}]
         upd = {"apps": {"sonarr": {"installed": "4.0.1", "latest": "4.0.2", "available": True, "action": "upgrade",
-                                   "held": None, "job": None, "checked": 1}}}
+                                   "held": None, "job": None, "checked": 1},
+                        # held at its version: newer one out, but not waiting (the Updates page lists it under Held)
+                        "plex": {"installed": "1.40", "latest": "1.41", "available": True, "action": "held",
+                                 "held": {"version": "1.40", "since": 1, "by": "admin"}, "job": None, "checked": 1}}}
         uptime = {"apps": [{"name": "sonarr", "pct": 99.5, "hours": [None] * 24, "now": "up"}]}
         show = ad.parse_show(self.SHOW)
         usage = {"sonarr.service": {"mem": 10, "cache": 20, "cpu_usec": 5, "tasks": 3, "cpu": 1.5}}
@@ -198,6 +201,8 @@ class Systemd(unittest.TestCase):
                          ("running", 8989, "/sonarr", "4.0.1", True, 2, 900))
         self.assertEqual((s["mem"], s["cpu"], s["uptime"]["pct"], s["category"]), (10, 1.5, 99.5, "media-management"))
         self.assertEqual((rows["plex"]["state"], rows["plex"]["port"], rows["plex"]["path"]), ("failed", 32400, "/web"))
+        self.assertEqual((rows["plex"]["update"], rows["plex"]["held"]["version"], rows["plex"]["latest"]), (False, "1.40", "1.41"))
+        self.assertEqual([x["name"] for x in ad.query(list(rows.values()), "updates")["rows"]], ["sonarr"])
         q = rows["qbittorrent"]
         self.assertEqual((q["unit"], q["port"], q["enabled"], q["controllable"]), ("qbittorrent@bob.service", 43211, False, True))
         self.assertEqual((rows["organizr"]["state"], rows["organizr"]["controllable"]), ("web", False))
