@@ -8,7 +8,6 @@
 .nw-reveal:focus-visible, .nw-tabs button:focus-visible, .nw-vn-table:focus-visible { outline: 2px solid var(--accent, var(--s1)); outline-offset: 2px; }
 .nw-cols code { font-size: 12px; }
 .nw-cols .badge { font-size: 11px; padding: 1px 8px; margin-left: 4px; }
-.nw-link { color: var(--accent-ink, var(--ink)); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 #nwIf dd { line-height: 1.5; }
 
 /* vnStat */

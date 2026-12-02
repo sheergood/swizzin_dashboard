@@ -11,7 +11,7 @@
 
   /* ------------------------------------------------------------ navigation
      Desktop: a slim rail of sections (Pages, Apps) and, next to it, the menu column with the pages: the
-     Dashboard, the System Dashboard group, Streaming. The column can be unpinned: then only the rail stays,
+     Dashboard, the System and Administration groups, Streaming. The column can be unpinned: then only the rail stays,
      and a rail button opens the menu over the page. Phones: both slide in as a drawer from the hamburger.
      Group open/closed and the pin are remembered in this browser. */
   const RAIL = [{ id: "pages", title: "Pages", icon: "dashboard" }, { id: "apps", title: "Apps", icon: "apps" }];
@@ -322,7 +322,7 @@
     $("alertsList").innerHTML = items.length ? items.map((i) => {
       const [word, ic] = LV[i.level] || LV.info;
       return `<li class="al ${esc(i.level)}"><span class="al-ico" aria-hidden="true">${icon(ic, 15)}</span><div class="al-main"><b><span class="sr">${word}: </span>${esc(i.title)}</b><p>${esc(i.detail)}</p></div>`
-        + `<a class="al-go" href="#/${esc(i.section)}">${esc(P.title(i.section))} →</a></li>`;
+        + `<a class="al-go" href="#/${esc(i.section)}">${esc(P.linkTitle(i.section))} →</a></li>`;
     }).join("") : `<li class="al-none">${icon("check", 16)}<span>Everything the panel checks looks fine.</span></li>`;
   }
   function setAlerts(open) {

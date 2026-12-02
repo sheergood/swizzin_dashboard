@@ -171,7 +171,6 @@
     if ($("sysline")) $("sysline").textContent = `${sys.os} · ${sys.kernel}`;   // non-admin header
     hostName = sys.hostname; bus.emit("system", sys);
     renderInventory();
-    $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
   }
 
@@ -205,12 +204,7 @@
     $("load1").textContent = d.load[0].toFixed(2); $("load5").textContent = d.load[1].toFixed(2); $("load15").textContent = d.load[2].toFixed(2);
     $("loadPct").textContent = `${Math.round((d.load[0] / threads) * 100)}% of capacity`;
     $("uptime").textContent = `up ${dur(d.uptime)}`;
-    // cpu card stats + cores
-    $("cpuStats").innerHTML = [
-      [c.temp != null ? Math.round(c.temp) + "°C" : "–", "package"],
-      [c.freq_max ? (c.freq_max / 1000).toFixed(2) + " GHz" : "–", "fastest core"],
-      [pct(c.iowait, 1), "iowait"],
-    ].map(([v, k]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join("");
+    // per-core load (the CPU tile above has the package temperature, the clock and iowait)
     const coresEl = $("cores");
     if (coresEl.children.length !== c.cores.length) {
       coresEl.innerHTML = c.cores.map((_, i) => `<div class="core" data-i="${i}"><span class="core-id">C${i}<span class="core-t"></span></span><b class="core-v">–</b><svg class="core-g" viewBox="0 0 ${CORE_HIST - 1} 100" preserveAspectRatio="none" aria-hidden="true"><path class="core-a"/><path class="core-l"/></svg></div>`).join("");
@@ -236,9 +230,8 @@
       }
       el.classList.toggle("hot", v >= 90); el.classList.toggle("busy", v >= 60 && v < 90);
     });
-    $("coreTempsLine").textContent = c.core_temps.length ? `core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : "";
+    $("coreNote").textContent = `Each processor thread, last 2 minutes${c.core_temps.length ? ` · core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : ""}`;
     renderGpus(d.gpus);
-    renderMem(m);
     renderSensors(d.sensors, c.temp);
     renderDriveIO(d.disk_io, true);
   }
@@ -266,18 +259,6 @@
   function barRow(name, parts, val, title) {
     const segs = parts.filter((p) => p.v > 0).map((p) => `<i style="width:${Math.max(p.v, 0.5).toFixed(2)}%;background:${p.c}" title="${esc(p.t || "")}"></i>`).join("");
     return `<div class="row" ${title ? `title="${esc(title)}"` : ""}><span class="name">${esc(name)}</span><span class="bar">${segs}</span><span class="val">${val}</span></div>`;
-  }
-
-  function renderMem(m) {
-    const t = m.total || 1, apps = ((m.used) / t) * 100, cache = Math.min((m.cache / t) * 100, 100 - apps);
-    let html = barRow("RAM", [{ v: apps, c: css("--s1"), t: "Used by apps" }, { v: cache, c: css("--s3"), t: "Cache / buffers" }],
-      `${bytes(m.used)} / ${bytes(m.total, 0)}`);
-    if (m.swap_total) {
-      const sp = (m.swap_used / m.swap_total) * 100;
-      html += barRow("Swap", [{ v: sp, c: levelColor(lvl(sp, 50, 80)) }], `${bytes(m.swap_used)} / ${bytes(m.swap_total, 0)}`);
-    }
-    html += `<div class="legend-inline"><span><i style="background:${css("--s1")}"></i>Used by apps</span><span><i style="background:${css("--s3")}"></i>Cache / buffers (reclaimable)</span></div>`;
-    $("memBreak").innerHTML = html;
   }
 
   // the live feed's board sensors: only used by the Temperatures card until the server has the collector
@@ -972,10 +953,16 @@
         ([g.type, g.speed].filter(Boolean).length ? ` · ${[g.type, g.speed].filter(Boolean).join(" ")}` : ""));
       add("RAM", lines.map(esc).join("<br>") + ` <small>${bytes(m.total, 0)} usable</small>`, lines.join("; "));
     } else if (m.total) add("RAM", `${bytes(m.total, 0)} <small>module details appear after the panel's hourly host scan</small>`, bytes(m.total, 0));
-    for (const st of d.storage || []) {
+    // the drives in one row: the first three models, then how many more (the copied text lists them all);
+    // each drive's health and I/O are on the Storage page
+    const drives = (d.storage || []).map((st) => {
       const raid = (st.raid || []).map((r) => `${(r.level || "").replace(/^raid/i, "RAID ")} (${r.name})`).join(", ");
-      const line = `${st.model} ${decSize(st.capacity)} ${st.kind === "ZFS" ? "" : st.kind}${st.count > 1 ? " × " + st.count : ""}${raid ? " · " + raid : ""}`.replace(/\s+/g, " ").trim();
-      add({ HDD: "HDD", ZFS: "ZFS", RAID: "RAID disk", NVMe: "NVMe SSD" }[st.kind] || "SSD", esc(line));
+      return `${st.model} ${decSize(st.capacity)} ${st.kind === "ZFS" ? "" : st.kind}${st.count > 1 ? " × " + st.count : ""}${raid ? " · " + raid : ""}`.replace(/\s+/g, " ").trim();
+    });
+    if (drives.length) {
+      const n = (d.storage || []).reduce((a, st) => a + (st.kind === "ZFS" ? 0 : st.count || 1), 0), more = drives.length - 3;
+      add("Drives", drives.slice(0, 3).map(esc).join("<br>") + (more > 0 ? ` <small>and ${more} more · <a href="#/storage">Storage →</a></small>` : ""),
+        `${n ? n + (n === 1 ? " drive: " : " drives: ") : ""}${drives.join("; ")}`);
     }
     const nics = (d.network || []).filter((n) => n.kind === "Ethernet" || n.kind === "Wi-Fi");
     for (const n of nics) add(n.kind === "Wi-Fi" ? "Wi-Fi" : "Ethernet card", esc(n.name) + ` <small>${esc([n.iface, gbit(n.speed), !n.up ? "down" : ""].filter(Boolean).join(" · "))}</small>`, n.name);
@@ -995,8 +982,9 @@
 
   /* ------------------------------------------------------------ Diagnostics, Inventory tab: the server's identity
      The top of the Inventory card (page-inventory.js draws the card and the software versions under this): the
-     host name, when it started, the panel's and swizzin's release and commit (/api/specs) and the apps' versions
-     from the update check. The OS, kernel and programs are in the software list; the board and BIOS on Hardware. */
+     host name, when it started, and the panel's and swizzin's release and commit (/api/specs). The OS, kernel and
+     programs are in the software list; the board and BIOS on Hardware; each app's version in Application Control
+     and on Updates. */
   let specsData = null;
   const verText = (v) => (v ? [v.release, v.commit].filter(Boolean).join(" · ") : null);
   function renderInventory() {
@@ -1011,16 +999,14 @@
       add("Panel", esc(verText(v.panel) || "unknown") + (v.python ? ` <small>runs on Python ${esc(v.python)}</small>` : ""));
       add("swizzin", v.swizzin ? esc(verText(v.swizzin)) : `unknown <small>/etc/swizzin isn't readable by the panel's user</small>`);
     }
-    const ver = upd.data ? Object.entries(upd.data.apps).filter(([, a]) => a.installed).sort((x, y) => prettyApp2(x[0]).localeCompare(prettyApp2(y[0]))) : [];
-    if (ver.length) add("Apps", `<span class="vers">${ver.map(([n, a]) => `<span>${esc(prettyApp2(n))} <b title="${esc(vtxt(a.installed))}">${esc(vtxt(vshort(a.installed)))}</b></span>`).join("")}</span>`
-      + `<small>as found by the update check</small>`);
     const html = rows.join("");
     if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
   }
 
-  /* ------------------------------------------------------------ speed test (M-Lab ndt7)
-     The test runs on the server (core/ndt7.py), never in the viewer's browser, so it measures the
-     server's own line to the nearest M-Lab site. It only starts when the admin presses the button. */
+  /* ------------------------------------------------------------ speed test (M-Lab ndt7): the last result
+     Tests are run, scheduled and kept on Network, Speed tests (page-netperf.js, /api/netperf); every test goes
+     through core/speedtest.py, so GET /api/speedtest has the last one whoever started it. Here it is only read:
+     the Specs popover and the Dashboard's Network card show it (and a test in progress) with a link there. */
   let speed = null, speedTimer = null, specsRows = [], portMbps = null;
   const mbit = (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " Gbit/s" : (v >= 100 ? Math.round(v) : v.toFixed(1)) + " Mbit/s");
   const PHASE = { locate: "Finding the nearest M-Lab server…", download: "Testing download", upload: "Testing upload" };
@@ -1033,8 +1019,8 @@
   function buildSpecsText() {
     specsText = specsRows.map(([k, t]) => `${k} - ${t === "@speedtest" ? speedPlain(speed && speed.last) : t}`).join("\n");
   }
-  // the test's status and last result; resultOnly: without the button and the note (the Dashboard card: tests run on Network)
-  function speedHTML(resultOnly) {
+  // the test's status and last result; link: the popover's "Speed tests →" (the Dashboard card has its own)
+  function speedHTML(link) {
     const st = speed, last = st && st.last;
     const where = last && last.server && [last.server.city, last.server.country].filter(Boolean).join(", ");
     let h = "";
@@ -1052,24 +1038,14 @@
     } else if (st) h += `<span class="muted">Not run yet</span>`;
     else h += `<span class="muted">…</span>`;
     if (st && st.error && !st.running) h += `<small class="st-err">${esc(st.error)}</small>`;
-    if (st && !st.running && !resultOnly) {
-      const wait = st.cooldown > 0;
-      h += `<span class="st-act"><button class="pill pop-mini" type="button" data-speedrun ${wait ? "disabled" : ""}>${last ? "Run again" : "Run speed test"}</button>` +
-        (wait ? `<small>available in ${Math.ceil(st.cooldown / 60)} min</small>` : "") + `</span>`;
-      h += `<small class="st-note">Runs from the server to the nearest M-Lab site for about 20&nbsp;s and moves up to ${
-        portMbps ? "about " + Math.max(1, Math.round(portMbps * 20 / 8 / 1000 * 10) / 10) + " GB" : "a few GB"}. M-Lab publishes every result, including this server's IP address.</small>`;
-    }
+    if (link) h += `<a class="pill pop-mini st-go" href="#/network/speed">${last || (st && st.running) ? "Speed tests →" : "Run one in Speed tests →"}</a>`;
     return h;
   }
-  // the same status in the Specs popover (with its button) and on the Dashboard (the result only)
+  // the same status in the Specs popover (with its link) and on the Dashboard's Network card
   function paintSpeed() {
     bus.emit("speedtest", speed);
-    const html = speedHTML(), res = speedHTML(true);
-    document.querySelectorAll("[data-speedtest]").forEach((el) => {
-      const had = el.contains(document.activeElement);
-      el.innerHTML = el.dataset.speedtest === "result" ? res : html;
-      if (had) { const b = el.querySelector("[data-speedrun]"); if (b) b.focus({ preventScroll: true }); }
-    });
+    const html = speedHTML(true), res = speedHTML(false);
+    document.querySelectorAll("[data-speedtest]").forEach((el) => { el.innerHTML = el.dataset.speedtest === "result" ? res : html; });
     buildSpecsText();
   }
   function pollSpeed(ms) {
@@ -1082,25 +1058,9 @@
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "dashboard"].includes(P.current()))) pollSpeed(30000);
   }
-  async function runSpeed(btn) {
-    btn.disabled = true;
-    try {
-      const r = await fetch(S.api.speedtest, { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } });
-      if (r.status === 401) { location.reload(); return; }
-      const d = await r.json();
-      if (d.error) throw new Error(d.error);
-      speed = d;
-      if (!d.started_now && d.message) toast(d.message);
-    } catch (e) { toast("Couldn't start the speed test" + (e.message ? ": " + e.message : "")); }
-    paintSpeed();
-    if (speed && speed.running) pollSpeed(800);
-  }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-speedrun]");
-    if (b) { e.stopPropagation(); runSpeed(b); }
-  });
+  // a popover closes on a click outside it; following one of its links to a page closes it too
+  document.addEventListener("click", (e) => { if (e.target.closest('.pop a[href^="#/"]') && openPop) closePop(); });
   async function loadSpecs() {
     try { renderSpecs(await getJSON(S.api.specs)); }
     catch (_) { if (!specsText) $("specs").innerHTML = `<div class="empty">Couldn't read the server's specifications.</div>`; }
@@ -1151,7 +1111,7 @@
   const go = (id, opt) => S.go(id, opt);
   const onSection = (id, fn) => P.onShow(id, fn);
   // a page's name for links; "services" (an app is down) lands on the Dashboard's Applications tab: say so
-  const secName = (id) => { const t = P.target(id); return t && t.id === "dashboard" && t.arg === "applications" ? "Applications" : P.title(id); };
+  const secName = (id) => P.linkTitle(id);
   bus.on("page", () => { closePop(); hideTip(); });
 
   function sideDots() {
@@ -1251,6 +1211,7 @@
     renderApps();
     sideDots();
   }
+  S.reloadStatus = loadStatus;             // Application Control after a start / stop from Ctrl+K
 
   async function service(app, fn) {
     const r = await fetch(S.api.service, {
@@ -1416,12 +1377,9 @@
     sum.dataset.upd = extra;
     sum.textContent = sum.textContent.replace(/ · updates checked .*$/, "") + extra;
     renderUpdList();
-    renderInventory();
   }
-  // how many updates wait: the top bar's Updates button, the sidebar and the Applications card
+  // how many updates wait: the menu badge (Updates) and the other users' Applications card
   function updCounts(n) {
-    const t = $("topUpdN"); t.hidden = !n; t.textContent = n;
-    $("topUpd").setAttribute("aria-label", n ? `Updates: ${n} waiting` : "Updates");
     S.nav.badge("updates", n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
     bus.emit("updates", { waiting: n, data: upd.data });
     const a = $("appsUpd"); a.hidden = !n; a.textContent = `${n} update${n === 1 ? "" : "s"} →`;
@@ -1856,7 +1814,6 @@
   }
   if (S.admin) {
     $("refreshBtn").addEventListener("click", refreshAll);
-    $("diagBtn").addEventListener("click", copyDiag);
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
     onSection("diagnostics", () => { if (!specsData) loadSpecs(); renderInventory(); });
@@ -1875,7 +1832,9 @@
     const out = [];
     const add = (group, label, run, extra) => out.push(Object.assign({ group, label, run, keys: label.toLowerCase() }, extra || {}));
     apps.filter((a) => a.url).forEach((a) => add("Apps", `Open ${a.pretty_name}`, () => window.open(a.url, "_blank", "noopener"), { hint: a.url }));
-    apps.filter((a) => a.systemd && statusMap[a.name]).forEach((a) => {
+    // a shared server's other users: their apps card's start / stop (an admin's come from Application Control,
+    // page-apps.js, with the same confirm and the same meaning as its rows)
+    if (!S.admin) apps.filter((a) => a.systemd && statusMap[a.name]).forEach((a) => {
       const st = statusMap[a.name], doIt = (fn, done) => async () => {
         try { await service(a.name, fn); toast(`${done} ${a.pretty_name}`); } catch (err) { toast(`${a.pretty_name}: ${err.message}`); }
         setTimeout(loadStatus, 1500);

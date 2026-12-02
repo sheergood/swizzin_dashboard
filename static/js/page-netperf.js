@@ -1,6 +1,6 @@
 /* Network, Speed tests tab (#/network/speed; #/netperf is an alias): speed tests from the server to M-Lab, by hand
    or on a schedule, with live gauges and a console while one runs, and the history of every test. Speed tests are
-   run here (and from the Specs popover, the same test). Data: /api/netperf (core/netperf.py); the test itself is
+   run only here: the Specs popover and the Dashboard show the last result and link here. Data: /api/netperf (core/netperf.py); the test itself is
    core/speedtest.py + core/ndt7.py. #/network/speed/run starts one. The tab itself is drawn by page-network.js. */
 (() => {
   "use strict";

@@ -31,7 +31,7 @@ The shell boots on `DOMContentLoaded`, after every script has registered its pag
   let timer;
   S.pages.register({
     id: "fail2ban-detail",                      // the address: #/fail2ban-detail ; /[a-z][a-z0-9-]*/
-    group: "system",                            // "home" | "system" | "streaming" (or SWZ.pages.group({...}))
+    group: "admin",                             // "home" | "system" | "admin" | "streaming" (or SWZ.pages.group({...}))
     order: 75,                                  // position in its group (see pages.js for the current numbers)
     icon: "shield",                             // a name from SWZ.ICONS (core.js) or raw <path> markup
     title: "Fail2Ban Protection",
@@ -60,7 +60,7 @@ Cards already in index.html show on the pages listed in their `data-section="das
 module may also put its container where it wants with `<div data-page-slot="<id>"></div>` in the template
 (Dashboard, CPU & Memory, Storage and Hardware do), otherwise it goes after the template's cards. A module card
 that must sit between template cards can be inserted into `#grid` with its own `data-section` in `render`
-(the Dashboard's Network live, last speed test and Application Control; Storage's Disk I/O).
+(the Dashboard's Network card and Application Control; Storage's Disk I/O).
 
 **Tabbed pages** (Network, Diagnostics, Streaming): each tab can live in its own module.
 
@@ -75,10 +75,13 @@ P.register(Object.assign({ id: "network", group: "system", order: 60, icon: "net
 `P.tabNow("network")` is the open tab while the page is shown: check it before `P.setMeta`. A Ctrl+K jump to a
 card on a closed tab opens the tab first.
 
-The menu is the **Dashboard** (status bar, CPU and memory gauges and figures, health, network, Application Control
-with its Applications / Downloads / Packages tabs, App uptime), the **System Dashboard** (CPU & Memory, Storage,
-Hardware, Network (Traffic, Speed tests), Fail2Ban, Updates, Users, Diagnostics (Report, Inventory, Data sources,
-Logs)) and **Streaming** (Now playing, Recently added, Watch history). Each card is on one page only.
+The menu is the **Dashboard** (status bar, CPU and memory gauges and figures, health, Network (down, up, the last
+speed test), Application Control with its Applications / Downloads / Install apps tabs and each app's last 24 hours),
+**System** (CPU & Memory, Storage, Hardware, Network (Traffic, Speed tests)), **Administration** (Updates, Fail2Ban,
+Users, Diagnostics (Report with Server power and Data sources, Inventory, Logs)) and **Streaming** (Now playing,
+Recently added, Watch history). Each card is on one page only, and each figure or control on one card: the
+Dashboard's summaries link to the page with the details. Speed tests run only on Network, Speed tests (the Specs
+popover and the Dashboard show the last one); a link's words come from `SWZ.pages.linkTitle(address)`.
 
 Application Control's tabs are inside its card (page-apps.js, `SWZ.appControl`), not page tabs: the Dashboard
 passes its address on (`#/dashboard/downloads`, or a filter: `#/dashboard/stopped`) and the card scrolls into view.

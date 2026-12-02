@@ -285,13 +285,15 @@
   /* ------------------------------------------------------------ page registry
      SWZ.pages.register({id, group, title, subtitle, icon, order, render(el), onShow(el, arg), onHide(el), admin,
      nav, commands()}). The shell (shell.js) builds the menu, routes #/<id> and calls the hooks.
-     Groups: "home" (the Dashboard), "system" System Dashboard, "streaming" (Streaming); a group with no page is
+     Groups: "home" (the Dashboard), "system" System (what the server is doing), "admin" Administration (keeping
+     it up to date, secure and running), "streaming" (Streaming); a group with no page is
      not shown, and a "flat" group's pages are menu items of their own, without the group's heading. admin
      defaults to true: such a page doesn't exist for a shared server's other users. */
   const pages = [], byId = {}, aliases = {}, showHooks = {}, hideHooks = {}, metaText = {}, tabDefs = {};
   const groups = [
     { id: "home", title: "Dashboard", icon: "dashboard", order: 10, flat: true },
-    { id: "system", title: "System Dashboard", icon: "server", order: 20 },
+    { id: "system", title: "System", icon: "server", order: 20 },
+    { id: "admin", title: "Administration", icon: "shield", order: 25 },
     { id: "streaming", title: "Streaming", icon: "play", order: 30, flat: true },
   ];
   const ID = /^[a-z][a-z0-9-]{0,30}$/;
@@ -334,6 +336,12 @@
     },
     groupOf: (id) => groups.find((g) => byId[id] && g.id === byId[id].group) || null,
     title: (id) => { const r = registry.resolve(id); return r ? byId[r].title : id; },
+    // the words on a link to an address: the page's title, or "Applications" for Application Control's tab (the
+    // Dashboard's card), so Needs attention, the Alerts bell and Ctrl+K name the same place the same way
+    linkTitle(addr) {
+      const t = registry.target(addr); if (!t) return String(addr || "");
+      return t.id === "dashboard" && String(t.arg || "").split("/")[0] === "applications" ? "Applications" : byId[t.id].title;
+    },
     /* tabs of a tabbed page (Network, Diagnostics): any script may add one, the page draws them with tabbed()
        SWZ.pages.tab("network", {id, title, order, render(el), onShow(el, arg), onHide(el), commands()}) */
     tab(pageId, t) {

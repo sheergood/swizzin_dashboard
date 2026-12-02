@@ -147,7 +147,7 @@ html[data-theme="light"] .sy-rows dd .w.warn { color: #7a4f00; } html[data-theme
 .dg-side { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
 .dg-side > .card { flex: none; }
 
-/* Quick actions */
+/* Server power (restart, shut down) */
 .sy-qa-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sy-qa { display: flex; align-items: center; gap: 10px; font: inherit; font-size: 13px; font-weight: 650; color: var(--ink); text-align: left;
   padding: 13px 14px; min-height: 50px; border-radius: 14px; border: 1px solid var(--line); background: rgba(var(--hl), .045); cursor: pointer;

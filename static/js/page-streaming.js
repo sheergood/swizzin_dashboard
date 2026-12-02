@@ -77,9 +77,14 @@
     const box = q("#sdGpu"); if (!box) return;
     const gpus = (((bus.last("live") || {}).data || {}).gpus) || [];
     const g = gpus.find((x) => x.hw_transcode) || gpus.find((x) => !x.integrated) || gpus[0];
-    if (!g) { box.innerHTML = `${ico("gpu", 15)}<span>No GPU</span>${ui.info("The panel found no graphics card or integrated GPU, so Plex transcodes with the CPU.", "GPU")}`; box.className = "sd-chip muted"; return; }
+    // a link to the GPU card on Hardware, which has the rest (VRAM, temperature, the transcoding fix)
+    const tip = !g ? "The panel found no graphics card or integrated GPU, so Plex transcodes with the CPU."
+      : `${g.name || "GPU"}: clock speed and how busy it is now${g.hw_transcode === false ? ". Plex can't use it for hardware transcoding (it isn't in the GPU's group): Hardware shows the fix." : g.hw_transcode ? ". Plex can use it for hardware transcoding." : "."} Opens Hardware.`;
+    box.dataset.info = tip;
+    box.setAttribute("aria-label", `${g ? `GPU ${g.clock != null ? fmt.mhz(g.clock) : ""} ${g.util != null ? fmt.pct(g.util) + " busy" : ""}` : "No GPU"}. ${tip}`);
+    if (!g) { box.innerHTML = `${ico("gpu", 15)}<span>No GPU</span>`; box.className = "sd-chip muted"; return; }
     box.className = "sd-chip sd-gpu";
-    box.innerHTML = `${ico("gpu", 15)}<span>GPU</span><b>${g.clock != null ? esc(fmt.mhz(g.clock)) : "–"}</b><b class="sd-gpu-u">${g.util != null ? fmt.pct(g.util) : "–"}</b>${ui.info(`${g.name || "GPU"}: clock speed and how busy it is now${g.hw_transcode === false ? ". Plex can't use it for hardware transcoding (it isn't in the GPU's group)." : g.hw_transcode ? ". Plex can use it for hardware transcoding." : "."}`, "GPU")}`;
+    box.innerHTML = `${ico("gpu", 15)}<span>GPU</span><b>${g.clock != null ? esc(fmt.mhz(g.clock)) : "–"}</b><b class="sd-gpu-u">${g.util != null ? fmt.pct(g.util) : "–"}</b>`;
   }
   function paintChips(d) {
     const box = q("#sdChips"); if (!box) return;
@@ -95,7 +100,7 @@
       return url ? `<a class="sd-chip" href="${esc(url)}" target="_blank" rel="noopener" data-info="${esc(tip)}" aria-label="${esc(s.name)}: ${esc(word)}. ${esc(tip)}">${inner}</a>`
         : `<span class="sd-chip" tabindex="0" data-info="${esc(tip)}">${inner}</span>`;
     }).join("");
-    box.innerHTML = `<span class="sd-chip" id="sdGpu"></span>${chips || `<span class="sd-chip muted">No media server installed</span>`}`;
+    box.innerHTML = `<a class="sd-chip" id="sdGpu" href="#/hardware"></a>${chips || `<span class="sd-chip muted">No media server installed</span>`}`;
     paintGpu();
   }
   function paintLibs() {
@@ -140,7 +145,7 @@
     }
     if (np.status !== "ok") { sub.textContent = "Plex Media Server"; box.innerHTML = `<div class="sd-empty">${ico("tv", 30)}<b>Can't see Plex's streams</b><p>${PLEX_MSG[np.status] || PLEX_MSG.error}</p></div>`; return; }
     const s = d.stats || {};
-    sub.textContent = s.active ? `${s.active} stream${s.active === 1 ? "" : "s"} · ${s.lan} on the local network · ${s.remote} remote · refreshes every 5 s` : "Nothing playing right now · refreshes every 5 s";
+    sub.textContent = s.active ? `${s.lan} on the local network · ${s.remote} remote · refreshes every 5 s` : "Nothing playing right now · refreshes every 5 s";
     box.innerHTML = (np.sessions || []).length ? np.sessions.map(streamCard).join("")
       : `<div class="sd-empty">${ico("tv", 30)}<b>No active streams</b><p>Streams appear here as soon as someone starts playing something on Plex.</p></div>`;
   }
@@ -178,7 +183,9 @@
     }
     paintRecent();
     const t = d.libraries && d.libraries.ok ? d.libraries.totals : null;
-    if (live()) P.setMeta("streaming", (ok ? `Active streams: ${s.active}` : "Plex: not connected") + (t ? ` · Movies: ${fmt.num(t.movies)} · Series: ${fmt.num(t.shows)} · Episodes: ${fmt.num(t.episodes)}` : ""));
+    // the line under the title: whether Plex answers; the library counts only where the stats strip isn't (Recently added)
+    const lib = t && P.tabNow("streaming") !== "now" ? `Movies: ${fmt.num(t.movies)} · Series: ${fmt.num(t.shows)} · Episodes: ${fmt.num(t.episodes)}` : "";
+    if (live()) P.setMeta("streaming", [ok ? "" : "Plex: not connected", lib].filter(Boolean).join(" · "));
     S.nav.badge("streaming", ok ? s.active : 0, `${s.active} watching now`, "");
   }
   // every 5 seconds on Now playing, every minute on Recently added, not at all on another tab or page

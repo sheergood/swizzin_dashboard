@@ -137,7 +137,7 @@ def _run(cmd, timeout=5):
         p = sp.run(cmd, stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=sp.DEVNULL, universal_newlines=True, timeout=timeout,
                    env=dict(os.environ, LC_ALL="C", LANG="C", SYSTEMD_PAGER="", SYSTEMD_COLORS="0"))
         return p.returncode, p.stdout or ""
-    except (OSError, sp.SubprocessError, ValueError):
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired, ValueError):
         return 127, ""
 
 

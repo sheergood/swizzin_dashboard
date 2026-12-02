@@ -476,7 +476,7 @@ def actions_available(cfg=None):
         try:
             _sudo["ok"] = sp.run(("sudo", "-n", "-l", F2B_HELPER), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
                                  timeout=10).returncode == 0
-        except (OSError, sp.SubprocessError):
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
             _sudo["ok"] = False
     return _sudo["ok"]
 
@@ -487,7 +487,7 @@ def run_helper(cfg, args, timeout=90):
         return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
     except sp.TimeoutExpired:
         return 124, "", "fail2ban didn't answer in time"
-    except (OSError, sp.SubprocessError) as e:
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired) as e:
         return 127, "", str(e)
 
 

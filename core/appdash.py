@@ -171,7 +171,7 @@ def systemd_show(units, timeout=6):
     try:
         p = sp.run(["systemctl", "show", "--no-pager", "-p", ",".join(SHOW_PROPS), "--"] + units,
                    stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=timeout, universal_newlines=True)
-    except (OSError, sp.SubprocessError):
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
         return {}
     return parse_show(p.stdout)
 
@@ -365,7 +365,8 @@ def build_rows(pages, statuses, user, upd=None, uptime_report=None, show=None, u
         if u:
             row["version"] = u.get("installed")
             row["latest"] = u.get("latest")
-            row["update"] = bool(u.get("available")) and not u.get("hidden")
+            # waiting = what the Updates page counts: a held app keeps its version until it is released
+            row["update"] = bool(u.get("available")) and not u.get("hidden") and not u.get("held")
             row["update_action"] = u.get("action")
             row["held"] = u.get("held")
             row["job"] = (u.get("job") or {}).get("state") if isinstance(u.get("job"), dict) else None
@@ -511,7 +512,7 @@ def _run_quota(user):
         p = sp.run(["sudo", "-n", "quota", "-wpu", user], stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=5,
                    universal_newlines=True)
         return p.stdout
-    except (OSError, sp.SubprocessError):
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
         return ""
 
 

@@ -663,22 +663,6 @@
     }, o || {}),
   };
 
-  // Disk I/O: right now and the busiest disks under the chart (Storage)
-  function diskFooter(el) {
-    el.classList.add("tm-cols");
-    el.innerHTML = `<div class="tm-col"><h3>Right now</h3><div class="tmd-now"></div></div><div class="tm-col tm-wide"><h3>Busiest disks ${ui.info("Share of the last 2 seconds each disk was busy with requests (like iostat's %util).", "Busiest disks")}</h3><div class="tmd-list"></div></div>`;
-    const paint = () => {
-      const d = (bus.last("live") || {}).data; if (!d) return;
-      const io = d.disk_io || {}, names = Object.keys(io).filter((n) => !/^md/.test(n));
-      el.querySelector(".tmd-now").innerHTML = ui.kv([["Read", `<b>${fmt.rate(disksSum(io, "read"))}</b>`], ["Write", `<b>${fmt.rate(disksSum(io, "write"))}</b>`], ["Disks", String(names.length)]]);
-      const top = names.map((n) => [n, io[n]]).sort((a, b) => (b[1].busy || 0) - (a[1].busy || 0)).slice(0, 4);
-      el.querySelector(".tmd-list").innerHTML = top.length ? top.map(([n, x]) => `<div class="row"><span class="name">${esc(n)}</span><span class="bar"><i style="width:${Math.max(.5, x.busy || 0)}%;background:var(--c-read)"></i></span><span class="val" title="${esc(n)}: ${fmt.pct(x.busy, 0)} busy, reading ${fmt.rate(x.read)}, writing ${fmt.rate(x.write)}"><b>${fmt.pct(x.busy, 0)}</b> · ↓ ${fmt.rate(x.read, 0)} ↑ ${fmt.rate(x.write, 0)}</span></div>`).join("") : `<p class="muted">No disks reported.</p>`;
-    };
-    let last = 0;
-    bus.on("live", () => { if (Date.now() - last > 1900 && el.isConnected && !el.closest(".off-section")) { last = Date.now(); paint(); } });
-    paint();
-  }
-
   // make a panel; remembers its last answer for the footers
   function panel(kind, o) {
     const def = DEF[kind](o);
@@ -686,5 +670,5 @@
     def.onData = (r, mp) => { mp.card._resp = r; if (user) user(r, mp); };
     return new S.MetricPanel(def);
   }
-  S.telemetry = { panel, DEF, diskFooter };
+  S.telemetry = { panel, DEF };
 })();

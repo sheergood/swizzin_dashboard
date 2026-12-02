@@ -1,10 +1,12 @@
-/* Diagnostics (System Dashboard), four tabs: Report and Data sources (this file), Inventory (page-inventory.js)
-   and Logs (page-logs.js). #/diagnostics/<tab>; the old #/system, #/inventory and #/logs/<name> are aliases.
+/* Diagnostics (Administration), three tabs: Report (this file), Inventory (page-inventory.js) and Logs
+   (page-logs.js). #/diagnostics/<tab>; the old #/system, #/inventory and #/logs/<name> are aliases.
    Report: the server's report from /api/diagnostics (core/diag.py) in collapsible groups — Application, System,
-   Services, Health, Audit, and with Advanced also Packages, Kernel and sysctl, Mounts and Recent panel errors.
-   Copy, .txt, .json and Bundle (.zip) are the same report with IP addresses and user names taken out. Beside it:
-   Quick actions (refresh, copy, logs, updates, restart, shut down) and the panel's latest actions from its audit
-   log. Data sources: the background collectors and how fresh their data is (the template's card, glass.js). */
+   Services, Health, and with Advanced also Packages, Kernel and sysctl, Mounts and Recent panel errors.
+   Copy, .txt, .json and Bundle (.zip) are the same report with IP addresses and user names taken out; they also
+   carry the audit log and each collector's freshness, which the page shows in the cards beside the report instead:
+   Server power (restart, shut down), Data sources (the background collectors and how fresh their data is: the
+   template's card, glass.js; #/diagnostics/report/sources and the old #/sources and #/diagnostics/sources scroll
+   to it) and Recent panel actions (the audit log). */
 (() => {
   "use strict";
   const S = window.SWZ, { esc, fmt, icon, ui, store, bus } = S, P = S.pages;
@@ -35,8 +37,17 @@
         + `<dd>${s ? `<span class="sr">${STATE_WORD[s] || ""}: </span>` : ""}${esc(r.v)}${word}</dd>`;
     }).join("")}</dl>`;
   }
+  // what the page shows of the report: the audit log and the collectors' rows have cards of their own beside it
+  const COLLECTOR = /^Data: /;
+  function shown(d) {
+    return d.groups.filter((g) => g.id !== "audit").map((g) => {
+      if (g.id !== "services") return g;
+      const rows = g.rows.filter((r) => !COLLECTOR.test(r.k));
+      return Object.assign({}, g, { rows, problems: rows.filter((r) => r.state === "warn" || r.state === "crit").length });
+    });
+  }
   function groupsHTML(d) {
-    return d.groups.map((g) => {
+    return shown(d).map((g) => {
       const open = st.open.has(g.id), id = "dg-g-" + g.id;
       const n = g.id === "audit" ? (g.entries || []).length : g.rows.length;
       const meta = g.problems ? `<span class="sy-tag ${g.rows.some((r) => r.state === "crit") ? "crit" : "warn"}">${g.problems} to look at</span>`
@@ -55,13 +66,13 @@
     if (focusG) { const b = box.querySelector(`[data-g="${focusG}"] .sy-grp-h`); if (b) b.focus({ preventScroll: true }); }
     ui.setStamp(st.el.querySelector("#dgCard").stampEl, d.t);
     paintToggle();
-    const probs = d.groups.reduce((a, g) => a + (g.problems || 0), 0);
-    st.meta = `${d.groups.length} groups${probs ? ` · ${probs} to look at` : " · nothing to look at"}${d.advanced ? " · full detail" : ""}`;
+    const groups = shown(d), probs = groups.reduce((a, g) => a + (g.problems || 0), 0);
+    st.meta = `${groups.length} groups${probs ? ` · ${probs} to look at` : " · nothing to look at"}${d.advanced ? " · full detail" : ""}`;
     if (P.tabNow("diagnostics") === "report") P.setMeta("diagnostics", st.meta);
     paintActivity(d);
   }
   function paintToggle() {
-    const all = st.data ? st.data.groups.every((g) => st.open.has(g.id)) : false, b = q("#dgCollapse");
+    const all = st.data ? shown(st.data).every((g) => st.open.has(g.id)) : false, b = q("#dgCollapse");
     if (!b) return;
     b.setAttribute("aria-label", all ? "Collapse every group" : "Expand every group");
     b.title = b.getAttribute("aria-label");
@@ -69,12 +80,13 @@
   }
   function paintActivity(d) {
     const box = q("#dgActs"); if (!box) return;
-    const g = d.groups.find((x) => x.id === "audit"), list = ((g && g.entries) || []).slice(0, 6);
+    const g = d.groups.find((x) => x.id === "audit"), all = (g && g.entries) || [], list = st.allActs ? all : all.slice(0, 6);
     box.innerHTML = list.length ? `<ul class="sy-act-list">${list.map((e) => {
       const lv = { ok: "ok", started: "ok", failed: "crit", refused: "warn" }[e.result] || "off";
       return `<li><span class="sy-dot ${lv}" aria-hidden="true"></span><span class="a"><b>${esc(e.user)}</b> ${esc(e.action)} <small>${esc(e.target || "")} · ${esc(e.result)}</small></span>`
         + `<time datetime="${new Date(e.t * 1000).toISOString()}" title="${esc(new Date(e.t * 1000).toLocaleString())}">${esc(fmt.agoTs(e.t))}</time></li>`;
-    }).join("")}</ul>` : `<div class="sy-empty"><b>Nothing recorded yet</b>Restarts, package upgrades and other server actions from the panel show here, with who did them.</div>`;
+    }).join("")}</ul>${all.length > 6 ? `<button type="button" class="pill pop-mini dg-acts-more" id="dgActsMore" aria-expanded="${!!st.allActs}" aria-controls="dgActs">${st.allActs ? "Show fewer" : `Show all ${all.length}`}</button>` : ""}`
+      : `<div class="sy-empty"><b>Nothing recorded yet</b>Restarts, package upgrades and other server actions from the panel show here, with who did them.</div>`;
   }
 
   async function load(fresh) {
@@ -147,14 +159,19 @@
       </div>`;
     const side = document.createElement("div");
     side.className = "dg-side"; side.dataset.span = "5";
-    const qa = ui.card({ id: "dgQuick", icon: "dashboard", tone: "violet", title: "Quick actions", subtitle: "Common server operations", stamp: false });
-    const QA = [["refresh", "refresh", "Refresh all"], ["copy", "copy", "Copy diagnostics"], ["logs", "logs", "View logs"], ["updates", "download", "Check updates"],
-      ["reboot", "refresh", "Reboot server"], ["poweroff", "alert", "Shut down server"]];
+    const qa = ui.card({ id: "dgQuick", icon: "alert", tone: "violet", title: "Server power", subtitle: "Restart or shut down, one minute later", stamp: false,
+      info: "Both ask first, with the server's host name typed to confirm, and can be cancelled from the banner at the top until the minute is up." });
+    const QA = [["reboot", "refresh", "Restart server"], ["poweroff", "alert", "Shut down server"]];
     qa.body.innerHTML = `<div class="sy-qa-grid">${QA.map(([id, ic, label]) => `<button type="button" class="sy-qa${id === "poweroff" ? " danger" : ""}" data-qa="${id}">${icon(ic, 17)}<span>${label}</span></button>`).join("")}</div>`;
     const acts = ui.card({ id: "dgActivity", icon: "shield", tone: "teal", title: "Recent panel actions", subtitle: "From the panel's audit log", stamp: false,
-      info: "Server actions taken from the panel (restarts, package upgrades and others), who took them and how they went. The full list is in the Audit group." });
+      info: "Server actions taken from the panel (restarts, package upgrades and others), who took them and how they went. Copy, .txt, .json and Bundle include them too." });
     acts.body.innerHTML = `<div id="dgActs"><div class="sy-skel"></div><div class="sy-skel"></div></div>`;
-    side.appendChild(qa); side.appendChild(acts);
+    side.appendChild(qa);
+    // the template's Data sources card (glass.js fills it from /api/health every 30 s)
+    const src = document.getElementById("srcCard");
+    if (src) { src.removeAttribute("data-section"); src.classList.remove("off-section"); side.appendChild(src); bus.on("health", sourcesStamp); }
+    side.appendChild(acts);
+    acts.addEventListener("click", (e) => { if (e.target.closest("#dgActsMore")) { st.allActs = !st.allActs; if (st.data) paintActivity(st.data); q("#dgActsMore").focus(); } });
     el.appendChild(card); el.appendChild(side);
     paintLinks();
 
@@ -173,64 +190,53 @@
     q("#dgCollapse").addEventListener("click", () => {
       if (!st.data) return;
       const all = st.data.groups.every((g) => st.open.has(g.id));
-      st.open = new Set(all ? [] : st.data.groups.map((g) => g.id));
+      st.open = new Set(all ? [] : shown(st.data).map((g) => g.id));
       saveOpen(); paint();
     });
     q("#dgCopy").addEventListener("click", (e) => copy(e.currentTarget));
     q("#dgFull").addEventListener("click", () => {
-      st.open = new Set(["application", "system", "services", "health", "audit", "packages", "kernel", "mounts", "errors"]);
+      st.open = new Set(["application", "system", "services", "health", "packages", "kernel", "mounts", "errors"]);
       saveOpen();
       if (!st.adv) setAdv(true); else paint();
     });
     qa.addEventListener("click", (e) => {
       const b = e.target.closest("[data-qa]"); if (!b) return;
-      quick(b.dataset.qa, b);
+      quick(b.dataset.qa);
     });
   }
-  async function quick(id, b) {
-    if (id === "refresh") { if (S.refresh) S.refresh(); else load(true); }
-    else if (id === "copy") { b.disabled = true; try { await (S.copyDiag ? S.copyDiag() : copy(b)); } finally { b.disabled = false; } }
-    else if (id === "logs") S.go("diagnostics", { arg: "logs" });
-    else if (id === "updates") {
-      S.go("updates");
-      const c = document.getElementById("updCheck");          // the app updates card's own Check now (glass.js)
-      if (c && !c.disabled && !c.closest("[hidden]")) c.click();
-      bus.emit("apt-check");                                   // the system packages card lists again
-    } else if ((id === "reboot" || id === "poweroff") && S.power) S.power.ask(id);
+  function quick(id) {
+    if ((id === "reboot" || id === "poweroff") && S.power) S.power.ask(id);
+  }
+  // Data sources: when /api/health was last read, and #/diagnostics/report/sources scrolls to the card
+  function sourcesStamp() {
+    const c = document.getElementById("srcCard"), h = (bus.last("health") || {}).data;
+    if (c && h) c.querySelector("#srcNote").title = `Checked ${fmt.agoTs(h.t)} · from /api/health`;
+  }
+  function toSources() {
+    const c = document.getElementById("srcCard"); if (!c) return;
+    requestAnimationFrame(() => { c.scrollIntoView({ block: "start", behavior: S.calm() ? "auto" : "smooth" }); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); });
   }
 
   bus.on("power", () => { if (P.tabNow("diagnostics") === "report") setTimeout(() => load(), 300); });
   bus.on("refresh", () => { if (P.tabNow("diagnostics") === "report" && !st.loading) load(true); });
   P.tab("diagnostics", {
-    id: "report", title: "Report", order: 10, icon: "pulse", hint: "the shareable report, quick actions, recent panel actions",
+    id: "report", title: "Report", order: 10, icon: "pulse", hint: "the shareable report, restart and shut down, data sources, recent panel actions",
     render,
-    onShow() { if (st.meta) P.setMeta("diagnostics", st.meta); load(); },
+    onShow(el, arg) { if (st.meta) P.setMeta("diagnostics", st.meta); load(); if (arg === "sources") toSources(); },
     commands: () => [
       { label: "Diagnostics: full detail", run() { S.go("diagnostics", { arg: "report" }); setTimeout(() => { const b = q("#dgFull"); if (b) b.click(); }, 50); }, hint: "advanced, every group open" },
+      { label: "Data sources", hint: "Diagnostics · the background collectors and how fresh their data is", run() { S.go("diagnostics", { arg: "report/sources" }); } },
       { label: "Download diagnostics bundle (.zip)", run() { location.href = `${API}?format=zip&advanced=${st.adv ? 1 : 0}`; }, hint: "no IP addresses or user names" },
       { label: "Restart the server", run() { if (S.power) S.power.ask("reboot"); }, hint: "asks first, in 1 minute" },
       { label: "Shut down the server", run() { if (S.power) S.power.ask("poweroff"); }, hint: "asks first, in 1 minute" },
     ],
   });
 
-  /* ------------------------------------------------------------ Data sources tab
-     The template's Data sources card (glass.js fills it from /api/health every 30 s) moves into the tab. */
-  function sourcesMeta() {
-    const h = (bus.last("health") || {}).data;
-    if (P.tabNow("diagnostics") === "sources") P.setMeta("diagnostics", h ? `Checked ${fmt.agoTs(h.t)} · from /api/health` : "Checking…");
-  }
-  P.tab("diagnostics", {
-    id: "sources", title: "Data sources", order: 30, icon: "gauge", hint: "the background collectors and how fresh their data is",
-    render(el) {
-      const c = document.getElementById("srcCard");
-      if (c) { c.removeAttribute("data-section"); c.classList.remove("off-section"); el.appendChild(c); }
-      bus.on("health", sourcesMeta);
-    },
-    onShow() { sourcesMeta(); },
-  });
-
+  // the Data sources tab is a card on Report now: #/diagnostics/sources (an old tab address) still finds it
+  const tabs = P.tabbed("diagnostics", { label: "Diagnostics", first: "report" }), tabsShow = tabs.onShow;
+  tabs.onShow = (el, arg) => tabsShow(el, /^sources(\/|$)/.test(arg || "") ? "report/sources" : arg);
   P.register(Object.assign({
-    id: "diagnostics", group: "system", order: 90, icon: "pulse", title: "Diagnostics",
-    subtitle: "The report to troubleshoot or share, what the server runs, how fresh the panel's data is, and the logs.",
-  }, P.tabbed("diagnostics", { label: "Diagnostics", first: "report" })));
+    id: "diagnostics", group: "admin", order: 40, icon: "pulse", title: "Diagnostics",
+    subtitle: "The report to troubleshoot or share, restart and shut down, how fresh the panel's data is, what the server runs, and the logs.",
+  }, tabs));
 })();

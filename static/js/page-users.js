@@ -1,6 +1,6 @@
-/* Users (System Dashboard): who can sign in to the panel (its htpasswd logins) with their role, when each was
-   last seen and, with quotas, their disk use; the server's own people accounts (uid >= 1000); and who used
-   the panel lately. From /api/users (core/users.py). Last seen is noted at most once a minute per user and
+/* Users (Administration): who can sign in to the panel (its htpasswd logins) with their role, when each was
+   last seen (most recent first, green for the last 15 minutes) and, with quotas, their disk use; and the server's
+   own people accounts (uid >= 1000). From /api/users (core/users.py). Last seen is noted at most once a minute per user and
    holds only the time: no addresses. */
 (() => {
   "use strict";
@@ -48,21 +48,18 @@
     set("active", c.active_24h, `of ${c.dashboard || 0} in the last 24 h`);
 
     // dashboard users
-    const dq = st.dq.trim().toLowerCase(), dl = d.dashboard.filter((u) => !dq || u.name.toLowerCase().includes(dq));
+    // most recently seen first (then by name), so who used the panel lately is at the top
+    const dq = st.dq.trim().toLowerCase(), dl = d.dashboard.filter((u) => !dq || u.name.toLowerCase().includes(dq))
+      .sort((a, b) => (b.last_seen || 0) - (a.last_seen || 0) || a.name.localeCompare(b.name));
     st.dp = Math.min(st.dp, Math.max(0, Math.ceil(dl.length / PER) - 1));
     const dRows = dl.slice(st.dp * PER, st.dp * PER + PER).map((u) => `<tr><td><b>${esc(u.name)}</b>${u.name === S.user ? ` <span class="sy-tag acc">you</span>` : ""}${u.owner ? ` <span class="sy-tag">owner</span>` : ""}</td>`
       + `<td><span class="sy-tag ${u.role === "admin" ? "good" : ""}">${u.role === "admin" ? "Admin" : "User"}</span></td>`
-      + `<td>${seen(u.last_seen)}</td><td>${u.system ? "Yes" : `<span class="muted">No</span>`}</td>${d.quota ? `<td>${quotaHTML(u.quota)}</td>` : ""}</tr>`).join("");
+      + `<td><span class="sy-dot ${u.last_seen && Date.now() / 1000 - u.last_seen < 900 ? "ok" : "off"}" aria-hidden="true"></span>${seen(u.last_seen)}</td><td>${u.system ? "Yes" : `<span class="muted">No</span>`}</td>${d.quota ? `<td>${quotaHTML(u.quota)}</td>` : ""}</tr>`).join("");
     q("#usDash").innerHTML = d.dashboard.length ? `<div class="sy-tablewrap"><table class="sy-table"><thead><tr><th scope="col">User</th><th scope="col">Role</th>`
-      + `<th scope="col">Last seen ${ui.info("A signed-in page or request, noted at most once a minute. Only the time is kept, never the address.", "Last seen")}</th>`
+      + `<th scope="col">Last seen ${ui.info("A signed-in page or request, noted at most once a minute. Only the time is kept, never the address. Green: in the last 15 minutes.", "Last seen")}</th>`
       + `<th scope="col">System account</th>${d.quota ? `<th scope="col">Disk quota</th>` : ""}</tr></thead><tbody>`
       + (dRows || `<tr><td colspan="5" class="muted">No login matches “${esc(st.dq)}”.</td></tr>`) + `</tbody></table></div>` + pager("d", st.dp, dl.length)
       : `<div class="sy-empty"><b>No panel logins found</b>The panel's htpasswd file has no entries it can read.</div>`;
-
-    // recent
-    q("#usRecent").innerHTML = d.recent.length ? `<ul class="sy-act-list">${d.recent.map((r) => `<li><span class="sy-dot ${Date.now() / 1000 - r.t < 900 ? "ok" : "off"}" aria-hidden="true"></span>`
-      + `<span class="a"><b>${esc(r.name)}</b>${r.name === S.user ? " <small>(you)</small>" : ""}</span><time datetime="${new Date(r.t * 1000).toISOString()}" title="${esc(new Date(r.t * 1000).toLocaleString())}">${esc(fmt.agoTs(r.t))}</time></li>`).join("")}</ul>`
-      : `<div class="sy-empty"><b>No one seen yet</b>The panel starts noting sign-ins from now on.</div>`;
 
     // system accounts
     const sq = st.sq.trim().toLowerCase(), sl = d.system.filter((a) => !sq || (a.name + " " + a.home + " " + a.uid).toLowerCase().includes(sq));
@@ -74,7 +71,7 @@
       + `<th scope="col">Home</th><th scope="col">Shell</th><th scope="col">Shell login ${ui.info("No when the shell is nologin or false: the account can't log in over SSH.", "Shell login")}</th><th scope="col">Panel login</th></tr></thead><tbody>`
       + (sRows || `<tr><td colspan="6" class="muted">No account matches “${esc(st.sq)}”.</td></tr>`) + `</tbody></table></div>` + pager("s", st.sp, sl.length)
       : `<div class="sy-empty"><b>No people accounts</b>The server has no accounts with a user id of 1000 or more.</div>`;
-    ["#usDashCard", "#usRecentCard", "#usSysCard"].forEach((id) => ui.setStamp(q(id).stampEl, d.t));
+    ["#usDashCard", "#usSysCard"].forEach((id) => ui.setStamp(q(id).stampEl, d.t));
     S.pages.setMeta("users", `${c.dashboard} dashboard · ${c.system} system${d.quota ? " · quotas on" : ""}`);
   }
 
@@ -83,26 +80,23 @@
     st.loading = true;
     try { st.data = await S.getJSON(API); paint(); }
     catch (e) {
-      if (!st.data) ["#usDash", "#usSys", "#usRecent"].forEach((id) => { q(id).innerHTML = `<div class="sy-empty"><b>Couldn't load the users</b>${esc(e.message)}</div>`; });
+      if (!st.data) ["#usDash", "#usSys"].forEach((id) => { q(id).innerHTML = `<div class="sy-empty"><b>Couldn't load the users</b>${esc(e.message)}</div>`; });
     } finally { st.loading = false; }
   }
 
   function render(el) {
     st.el = el;
     el.insertAdjacentHTML("beforeend", KPI.map(kpiHTML).join(""));
-    const dash = ui.card({ id: "usDashCard", span: 8, icon: "dashboard", tone: "blue", title: "Dashboard users", subtitle: "Logins for this panel, with role and last activity",
+    const dash = ui.card({ id: "usDashCard", span: 12, icon: "dashboard", tone: "blue", title: "Dashboard users", subtitle: "Logins for this panel, with role and last activity: most recent first",
       info: "The panel's logins (its htpasswd file, the same list swizzin's box adduser and chpasswd change). Admins see every page and can control the server.",
       tools: `<label class="sy-search">${icon("search", 15)}<span class="sr">Search dashboard users</span><input type="search" id="usDq" placeholder="Search users" autocomplete="off"></label>` });
     dash.body.innerHTML = `<div id="usDash"><div class="sy-skel"></div><div class="sy-skel"></div><div class="sy-skel"></div></div>`;
-    const rec = ui.card({ id: "usRecentCard", span: 4, icon: "pulse", tone: "green", title: "Recent dashboard users", subtitle: "Who used the panel lately",
-      info: "Newest first. Green: seen in the last 15 minutes." });
-    rec.body.innerHTML = `<div id="usRecent"><div class="sy-skel"></div><div class="sy-skel"></div></div>`;
     const sys = ui.card({ id: "usSysCard", span: 12, icon: "server", tone: "violet", title: "System accounts", subtitle: "People accounts on the server (user id 1000 and up)",
       info: "From /etc/passwd. Each swizzin user has one; Panel login says whether it can also sign in here.",
       tools: `<label class="sy-search">${icon("search", 15)}<span class="sr">Search system accounts</span><input type="search" id="usSq" placeholder="Search accounts" autocomplete="off"></label>` });
     sys.body.innerHTML = `<div id="usSys"><div class="sy-skel"></div><div class="sy-skel"></div></div>
       <p class="sy-note us-note">Last seen is noted when a user opens or uses the panel, at most once a minute, and keeps only the time: no addresses, no browsers.</p>`;
-    el.appendChild(dash); el.appendChild(rec); el.appendChild(sys);
+    el.appendChild(dash); el.appendChild(sys);
     q("#usDq").addEventListener("input", (e) => { st.dq = e.target.value; st.dp = 0; paint(); });
     q("#usSq").addEventListener("input", (e) => { st.sq = e.target.value; st.sp = 0; paint(); });
     el.addEventListener("click", (e) => {
@@ -116,7 +110,7 @@
 
   S.bus.on("refresh", () => { if (S.pages.current() === "users") load(); });
   S.pages.register({
-    id: "users", group: "system", order: 86, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14c2.6.1 4.5 2 5 5"/>',
+    id: "users", group: "admin", order: 30, icon: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.3-6 6.5-6s5.9 2.4 6.5 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14c2.6.1 4.5 2 5 5"/>',
     title: "Users", subtitle: "Who can sign in to the panel, the server's own accounts, and who used the panel lately.",
     render,
     onShow() { load(); clearInterval(st.timer); st.timer = setInterval(() => { if (!document.hidden) load(); }, 60000); },
