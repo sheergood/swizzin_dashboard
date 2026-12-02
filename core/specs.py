@@ -19,8 +19,6 @@ from core import hardware as hw
 DMI = os.environ.get("SWZ_TEST_DMI", "/sys/class/dmi/id")
 NET = os.environ.get("SWZ_TEST_NET", "/sys/class/net")
 HOSTINFO = os.environ.get("SWZ_TEST_HOSTINFO", "/var/lib/swizzin/hostinfo.json")
-PANEL_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SWIZZIN_DIR = os.environ.get("SWZ_TEST_SWIZZIN", "/etc/swizzin")
 PCI_IDS = ("/usr/share/misc/pci.ids", "/usr/share/hwdata/pci.ids", "/usr/share/pci.ids")
 
 _cache = {"t": 0, "data": None}
@@ -221,48 +219,6 @@ def graphics():
     return out
 
 
-def _release(repo):
-    """(release, commit) of a checkout: the newest "## [sheergood-NN]" heading of its CHANGELOG.md and the
-    short commit git has checked out (read from .git, no git command). Either is None when it can't be read:
-    /etc/swizzin may be closed to the panel's user (a root umask of 027 or 077)."""
-    rel = commit = None
-    try:
-        with open(os.path.join(repo, "CHANGELOG.md")) as f:
-            for _, line in zip(range(60), f):
-                m = re.match(r"^## \[([^\]]+)\]", line)
-                if m:
-                    rel = m.group(1)[:40]
-                    break
-    except (OSError, UnicodeDecodeError):
-        pass
-    try:
-        git = os.path.join(repo, ".git")
-        head = (hw._read(os.path.join(git, "HEAD")) or "").strip()
-        if head.startswith("ref: "):
-            ref = head[5:].strip()
-            sha = hw._read(os.path.join(git, ref))
-            if not sha:
-                for line in (hw._read(os.path.join(git, "packed-refs")) or "").splitlines():
-                    if line.endswith(" " + ref):
-                        sha = line.split()[0]
-                        break
-            head = sha or ""
-        commit = head[:7] if re.match(r"^[0-9a-f]{7,40}$", head or "") else None
-    except Exception:
-        commit = None
-    return rel, commit
-
-
-def versions():
-    """What's running: the panel's and swizzin's release and commit (where readable) and Python."""
-    import platform
-    out = {"python": platform.python_version()}
-    for key, repo in (("panel", PANEL_DIR), ("swizzin", SWIZZIN_DIR)):
-        rel, commit = _release(repo)
-        out[key] = {"release": rel, "commit": commit} if rel or commit else None
-    return out
-
-
 def specs(cfg=None):
     now = time.time()
     if _cache["data"] and now - _cache["t"] < 300:
@@ -277,8 +233,7 @@ def specs(cfg=None):
             data["fqdn"] = fq if fq and fq != data["hostname"] and "." in fq and not fq.startswith("localhost") else None
         except Exception:
             pass
-        for name, fn in (("board", board), ("memory", memory), ("storage", storage), ("network", network), ("graphics", graphics),
-                         ("versions", versions)):
+        for name, fn in (("board", board), ("memory", memory), ("storage", storage), ("network", network), ("graphics", graphics)):
             try:
                 data[name] = fn()
             except Exception:

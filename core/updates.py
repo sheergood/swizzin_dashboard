@@ -115,7 +115,7 @@ def supported(cfg=None):
                 # some sudo setups refuse listing (-l) but allow the command: ask it what it supports
                 _sudo["ok"] = sp.run(("sudo", "-n", PANEL_UPG, "features"), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
                                      timeout=15).returncode == 0
-        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
+        except (OSError, sp.SubprocessError):
             _sudo["ok"] = False
     return _sudo["ok"]
 
@@ -125,7 +125,7 @@ def _run_upgrade_cmd(cfg, arg, timeout=30):
     try:
         p = sp.run(_upgrade_cmd(cfg) + args, stdout=sp.PIPE, stderr=sp.PIPE, timeout=timeout, universal_newlines=True)
         return p.returncode, (p.stderr or p.stdout or "").strip()
-    except (OSError, sp.SubprocessError, sp.TimeoutExpired) as e:
+    except (OSError, sp.SubprocessError) as e:
         return 127, str(e)
 
 
@@ -140,7 +140,7 @@ def features(cfg=None):
         try:
             p = sp.run(_upgrade_cmd(cfg) + ["features"], stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=15, universal_newlines=True)
             words = set((p.stdout or "").split()) if p.returncode == 0 else set()
-        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
+        except (OSError, sp.SubprocessError):
             words = set()
         _feat["set"] = frozenset(words & {"history", "rollback", "hold", "arr"})
     return _feat["set"]

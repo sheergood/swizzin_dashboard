@@ -104,7 +104,7 @@ def _cpu_times():
         p = line.split()
         vals = [int(x) for x in p[1:9]]
         idle = vals[3] + vals[4]  # idle + iowait
-        out[p[0]] = (sum(vals), idle, vals[4], vals)
+        out[p[0]] = (sum(vals), idle, vals[4])
     return out
 
 
@@ -431,17 +431,6 @@ def live():
         tot = cpu["cpu"][0] - prev["cpu"]["cpu"][0]
         iowait = round(100 * (cpu["cpu"][2] - prev["cpu"]["cpu"][2]) / tot, 1) if tot > 0 else 0.0
 
-    # the same split the metrics collector stores: user, system, iowait, steal, other (nice + irq + softirq)
-    split = None
-    if prev["cpu"] and "cpu" in prev["cpu"] and len(prev["cpu"]["cpu"]) > 3:
-        a, b = prev["cpu"]["cpu"][3], cpu["cpu"][3]
-        d = [max(y - x, 0) for x, y in zip(a, b)]
-        tot = float(sum(d))
-        if tot > 0:
-            split = {"user": round(100 * d[0] / tot, 2), "system": round(100 * d[2] / tot, 2),
-                     "iowait": round(100 * d[4] / tot, 2), "steal": round(100 * d[7] / tot, 2),
-                     "other": round(100 * (d[1] + d[5] + d[6]) / tot, 2)}
-
     cores = [pct("cpu%d" % i) for i in range(len(cpu) - 1)]
     iface = _default_iface()
     netrates = {}
@@ -470,7 +459,7 @@ def live():
         "ts": time.time(),
         "uptime": uptime,
         "load": [float(x) for x in load],
-        "cpu": {"total": pct("cpu"), "iowait": iowait, "split": split, "cores": cores,
+        "cpu": {"total": pct("cpu"), "iowait": iowait, "cores": cores,
                 "freq_avg": round(sum(freqs) / len(freqs)) if freqs else None,
                 "freq_max": round(max(freqs)) if freqs else None,
                 "temp": pkg, "core_temps": core_temps, "thread_temps": _thread_temps(len(cores), by_core)},
@@ -654,11 +643,7 @@ def mounts_usage(mounts):
     for m in mounts:
         try:
             u = shutil.disk_usage(m)
-            try:
-                ro = bool(os.statvfs(m).f_flag & os.ST_RDONLY)   # an ISO or squashfs image is always "full"
-            except (OSError, AttributeError):
-                ro = False
-            res.append({"mount": m, "total": u.total, "used": u.used, "free": u.free, "readonly": ro})
+            res.append({"mount": m, "total": u.total, "used": u.used, "free": u.free})
         except Exception:
             pass
     return res

@@ -1,6 +1,4 @@
-from swizzin import app, start_netperf_scheduler
-
-start_netperf_scheduler()   # gunicorn (gunicorn.sh): each worker starts one; only one acts
+from swizzin import app
 
 if __name__ == "__main__":
     app.run()

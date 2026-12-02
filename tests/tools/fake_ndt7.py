@@ -55,9 +55,8 @@ def read_frame(c):
 
 def meas(start, nbytes):
     us = int((time.time() - start) * 1e6)
-    rtt = 4200 + int(abs((us // 250000) % 7 - 3) * 400)          # smoothed RTT that wobbles: jitter to measure
     return json.dumps({"AppInfo": {"NumBytes": nbytes, "ElapsedTime": us},
-                       "TCPInfo": {"MinRTT": 4200, "RTT": rtt, "RTTVar": 600, "ElapsedTime": us, "BytesReceived": nbytes}}).encode()
+                       "TCPInfo": {"MinRTT": 4200, "ElapsedTime": us, "BytesReceived": nbytes}}).encode()
 
 
 def handle(c):
@@ -74,13 +73,9 @@ def handle(c):
                 c.sendall(b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
                 return
             base = os.environ.get("FAKE_NDT7_BASE") or "{}://127.0.0.1:{}".format(scheme, PORT)
-            urls = {"wss:///ndt/v7/download": base + "/ndt/v7/download?access_token=x",
-                    "wss:///ndt/v7/upload": base + "/ndt/v7/upload?access_token=x"}
-            # like M-Lab: a few nearby machines, nearest first (all of them are this server)
-            body = json.dumps({"results": [
-                {"machine": "mlab1-ams00.example", "location": {"city": "Amsterdam", "country": "NL"}, "urls": urls},
-                {"machine": "mlab2-fra01.example", "location": {"city": "Frankfurt", "country": "DE"}, "urls": urls},
-                {"machine": "mlab1-lhr03.example", "location": {"city": "London", "country": "GB"}, "urls": urls}]}).encode()
+            body = json.dumps({"results": [{"machine": "mlab1-ams00.example", "location": {"city": "Amsterdam", "country": "NL"},
+                "urls": {"wss:///ndt/v7/download": base + "/ndt/v7/download?access_token=x",
+                         "wss:///ndt/v7/upload": base + "/ndt/v7/upload?access_token=x"}}]}).encode()
             c.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
             return
         if MODE == "refuse" or "access_token=x" not in path or hdr.get("sec-websocket-protocol") != "net.measurementlab.ndt.v7":
