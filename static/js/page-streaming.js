@@ -1,7 +1,8 @@
-/* Streaming Dashboard (group "streaming"): who's watching right now (Plex), the libraries, what was added lately,
-   GPU and server state; and Watch history (Plex's own history, last 7 or 30 days).
-   Data: /api/streaming and /api/streaming?history=1 (core/streaming.py, which reuses core/plex.py and its token;
-   the token never reaches the browser). The GPU comes from /api/live, which glass.js already polls (SWZ.bus). */
+/* Streaming (#/streaming), in three tabs: Now playing (who's watching right now on Plex, the stats strip, the
+   libraries, the GPU and the media servers), Recently added, and Watch history (Plex's own history, last 7 or 30
+   days). Data: /api/streaming and /api/streaming?history=1 (core/streaming.py, which reuses core/plex.py and its
+   token; the token never reaches the browser), asked for only while their tab is open. The GPU comes from
+   /api/live, which glass.js already polls (SWZ.bus). */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, icon, ui, bus, store } = S;
@@ -28,17 +29,17 @@
 
   const PLEX_MSG = {
     no_token: "Plex is installed, but the panel doesn't have its local token yet. The panel's host scan copies it hourly; run <code>systemctl start swizzin-host</code> to do it now, or set <code>PLEX_TOKEN</code> in swizzin.cfg.",
-    unreachable: "Plex isn't answering on this server right now. Is <code>plexmediaserver</code> running? (App Dashboard shows it.)",
+    unreachable: "Plex isn't answering on this server right now. Is <code>plexmediaserver</code> running? (The Dashboard's Application Control shows it.)",
     unauthorized: "Plex refused the panel's token. It refreshes hourly; run <code>systemctl start swizzin-host</code> to refresh it now.",
     error: "Plex returned an error. The next try is in a few seconds.",
   };
 
-  /* ============================================================ Streaming Dashboard */
-  const st = { el: null, shown: false, data: null, timer: 0, recentOpen: store.get("stream.recent", "0") === "1", libsOpen: false };
-  const q = (sel) => st.el && st.el.querySelector(sel);
+  /* ============================================================ Now playing and Recently added (one /api/streaming) */
+  const st = { el: null, data: null, timer: 0, recentOpen: store.get("stream.recent", "0") === "1", libsOpen: false };
+  const q = (sel) => st.el && st.el.querySelector(sel);       // st.el: the page, so either tab's cards are found
+  const live = () => P.tabNow("streaming") === "now" || P.tabNow("streaming") === "recent";
 
-  function render(el) {
-    st.el = el;
+  function renderNow(el) {
     el.innerHTML = `
       <section class="glass card sd-hero" data-span="12" aria-label="Streaming now">
         <div class="sd-stats">
@@ -57,16 +58,19 @@
         <div class="card-head"><div class="ch-main"><h2 id="sdNow-h"><span class="ch-ico tone-orange">${ico("tv", 16)}</span><span class="ch-title">Now playing</span>${ui.info("Every stream on this server's Plex, refreshed every 5 seconds: who, on what, how (direct play, direct stream or transcode) and how far in.", "Now playing")}</h2><p class="muted ch-sub" id="sdNowSub">Loading…</p></div>
           <div class="card-tools">${ui.stamp(null)}</div></div>
         <div class="sd-streams" id="sdStreams"><div class="ad-skel tall"></div></div>
-      </section>
-      <section class="glass card sd-recent" data-span="12" id="sdRecentCard" aria-labelledby="sdRec-h" hidden>
+      </section>`;
+    q("#sdLibs").addEventListener("click", (e) => { if (e.target.closest("#sdLibBtn")) { st.libsOpen = !st.libsOpen; paintLibs(); } });
+    if (st.data) paint(st.data);
+  }
+  function renderRecent(el) {
+    el.innerHTML = `
+      <section class="glass card sd-recent" data-span="12" id="sdRecentCard" aria-labelledby="sdRec-h">
         <div class="card-head"><div class="ch-main"><h2 id="sdRec-h"><span class="ch-ico tone-violet">${icon("calendar", 16)}</span><span class="ch-title">Recently added</span><span class="sd-count" id="sdRecN"></span></h2><p class="muted ch-sub">Newest first, from every Plex library</p></div>
           <div class="card-tools"><button type="button" class="pill pop-mini" id="sdRecMore" aria-expanded="false" aria-controls="sdRecent">Show all</button></div></div>
-        <div class="sd-strip" id="sdRecent" role="list"></div>
+        <div class="sd-strip" id="sdRecent" role="list"><div class="ad-skel tall"></div></div>
       </section>`;
     q("#sdRecMore").addEventListener("click", () => { st.recentOpen = !st.recentOpen; store.set("stream.recent", st.recentOpen ? "1" : "0"); paintRecent(); });
-    q("#sdLibs").addEventListener("click", (e) => { if (e.target.closest("#sdLibBtn")) { st.libsOpen = !st.libsOpen; paintLibs(); } });
-    bus.on("live", paintGpu);
-    bus.on("refresh", () => { if (st.shown) load(); });
+    if (st.data) paintRecent();
   }
 
   function paintGpu() {
@@ -131,7 +135,7 @@
     if (!np.installed) {
       const others = (d.servers || []).filter((s) => s.id !== "plex");
       sub.textContent = "Plex isn't installed";
-      box.innerHTML = `<div class="sd-empty">${ico("tv", 30)}<b>No Plex on this server</b><p>${others.length ? `The panel shows live streams for Plex. ${others.map((s) => esc(s.name)).join(" and ")} keep${others.length === 1 ? "s" : ""} ${others.length === 1 ? "its" : "their"} API key where the panel can't read it, so open ${others.length === 1 ? "it" : "them"} to see who's watching.` : "Install Plex (App Dashboard › Package Management) to see who's watching here."}</p></div>`;
+      box.innerHTML = `<div class="sd-empty">${ico("tv", 30)}<b>No Plex on this server</b><p>${others.length ? `The panel shows live streams for Plex. ${others.map((s) => esc(s.name)).join(" and ")} keep${others.length === 1 ? "s" : ""} ${others.length === 1 ? "its" : "their"} API key where the panel can't read it, so open ${others.length === 1 ? "it" : "them"} to see who's watching.` : "Install Plex (Dashboard › Application Control › Packages) to see who's watching here."}</p></div>`;
       return;
     }
     if (np.status !== "ok") { sub.textContent = "Plex Media Server"; box.innerHTML = `<div class="sd-empty">${ico("tv", 30)}<b>Can't see Plex's streams</b><p>${PLEX_MSG[np.status] || PLEX_MSG.error}</p></div>`; return; }
@@ -143,12 +147,16 @@
   const ADDED = (t) => (t ? fmt.agoTs(t) : "");
   function paintRecent() {
     const card = q("#sdRecentCard"), d = st.data; if (!card || !d) return;
-    const r = d.recent;
-    card.hidden = !(r && r.ok);
-    if (card.hidden) return;
+    const r = d.recent, np = d.plex || {}, btn = q("#sdRecMore");
+    if (!(r && r.ok)) {
+      q("#sdRecN").textContent = ""; btn.hidden = true;
+      q("#sdRecent").innerHTML = `<div class="sd-empty">${icon("calendar", 30)}<b>${np.installed ? "Can't read Plex's libraries" : "No Plex on this server"}</b><p>${!np.installed
+        ? "Install Plex (Dashboard › Application Control › Packages) to see what's new in your libraries here."
+        : np.status !== "ok" ? PLEX_MSG[np.status] || PLEX_MSG.error : `Plex didn't send its newest items${r && r.error ? ` (${esc(r.error)})` : ""}. The next try is in a minute.`}</p></div>`;
+      return;
+    }
     const items = r.items || [];
     q("#sdRecN").textContent = items.length ? String(items.length) : "";
-    const btn = q("#sdRecMore");
     btn.hidden = items.length <= 8; btn.textContent = st.recentOpen ? "Show fewer" : `Show all ${items.length}`; btn.setAttribute("aria-expanded", String(st.recentOpen));
     const box = q("#sdRecent");
     box.classList.toggle("open", st.recentOpen);
@@ -159,31 +167,31 @@
   function paint(d) {
     st.data = d;
     const s = d.stats || {}, ok = d.plex && d.plex.status === "ok";
-    const set = (id, v) => { const e = q(id); if (e) ui.tween(e, ok ? v : null, (x) => String(Math.round(x))); };
-    set("#sdActive", s.active); set("#sdPlaying", s.playing + (s.buffering || 0)); set("#sdPaused", s.paused); set("#sdTrans", s.transcoding);
-    q("#sdTrans").title = s.hw ? `${s.hw} with the GPU` : "";
-    q("#sdBw").textContent = ok ? kbps(s.bandwidth) : "–";
-    q("#sdLive").classList.toggle("off", !ok);
-    paintChips(d); paintLibs(); paintStreams(d); paintRecent();
-    ui.setStamp(st.el.querySelector(".sd-now .stamp"), d.t);
+    if (q("#sdActive")) {                    // the Now playing tab is drawn
+      const set = (id, v) => { const e = q(id); if (e) ui.tween(e, ok ? v : null, (x) => String(Math.round(x))); };
+      set("#sdActive", s.active); set("#sdPlaying", s.playing + (s.buffering || 0)); set("#sdPaused", s.paused); set("#sdTrans", s.transcoding);
+      q("#sdTrans").title = s.hw ? `${s.hw} with the GPU` : "";
+      q("#sdBw").textContent = ok ? kbps(s.bandwidth) : "–";
+      q("#sdLive").classList.toggle("off", !ok);
+      paintChips(d); paintLibs(); paintStreams(d);
+      ui.setStamp(q(".sd-now .stamp"), d.t);
+    }
+    paintRecent();
     const t = d.libraries && d.libraries.ok ? d.libraries.totals : null;
-    P.setMeta("streaming", (ok ? `Active streams: ${s.active}` : "Plex: not connected") + (t ? ` · Movies: ${fmt.num(t.movies)} · Series: ${fmt.num(t.shows)} · Episodes: ${fmt.num(t.episodes)}` : ""));
+    if (live()) P.setMeta("streaming", (ok ? `Active streams: ${s.active}` : "Plex: not connected") + (t ? ` · Movies: ${fmt.num(t.movies)} · Series: ${fmt.num(t.shows)} · Episodes: ${fmt.num(t.episodes)}` : ""));
     S.nav.badge("streaming", ok ? s.active : 0, `${s.active} watching now`, "");
   }
+  // every 5 seconds on Now playing, every minute on Recently added, not at all on another tab or page
   async function load() {
     clearTimeout(st.timer);
     try { paint(await S.getJSON(S.url("api/streaming"))); }
     catch (e) {
-      if (!st.data) q("#sdStreams").innerHTML = ui.empty("Couldn't load the streams: " + e.message);
+      const box = q("#sdStreams") || q("#sdRecent");
+      if (!st.data && box) box.innerHTML = ui.empty("Couldn't load the streams: " + e.message);
     }
-    if (st.shown) st.timer = setTimeout(load, document.hidden ? 30000 : 5000);
+    if (live()) st.timer = setTimeout(load, P.tabNow("streaming") === "now" ? (document.hidden ? 30000 : 5000) : 60000);
   }
-
-  P.register({
-    id: "streaming", group: "streaming", order: 10, icon: IC.tv, title: "Streaming Dashboard",
-    subtitle: "Who's watching right now, how it's being played, and what's new in your libraries.",
-    render, onShow() { st.shown = true; load(); }, onHide() { st.shown = false; clearTimeout(st.timer); },
-  });
+  const stop = () => clearTimeout(st.timer);
 
   /* ============================================================ Watch history */
   const hs = { el: null, data: null, days: +store.get("hist.days", "7") === 30 ? 30 : 7, q: "", page: 1, per: 25, user: "" };
@@ -211,7 +219,6 @@
     hq("#whSearch").addEventListener("input", (e) => { hs.q = e.target.value.trim().toLowerCase(); hs.page = 1; hPaintList(); });
     hq("#whFoot").addEventListener("click", (e) => { const b = e.target.closest("[data-pg]"); if (b && !b.disabled) { hs.page = +b.dataset.pg; hPaintList(); } });
     hq("#whUsers").addEventListener("click", (e) => { const b = e.target.closest("[data-user]"); if (!b) return; hs.user = hs.user === b.dataset.user ? "" : b.dataset.user; hs.page = 1; hPaint(); });
-    bus.on("refresh", () => { if (P.current() === "watch-history") hLoad(); });
   }
   function hPaint() {
     const d = hs.data; if (!d || !hs.el) return;
@@ -265,12 +272,20 @@
     clearTimeout(hTimer);
     try { hs.data = await S.getJSON(S.url(`api/streaming?history=1&days=${hs.days}`)); hPaint(); }
     catch (e) { if (!hs.data) hq("#whKpis").innerHTML = ui.empty("Couldn't load the history: " + e.message); }
-    if (P.current() === "watch-history") hTimer = setTimeout(hLoad, 60000);
+    if (P.tabNow("streaming") === "history") hTimer = setTimeout(hLoad, 60000);
   }
-  P.register({
-    id: "watch-history", group: "streaming", order: 20, icon: IC.history, title: "Watch history",
-    subtitle: "What was watched on Plex in the last week or month, by whom, and when.",
-    render: hRender, onShow() { hLoad(); }, onHide() { clearTimeout(hTimer); },
-  });
-  P.alias("plex", "streaming");
+
+  /* ============================================================ the page: #/streaming/now | recent | history */
+  P.tab("streaming", { id: "now", title: "Now playing", order: 10, icon: IC.tv, hint: "who's watching on Plex",
+    render: renderNow, onShow: load, onHide: stop });
+  P.tab("streaming", { id: "recent", title: "Recently added", order: 20, icon: "calendar", hint: "what's new in the Plex libraries",
+    render: renderRecent, onShow: load, onHide: stop });
+  P.tab("streaming", { id: "history", title: "Watch history", order: 30, icon: IC.history, hint: "what was watched, by whom, and when",
+    render: hRender, onShow() { hLoad(); }, onHide() { clearTimeout(hTimer); } });
+  const tabs = P.tabbed("streaming", { label: "Streaming", first: "now" });
+  P.register(Object.assign({ id: "streaming", group: "streaming", order: 10, icon: IC.tv, title: "Streaming",
+    subtitle: "Who's watching right now, what's new in your libraries, and what was watched." }, tabs,
+  { render(el) { st.el = el; tabs.render(el); } }));
+  bus.on("live", paintGpu);
+  bus.on("refresh", () => { if (live()) load(); if (P.tabNow("streaming") === "history") hLoad(); });
 })();

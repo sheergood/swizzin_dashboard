@@ -1033,7 +1033,7 @@
   function buildSpecsText() {
     specsText = specsRows.map(([k, t]) => `${k} - ${t === "@speedtest" ? speedPlain(speed && speed.last) : t}`).join("\n");
   }
-  // the test's status and last result; resultOnly: without the button and the note (the Overview card: tests run on Network)
+  // the test's status and last result; resultOnly: without the button and the note (the Dashboard card: tests run on Network)
   function speedHTML(resultOnly) {
     const st = speed, last = st && st.last;
     const where = last && last.server && [last.server.city, last.server.country].filter(Boolean).join(", ");
@@ -1061,7 +1061,7 @@
     }
     return h;
   }
-  // the same status in the Specs popover (with its button) and on the Overview (the result only)
+  // the same status in the Specs popover (with its button) and on the Dashboard (the result only)
   function paintSpeed() {
     bus.emit("speedtest", speed);
     const html = speedHTML(), res = speedHTML(true);
@@ -1082,7 +1082,7 @@
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
-    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "overview"].includes(P.current()))) pollSpeed(30000);
+    else if (speed.cooldown > 0 && ((openPop && openPop.pop.id === "popSpecs") || ["network", "dashboard"].includes(P.current()))) pollSpeed(30000);
   }
   async function runSpeed(btn) {
     btn.disabled = true;
@@ -1128,7 +1128,7 @@
   });
 
   /* ============================================================ data transferred
-     vnStat's totals (/api/traffic, every 5 minutes) for the Overview tiles and Network (bus "traffic") */
+     vnStat's totals (/api/traffic, every 5 minutes) for the Dashboard tiles and Network (bus "traffic") */
   async function loadTraffic() { bus.emit("traffic", await getJSON(S.api.traffic)); }
   const HOUR = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
 
@@ -1150,7 +1150,8 @@
   const page = { get cur() { return P.current(); } };
   const go = (id, opt) => S.go(id, opt);
   const onSection = (id, fn) => P.onShow(id, fn);
-  const secName = (id) => P.title(id);
+  // a page's name for links; "services" (an app is down) lands on the Dashboard's Applications tab: say so
+  const secName = (id) => { const t = P.target(id); return t && t.id === "dashboard" && t.arg === "applications" ? "Applications" : P.title(id); };
   bus.on("page", () => { closePop(); hideTip(); });
 
   function sideDots() {
@@ -1193,61 +1194,6 @@
       procSort = b.dataset.psort; document.querySelectorAll("[data-psort]").forEach((x) => x.setAttribute("aria-selected", String(x === b))); renderProcs();
     }));
     $("procSearch").addEventListener("input", renderProcs);
-  }
-
-  /* ============================================================ Plex: now playing */
-  let plexVisible = true, plexInstalled = null;
-  const kbps = (k) => (k == null ? "–" : k >= 1000 ? (k / 1000).toFixed(k >= 10000 ? 0 : 1) + " Mbps" : Math.round(k) + " kbps");
-  const mediaTime = (ms) => { if (ms == null) return "–"; const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
-    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
-  const PLEX_MSG = {
-    no_token: "Plex is installed, but the panel doesn't have its local token yet. The panel's host scan copies it hourly; run <code>systemctl start swizzin-host</code> to do it now, or set <code>PLEX_TOKEN</code> in swizzin.cfg.",
-    unreachable: "Plex isn't answering on this server right now (is <code>plexmediaserver</code> running?).",
-    unauthorized: "Plex refused the panel's token. It refreshes hourly; run <code>systemctl start swizzin-host</code> to refresh it now.",
-    error: "Plex returned an error. Try again in a moment.",
-  };
-  function renderPlex(d) {
-    const card = $("plexCard");
-    plexInstalled = !!d.installed; card.hidden = !d.installed;
-    if (!d.installed) return;
-    if (d.status !== "ok") {
-      $("plexNote").textContent = "Plex Media Server"; $("plexStats").innerHTML = "";
-      $("plexList").innerHTML = `<div class="empty">${PLEX_MSG[d.status] || PLEX_MSG.error}</div>`; return;
-    }
-    $("plexNote").textContent = d.count ? `${d.count} stream${d.count > 1 ? "s" : ""} · refreshes every 5 s` : "Nothing playing right now";
-    $("plexStats").innerHTML = [["Streams", d.count], ["Transcoding", d.transcodes + (d.hw_transcodes ? ` <small>(${d.hw_transcodes} HW)</small>` : "")], ["Bandwidth", kbps(d.bandwidth)]]
-      .map(([k, v]) => `<div class="metric"><small>${k}</small><b>${v}</b></div>`).join("");
-    $("plexList").innerHTML = d.sessions.length ? d.sessions.map((x) => {
-      const dec = x.decision === "transcode" ? "warn" : x.decision === "direct stream" ? "info" : "good";
-      const decText = x.decision === "transcode" ? `Transcode${x.hw ? " (HW)" : ""}` : x.decision === "direct stream" ? "Direct stream" : "Direct play";
-      const why = x.reasons && x.reasons.length ? x.reasons.join(" · ") : "";
-      const icon = x.type === "track" ? "♪" : x.type === "episode" ? "▤" : "▶";
-      return `<div class="np ${x.state}">
-        <div class="np-ico" aria-hidden="true">${icon}</div>
-        <div class="np-main">
-          <div class="np-title"><b title="${esc(x.title)}">${esc(x.title)}</b>${x.subtitle ? `<span>${esc(x.subtitle)}</span>` : ""}</div>
-          <div class="np-who"><span class="np-user">${esc(x.user)}</span> on ${esc(x.device || x.product || "a device")}${x.product && x.device && x.product !== x.device ? ` <small>${esc(x.product)}</small>` : ""}
-            <span class="np-loc ${x.location === "LAN" ? "lan" : "wan"}">${x.location}${x.relayed ? " · relay" : ""}</span>
-            ${x.state !== "playing" ? `<span class="np-state">${esc(x.state)}</span>` : ""}</div>
-          <div class="np-prog"><span class="bar"><i style="width:${x.progress || 0}%"></i></span><small>${mediaTime(x.offset)} / ${mediaTime(x.duration)}</small></div>
-        </div>
-        <div class="np-side">
-          <span class="np-dec ${dec}" title="${esc(why)}">${decText}</span>
-          <small>${esc([x.quality && (x.out_quality && x.out_quality !== x.quality ? `${x.quality} → ${x.out_quality}` : x.quality), kbps(x.bandwidth)].filter(Boolean).join(" · "))}</small>
-          ${why ? `<small class="np-why">${esc(why)}${x.throttled ? " · throttled" : x.speed ? ` · ${x.speed.toFixed(1)}×` : ""}</small>` : ""}
-        </div>
-      </div>`;
-    }).join("") : `<div class="empty">Nobody is watching right now.</div>`;
-  }
-  async function loadPlex() {
-    if (plexInstalled === false && !loadPlex.recheck) return;      // not installed: re-checked once a minute
-    if (plexInstalled && (!plexVisible || document.hidden)) return;
-    loadPlex.recheck = false;
-    renderPlex(await getJSON(S.api.plex));
-  }
-  if (S.admin) {
-    new IntersectionObserver((ents) => { plexVisible = ents.some((e) => e.isIntersecting); }).observe($("plexCard"));
-    setInterval(() => { loadPlex.recheck = true; }, 60000);
   }
 
   /* ============================================================ apps */
@@ -1294,25 +1240,6 @@
     $("svcSummary").textContent = (tracked.length ? `${up} of ${tracked.length} services running · ${apps.length} installed` : `${apps.length} installed`)
       + ($("svcSummary").dataset.upd || "");
     if (S.admin && updReady) paintUpdates();
-    renderGlance();
-  }
-
-  /* Overview: every app as a small chip with its state; a click opens the app */
-  const GL_WORD = { on: "Running", down: "Down", off: "Stopped", web: "Web app", "": "Checking" };
-  function renderGlance() {
-    const box = $("glance"); if (!box) return;
-    let up = 0, down = 0, tracked = 0;
-    const html = apps.map((a) => {
-      const st = statusMap[a.name];
-      const cls = !st ? (a.systemd ? "" : "web") : st.active ? "on" : st.enabled ? "down" : "off";
-      if (st) { tracked++; up += st.active ? 1 : 0; down += cls === "down" ? 1 : 0; }
-      const word = GL_WORD[cls], attrs = a.url ? `href="${esc(a.url)}" target="_blank" rel="noopener"` : "";
-      const tag = a.url ? "a" : "span";
-      return `<${tag} class="gl ${cls}" ${attrs} title="${esc(a.pretty_name)}: ${word}${cls === "down" ? " (enabled at boot, but not running)" : ""}">`
-        + `${iconHTML("app-icon gl-ico", a)}<span class="gl-name">${esc(a.pretty_name)}</span><span class="gl-st ${cls}">${word}</span></${tag}>`;
-    }).join("") || `<div class="empty">No apps installed yet</div>`;
-    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
-    $("glanceNote").textContent = tracked ? `${up} of ${tracked} services running${down ? ` · ${down} down` : ""} · ${apps.length} installed` : `${apps.length} installed`;
   }
 
   async function loadStatus() {
@@ -1810,7 +1737,7 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) loadUpdates(); });
   }
 
-  /* ============================================================ server health (Overview)
+  /* ============================================================ server health (Dashboard)
      The score, the areas and the list come from /api/health (core/health.py has the rules); this draws them.
      Every state has a word as well as a colour. */
   const H_STATE = { ok: ["good", "OK"], warn: ["warn", "Watch"], crit: ["crit", "Problem"], unknown: ["", "No data"] };
@@ -1861,7 +1788,7 @@
     }).join("") : `<li class="at-none"><span class="at-ok" aria-hidden="true">✓</span><span>Everything the panel checks looks fine: drives, arrays, space, temperatures, memory, services and its data sources.</span></li>`;
     if (list.dataset.sig !== html) { list.dataset.sig = html; list.innerHTML = html; }
     renderSources(h.sources || []);
-    S.nav.badge("overview", n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
+    S.nav.badge("dashboard", n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
   }
   const SRC_WORD = { ok: "", warn: "late", crit: "stopped", unknown: "no data yet" };
   function renderSources(list) {
@@ -1931,11 +1858,10 @@
     $("refreshBtn").addEventListener("click", refreshAll);
     $("diagBtn").addEventListener("click", copyDiag);
     onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
-    onSection("services", () => requestAnimationFrame(fitUpdRows));
     onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
     onSection("diagnostics", () => { if (!specsData) loadSpecs(); renderInventory(); });
     S.renderInventory = renderInventory;
-    onSection("overview", () => loadSpeed());
+    onSection("dashboard", () => loadSpeed());
     S.refresh = refreshAll; S.copyDiag = copyDiag; S.copyText = copyText;
   }
 
@@ -2054,53 +1980,9 @@
     } catch (_) { /* quota not installed */ }
   }
 
-  /* ============================================================ media queue (Sonarr / Radarr) */
-  const APPNAME = { sonarr: "Sonarr", radarr: "Radarr" };
-  const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "long" });
-  const HM = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-  function dayLabel(d) {
-    const a = new Date(); a.setHours(0, 0, 0, 0);
-    const b = new Date(d); b.setHours(0, 0, 0, 0);
-    const n = Math.round((b - a) / 86400000);
-    return n <= 0 ? "Today" : n === 1 ? "Tomorrow" : WEEKDAY.format(d);
-  }
-  function etaText(q) {
-    if (!q.eta) return "";
-    const s = (new Date(q.eta) - Date.now()) / 1000;
-    return s > 0 ? `${dur(s)} left` : "";
-  }
-  async function loadMedia() {
-    const d = await getJSON(S.api.media), card = $("mediaCard");
-    bus.emit("media", d);
-    if (!d.available) { card.hidden = true; return; }
-    card.hidden = false;
-    const bad = d.apps.filter((a) => !a.ok);
-    $("mediaNote").textContent = d.apps.map((a) => APPNAME[a.name] || a.name).join(" and ") +
-      (bad.length ? ` · ${bad.map((a) => `${APPNAME[a.name]} ${a.error}`).join(", ")}` : " · updates every minute");
-    $("mediaLinks").innerHTML = d.apps.map((a) => {
-      const p = (S.apps || []).find((x) => x.name === a.name);
-      return p && p.url ? `<a class="pill pop-mini" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(APPNAME[a.name])}</a>` : "";
-    }).join("");
-    $("mqCount").textContent = d.queue.length ? String(d.queue.length) : "";
-    $("mediaQueue").innerHTML = d.queue.length ? d.queue.slice(0, 8).map((q) => `
-      <div class="mq-row${q.warn ? " warn" : ""}" title="${esc(q.client ? "Download client: " + q.client : "")}">
-        <div class="mq-top"><span class="mq-title">${esc(q.title)}${q.sub ? ` <small>${esc(q.sub)}</small>` : ""}</span>
-          <span class="mq-pct">${q.pct == null ? esc(q.state || "queued") : q.pct.toFixed(0) + "%"}</span></div>
-        <div class="mq-bar"><i style="width:${q.pct == null ? 0 : Math.max(1, q.pct)}%"></i></div>
-        <div class="mq-meta"><span>${esc(APPNAME[q.app])}${q.state && q.pct != null ? " · " + esc(q.state) : ""}${q.warn ? " · needs attention" : ""}</span>
-          <span>${q.left > 0 ? esc(bytes(q.left, 1)) + " to go" : ""}${etaText(q) ? " · " + esc(etaText(q)) : ""}</span></div>
-      </div>`).join("") : `<div class="empty">Nothing downloading</div>`;
-    $("mcTitle").textContent = `Coming up · next ${d.days} days`;
-    $("mcCount").textContent = d.upcoming.length ? String(d.upcoming.length) : "";
-    let last = "";
-    $("mediaCal").innerHTML = d.upcoming.length ? d.upcoming.slice(0, 12).map((u) => {
-      const t = new Date(u.when), lab = dayLabel(t), head = lab !== last ? `<div class="mc-day">${esc(lab)}</div>` : "";
-      last = lab;
-      return `${head}<div class="mc-row"><span class="mc-time">${u.app === "sonarr" ? esc(HM.format(t)) : ""}</span>
-        <span class="mc-title">${esc(u.title)}${u.sub ? ` <small>${esc(u.sub)}</small>` : ""}</span>
-        <span class="mc-st ${u.has_file ? "got" : ""}">${u.has_file ? "Downloaded" : esc(APPNAME[u.app])}</span></div>`;
-    }).join("") : `<div class="empty">Nothing scheduled this week</div>`;
-  }
+  /* ============================================================ media queue (Sonarr / Radarr)
+     The Dashboard's Downloads tab (page-apps.js) draws it from the bus. */
+  async function loadMedia() { bus.emit("media", await getJSON(S.api.media)); }
 
   /* ============================================================ app uptime (24 h) */
   let uptimeData = null;
@@ -2179,8 +2061,6 @@
     every(30000, loadHealth);
     setTimeout(() => { if (!specsData) loadSpecs(); }, 1500);   // the inventory, the speed test's port speed, diagnostics
     if (S.api.updates) loadUpdates();
-    loadPlex.recheck = true;
-    every(5000, loadPlex);
     setInterval(() => { tickClock(); liveState(); }, 1000);
   }
 })();
