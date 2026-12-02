@@ -3,6 +3,46 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-42] — Dec 2 2026
+
+### Changed
+- **One Dashboard.** The Overview and the App Dashboard are now one home page, **Dashboard**, and the menu
+  starts with it. Top to bottom:
+  - the time / IP / weather bar;
+  - the **CPU and memory** gauges (from the App Dashboard) beside the Disk, Swap, Today and This month figures. The
+    gauges take the place of the Overview's CPU and Memory figures;
+  - Server health and Needs attention;
+  - Network live and the last speed test;
+  - **Application Control**, with three tabs: **Applications** (every app with its filters, search, sorting, pages,
+    details, start / stop / restart, version and update, address, CPU and memory, and its last 24 hours),
+    **Downloads** (what was the Media queue page: Sonarr and Radarr's queues and what's coming up; the tab shows
+    how many are in the queue) and **Packages** (what was Package Management);
+  - **App uptime**.
+- **Removed from the Dashboard:** *Applications at a glance* (Application Control lists the same apps) and *Plex now
+  playing* (Streaming shows it in full). The App Dashboard's Downloads and Storage cards are gone too: the Downloads
+  tab has the queue, and the Storage page has the disks and quotas.
+- **Streaming** is one page with three tabs: **Now playing** (the active streams, the stats strip, the GPU and the
+  media servers), **Recently added** and **Watch history** (what was its own page). Tabs are in the address:
+  `#/streaming/now`, `#/streaming/recent`, `#/streaming/history`.
+- The menu: **Dashboard**, then the System Dashboard (CPU & Memory, Storage, Hardware, Network, Fail2Ban, Updates,
+  Users, Diagnostics), then **Streaming**. The App Dashboard group is gone.
+- On a shared server, the other users' Dashboard shows their apps and, with quotas, their disk, as before; their
+  separate Apps and Storage pages became that one page.
+- **Old links still work:** `#/overview` opens the Dashboard; `#/apps`, `#/applications` and `#/services`
+  Application Control's Applications tab; `#/packages` its Packages tab; `#/media` its Downloads tab;
+  `#/plex` Streaming's Now playing; `#/watch-history` Streaming's Watch history. `#/dashboard/stopped` (or
+  `running`, `updates`) opens Applications with that filter. Needs attention's link for an app that isn't running
+  now reads *Applications →* and opens that tab.
+- The Downloads tab's small print (client, time left, air times) is easier to read: it was too faint.
+
+### For developers
+- page-overview.js is page-dashboard.js (page id `dashboard`; `overview` is an alias). page-apps.js now draws only
+  the Application Control card and hands it to the Dashboard as `SWZ.appControl`; the Media queue renderer moved
+  there from glass.js, which only loads `/api/media` and emits `media`. The Plex card, the glance card and their
+  code and styles were removed (`/api/plex` stays for anything else that reads it).
+- Menu groups: `home` (Dashboard), `system`, `streaming`; a group with `flat: true` shows its pages without a heading.
+- page-streaming.js registers one tabbed page (`P.tab` / `P.tabbed`) instead of two pages.
+
 ## [sheergood-41] — Dec 2 2026
 
 ### Changed

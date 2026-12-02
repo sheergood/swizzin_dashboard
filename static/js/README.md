@@ -11,7 +11,7 @@ the others only through `window.SWZ`.
 | `core.js` | shared helpers, the page registry, the event bus, the confirm dialog |
 | `chart.js` | `SWZ.TimeChart` (SVG time-series chart), `SWZ.MetricPanel` (card + telemetry toolbar) and `SWZ.telemetry` (the standard history panels) |
 | `shell.js` | navigation (icon rail + grouped menus), router, page header, Alerts bell, theme switch |
-| `pages.js` | registers the pages without a script of their own (Updates; Apps and Storage for a shared server's users) and the old addresses (aliases) |
+| `pages.js` | registers the pages without a script of their own (Updates) and the old addresses (aliases) |
 | `page-*.js` | **one file per page**, linked automatically (see below) |
 | `sky.js`, `wxicons.js`, `glass.js` | the sky theme, weather icons, and the template's cards |
 
@@ -31,7 +31,7 @@ The shell boots on `DOMContentLoaded`, after every script has registered its pag
   let timer;
   S.pages.register({
     id: "fail2ban-detail",                      // the address: #/fail2ban-detail ; /[a-z][a-z0-9-]*/
-    group: "system",                            // "apps" | "system" | "streaming" (or SWZ.pages.group({...}))
+    group: "system",                            // "home" | "system" | "streaming" (or SWZ.pages.group({...}))
     order: 75,                                  // position in its group (see pages.js for the current numbers)
     icon: "shield",                             // a name from SWZ.ICONS (core.js) or raw <path> markup
     title: "Fail2Ban Protection",
@@ -49,19 +49,20 @@ The shell boots on `DOMContentLoaded`, after every script has registered its pag
 })();
 ```
 
-The menu, Ctrl+K "Go to" entries and the header come from the registry. A group with no page isn't shown.
+The menu, Ctrl+K "Go to" entries and the header come from the registry. A group with no page isn't shown; a group
+registered with `flat: true` (`home`: the Dashboard, `streaming`) lists its pages without a heading.
 Old addresses can be kept working with `SWZ.pages.alias("old", "new")`, also at a tab or section of the new
 page: `alias("netperf", "network/speed")`; whatever followed the old address is passed on (`#/logs/x` opens
 `#/diagnostics/logs/x`). `SWZ.go(id, {arg, target})` opens a page from code (`id` may be `"page/detail"` or an
 old address); links are plain `<a href="#/id">` or `<a href="#/id/detail">` (the detail is `onShow`'s `arg`).
 
-Cards already in index.html show on the pages listed in their `data-section="overview network"`. A page
+Cards already in index.html show on the pages listed in their `data-section="dashboard network"`. A page
 module may also put its container where it wants with `<div data-page-slot="<id>"></div>` in the template
-(Overview, CPU & Memory, Storage and Hardware do), otherwise it goes after the template's cards. A module card
+(Dashboard, CPU & Memory, Storage and Hardware do), otherwise it goes after the template's cards. A module card
 that must sit between template cards can be inserted into `#grid` with its own `data-section` in `render`
-(Overview's Network live, Storage's Disk I/O).
+(the Dashboard's Network live, last speed test and Application Control; Storage's Disk I/O).
 
-**Tabbed pages** (Network, Diagnostics): each tab can live in its own module.
+**Tabbed pages** (Network, Diagnostics, Streaming): each tab can live in its own module.
 
 ```js
 P.tab("network", { id: "speed", title: "Speed tests", order: 20, icon: "speed",
@@ -74,8 +75,13 @@ P.register(Object.assign({ id: "network", group: "system", order: 60, icon: "net
 `P.tabNow("network")` is the open tab while the page is shown: check it before `P.setMeta`. A Ctrl+K jump to a
 card on a closed tab opens the tab first.
 
-The System Dashboard is Overview, CPU & Memory, Storage, Hardware, Network (Traffic, Speed tests), Fail2Ban,
-Updates, Users, Diagnostics (Report, Inventory, Data sources, Logs). Each card is on one page only.
+The menu is the **Dashboard** (status bar, CPU and memory gauges and figures, health, network, Application Control
+with its Applications / Downloads / Packages tabs, App uptime), the **System Dashboard** (CPU & Memory, Storage,
+Hardware, Network (Traffic, Speed tests), Fail2Ban, Updates, Users, Diagnostics (Report, Inventory, Data sources,
+Logs)) and **Streaming** (Now playing, Recently added, Watch history). Each card is on one page only.
+
+Application Control's tabs are inside its card (page-apps.js, `SWZ.appControl`), not page tabs: the Dashboard
+passes its address on (`#/dashboard/downloads`, or a filter: `#/dashboard/stopped`) and the card scrolls into view.
 
 ## Shared helpers (`window.SWZ`)
 
