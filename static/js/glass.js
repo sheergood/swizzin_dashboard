@@ -1,10 +1,7 @@
-/* swizzin glass dashboard — the cards in templates/index.html (vanilla JS, no dependencies).
-   Navigation, routing and the page registry live in core.js / shell.js; pages built since then live in
-   their own static/js/page-*.js. This file announces what it loads on SWZ.bus ("live", "system", "storage",
-   "traffic", "health", "speedtest", "status", "updates") so those pages don't poll the same endpoints. */
+/* swizzin glass dashboard — vanilla JS, no dependencies */
 (() => {
   "use strict";
-  const S = window.SWZ, P = S.pages, bus = S.bus;
+  const S = window.SWZ;
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -21,6 +18,7 @@
       im.replaceWith(chip);
     }
   }, true);  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const HISTORY = 90;           // points kept (90 × 2 s = 3 min)
   const LIVE_MS = 2000;
 
   /* ------------------------------------------------------------ formatting */
@@ -32,6 +30,7 @@
     return (i === 0 ? n.toFixed(0) : n.toFixed(n >= 100 ? 0 : dp)) + " " + UNITS[i];
   }
   const rate = (n) => (n == null ? "–" : bytes(n) + "/s");
+  const mbps = (n) => (n == null ? "–" : ((n * 8) / 1e6).toFixed(n * 8 >= 1e9 ? 0 : 1) + " Mbps");
   function dur(sec) {
     sec = Math.floor(sec); const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
     return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
@@ -66,6 +65,9 @@
   }
   const hideTip = () => { tip.hidden = true; };
 
+  // fail2ban jails swizzin sets up, in plain words (any other jail keeps its own name)
+  const JAILS = { sshd: "SSH", "swizzin-panel": "panel login", "swizzin-nginx-auth": "app login", "swizzin-filebrowser": "file login", "swizzin-scan": "scanner" };
+  const jailName = (n) => JAILS[n] || n;
 
   let toastTimer;
   function toast(msg) {
@@ -73,27 +75,101 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), 2600);
   }
 
-  /* ------------------------------------------------------------ motion
-     Everything that moves stops for "reduce motion" (the system setting) and for the menu's Ambient motion
-     switch (html[data-motion="off"]); CSS handles its own animations, this is for the ones made in script. */
-  const reduceQ = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-  const calm = () => document.documentElement.dataset.motion === "off" || reduceQ.matches;
-  // a number that counts to its new value (600 ms, easing out) instead of jumping
-  function tween(el, to, fmt) {
-    if (!el) return;
-    fmt = fmt || ((v) => String(Math.round(v)));
-    const from = parseFloat(el.dataset.v);
-    if (el._tw) cancelAnimationFrame(el._tw);
-    if (to == null || isNaN(to)) { el.dataset.v = ""; el.textContent = "–"; return; }
-    el.dataset.v = to;
-    if (calm() || isNaN(from) || from === to || document.hidden) { el.textContent = fmt(to); return; }
-    const t0 = performance.now();
-    const step = (t) => {
-      const k = Math.min(1, (t - t0) / 600), e = 1 - Math.pow(1 - k, 3);
-      el.textContent = fmt(from + (to - from) * e);
-      el._tw = k < 1 ? requestAnimationFrame(step) : 0;
-    };
-    el._tw = requestAnimationFrame(step);
+  /* ------------------------------------------------------------ chart */
+  class LineChart {
+    constructor(el, opts) {
+      this.el = el; this.o = opts; this.data = opts.series.map(() => []);
+      this.c = document.createElement("canvas"); el.appendChild(this.c);
+      this.ctx = this.c.getContext("2d"); this.hover = null;
+      new ResizeObserver(() => this.resize()).observe(el);
+      el.addEventListener("pointermove", (e) => this.onMove(e));
+      el.addEventListener("pointerleave", () => { this.hover = null; hideTip(); this.draw(); });
+      this.resize();
+    }
+    push(values) {
+      values.forEach((v, i) => { const d = this.data[i]; d.push(v); if (d.length > HISTORY) d.shift(); });
+      this.draw();
+      if (this.hover != null) this.tooltipAt(this.hover.i, this.hover.x, this.hover.y);
+    }
+    resize() {
+      const dpr = devicePixelRatio || 1, z = zoom(), r = this.el.getBoundingClientRect();
+      this.w = r.width / z; this.h = r.height / z;            // drawing units = layout px (match the page's text size)
+      this.c.width = Math.round(r.width * dpr); this.c.height = Math.round(r.height * dpr);
+      this.ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0); this.draw();
+    }
+    max() {
+      if (this.o.max) return this.o.max;
+      let m = 0; this.data.forEach((d) => d.forEach((v) => { if (v > m) m = v; }));
+      if (m <= 0) return 1;
+      const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));   // nice ceiling in binary units
+      const steps = [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000];   // divide cleanly into 4
+      for (const s of steps) if (s * p >= m * 1.1) return s * p;
+      return m * 1.2;
+    }
+    geom() { return { l: this.o.axisW || 48, r: 8, t: 10, b: 20 }; }
+    draw() {
+      const { ctx, w, h } = this; if (!w) return;
+      const g = this.geom(), pw = w - g.l - g.r, ph = h - g.t - g.b, max = this.max();
+      ctx.clearRect(0, 0, w, h);
+      // recessive grid + axis labels (text in text inks)
+      ctx.font = "11px " + css("--sans"); ctx.textBaseline = "middle"; ctx.textAlign = "right";
+      for (let k = 0; k <= 4; k++) {
+        const y = g.t + ph - (ph * k) / 4;
+        ctx.strokeStyle = k === 0 ? css("--grid-strong") : css("--grid");
+        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(g.l, Math.round(y) + .5); ctx.lineTo(w - g.r, Math.round(y) + .5); ctx.stroke();
+        ctx.fillStyle = css("--ink-3"); ctx.fillText(this.o.fmtAxis((max * k) / 4), g.l - 8, y);
+      }
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      ctx.fillText("3 min ago", g.l, h - 4); ctx.textAlign = "right"; ctx.fillText("now", w - g.r, h - 4);
+      const X = (i) => g.l + (pw * i) / (HISTORY - 1);
+      const Y = (v) => g.t + ph - (Math.min(v, max) / max) * ph;
+      this.data.forEach((d, si) => {
+        if (d.length < 2) return;
+        const off = HISTORY - d.length, color = this.o.series[si].color();
+        const path = new Path2D();
+        d.forEach((v, i) => (i ? path.lineTo(X(i + off), Y(v ?? 0)) : path.moveTo(X(i + off), Y(v ?? 0))));
+        if (this.o.fill) {
+          const area = new Path2D(path); area.lineTo(X(HISTORY - 1), g.t + ph); area.lineTo(X(off), g.t + ph); area.closePath();
+          const grad = ctx.createLinearGradient(0, g.t, 0, g.t + ph);
+          grad.addColorStop(0, color + (this.data.length > 1 ? "33" : "55")); grad.addColorStop(1, color + "00");
+          ctx.fillStyle = grad; ctx.fill(area);
+        }
+        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
+        ctx.shadowColor = color + "99"; ctx.shadowBlur = 8; ctx.stroke(path); ctx.shadowBlur = 0;
+        // end marker with surface ring
+        const lx = X(HISTORY - 1), ly = Y(d[d.length - 1] ?? 0);
+        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
+      });
+      if (this.hover != null) {
+        const x = X(this.hover.i);
+        ctx.strokeStyle = css("--cursor"); ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, g.t); ctx.lineTo(Math.round(x) + .5, g.t + ph); ctx.stroke();
+        this.data.forEach((d, si) => {
+          const v = d[this.hover.i - (HISTORY - d.length)]; if (v == null) return;
+          ctx.beginPath(); ctx.arc(x, Y(v), 4.5, 0, Math.PI * 2); ctx.fillStyle = this.o.series[si].color(); ctx.fill();
+          ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
+        });
+      }
+    }
+    onMove(e) {
+      const z = zoom(), r = this.el.getBoundingClientRect(), g = this.geom();
+      const pw = r.width / z - g.l - g.r;
+      let i = Math.round((((e.clientX - r.left) / z - g.l) / pw) * (HISTORY - 1));
+      const len = Math.max(...this.data.map((d) => d.length));
+      i = Math.max(HISTORY - len, Math.min(HISTORY - 1, i));
+      if (!len) return;
+      this.hover = { i, x: e.clientX, y: e.clientY }; this.draw(); this.tooltipAt(i, e.clientX, e.clientY);
+    }
+    tooltipAt(i, x, y) {
+      const ago = (HISTORY - 1 - i) * (LIVE_MS / 1000);
+      let html = `<div class="t-title">${ago ? ago + " s ago" : "now"}</div>`;
+      this.data.forEach((d, si) => {
+        const v = d[i - (HISTORY - d.length)], s = this.o.series[si];
+        html += `<div class="t-row"><span><i class="dot" style="background:${s.color()}"></i>${s.name}</span><b>${this.o.fmtTip(v)}</b></div>`;
+      });
+      showTip(html, x, y);
+    }
   }
 
   /* ------------------------------------------------------------ ring */
@@ -162,16 +238,29 @@
   });
 
   /* ============================================================ ADMIN: system + live */
-  let sys = null, threads = 1, drivesCache = [], lastLive = null, hostName = "";
+  let sys = null, threads = 1, drivesCache = [], lastLive = null;
+  const cpuChart = S.admin ? new LineChart($("cpuChart"), {
+    max: 100, fill: true,
+    series: [{ name: "CPU", color: () => css("--s1") }],
+    fmtAxis: (v) => v.toFixed(0) + "%", fmtTip: (v) => pct(v, 1),
+  }) : null;
+  const netChart = S.admin ? new LineChart($("netChart"), {
+    fill: true, axisW: 72,
+    series: [{ name: "Download", color: () => css("--s1") }, { name: "Upload", color: () => css("--s2") }],
+    fmtAxis: (v) => (v ? bytes(v, 0) + "/s" : "0"), fmtTip: (v) => (v == null ? "–" : `${rate(v)} · ${mbps(v)}`),
+  }) : null;
 
   async function loadSystem() {
     sys = await getJSON(S.api.system);
     threads = sys.cpu_threads || 1;
     $("host").textContent = sys.hostname;
     if ($("sysline")) $("sysline").textContent = `${sys.os} · ${sys.kernel}`;   // non-admin header
-    hostName = sys.hostname; bus.emit("system", sys);
-    renderInventory();
+    document.title = `${sys.hostname} · swizzin`;
+    $("cpuModel").textContent = `${sys.cpu_model} · ${sys.cpu_cores} cores / ${sys.cpu_threads} threads${sys.cpu_max_mhz ? " · up to " + (sys.cpu_max_mhz / 1000).toFixed(2) + " GHz" : ""}`;
     $("loadThreads").textContent = `${threads} threads`;
+    const link = sys.link_speed && sys.link_speed > 0 ? (sys.link_speed >= 1000 ? sys.link_speed / 1000 + " Gbit" : sys.link_speed + " Mbit") : "–";
+    $("netLink").textContent = `link ${link}`;
+    $("netCc").textContent = [sys.tcp_cc, sys.qdisc].filter(Boolean).join(" · ") || "–";
   }
 
   let liveAt = 0;
@@ -180,15 +269,14 @@
     // start them again rather than drawing minutes of history as seconds
     const now = Date.now();
     if (liveAt && now - liveAt > LIVE_MS * 4) {
+      [cpuChart, netChart].forEach((ch) => { if (ch) ch.data = ch.data.map(() => []); });
       coreHist.length = 0; Object.keys(diskHist).forEach((k) => delete diskHist[k]);
     }
     liveAt = now;
     lastLive = d;
-    bus.emit("live", d);
-    liveState();
     const c = d.cpu;
     // CPU tile
-    tween($("cpuPct"), c.total);
+    $("cpuPct").textContent = c.total == null ? "–" : Math.round(c.total);
     setRing("cpuArc", c.total, lvl(c.total, 75, 92));
     $("cpuFreq").textContent = c.freq_avg ? `${(c.freq_avg / 1000).toFixed(2)} GHz avg` : "– GHz";
     $("cpuIowait").textContent = `iowait ${pct(c.iowait, 1)}`;
@@ -196,15 +284,29 @@
     tb.className = "badge " + tl; tb.textContent = c.temp != null ? `${Math.round(c.temp)}°C · ${LVL_TEXT[tl]}` : "";
     // memory tile
     const m = d.mem, mp = m.total ? (m.used / m.total) * 100 : 0;
-    tween($("memPct"), mp); setRing("memArc", mp, lvl(mp, 85, 95));
+    $("memPct").textContent = Math.round(mp); setRing("memArc", mp, lvl(mp, 85, 95));
     $("memTotal").textContent = bytes(m.total, 0);
     $("memUsed").textContent = `${bytes(m.used)} used`;
     $("swapUsed").textContent = m.swap_total ? `swap ${bytes(m.swap_used)}` : "no swap";
+    // network tile
+    const ifc = d.net.ifaces[d.net.iface] || Object.values(d.net.ifaces)[0] || {};
+    $("netRx").textContent = rate(ifc.rx); $("netTx").textContent = rate(ifc.tx);
+    $("netIface").textContent = d.net.iface || ""; $("netIface2").textContent = d.net.iface || "–";
+    $("netTotals").innerHTML = [
+      ["Down now", mbps(ifc.rx)], ["Up now", mbps(ifc.tx)],
+      ["Received since boot", bytes(ifc.rx_total)], ["Sent since boot", bytes(ifc.tx_total)],
+      ["Ratio (up / down)", ifc.rx_total ? (ifc.tx_total / ifc.rx_total).toFixed(2) : "–"], ["Uptime", dur(d.uptime)],
+    ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
     // load tile
     $("load1").textContent = d.load[0].toFixed(2); $("load5").textContent = d.load[1].toFixed(2); $("load15").textContent = d.load[2].toFixed(2);
     $("loadPct").textContent = `${Math.round((d.load[0] / threads) * 100)}% of capacity`;
     $("uptime").textContent = `up ${dur(d.uptime)}`;
-    // per-core load (the CPU tile above has the package temperature, the clock and iowait)
+    // cpu card stats + cores
+    $("cpuStats").innerHTML = [
+      [c.temp != null ? Math.round(c.temp) + "°C" : "–", "package"],
+      [c.freq_max ? (c.freq_max / 1000).toFixed(2) + " GHz" : "–", "fastest core"],
+      [pct(c.iowait, 1), "iowait"],
+    ].map(([v, k]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join("");
     const coresEl = $("cores");
     if (coresEl.children.length !== c.cores.length) {
       coresEl.innerHTML = c.cores.map((_, i) => `<div class="core" data-i="${i}"><span class="core-id">C${i}<span class="core-t"></span></span><b class="core-v">–</b><svg class="core-g" viewBox="0 0 ${CORE_HIST - 1} 100" preserveAspectRatio="none" aria-hidden="true"><path class="core-a"/><path class="core-l"/></svg></div>`).join("");
@@ -230,20 +332,13 @@
       }
       el.classList.toggle("hot", v >= 90); el.classList.toggle("busy", v >= 60 && v < 90);
     });
-    $("coreNote").textContent = `Each processor thread, last 2 minutes${c.core_temps.length ? ` · core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : ""}`;
+    $("coreTempsLine").textContent = c.core_temps.length ? `core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : "";
+    cpuChart.push([c.total]);
+    netChart.push([ifc.rx, ifc.tx]);
     renderGpus(d.gpus);
+    renderMem(m);
     renderSensors(d.sensors, c.temp);
     renderDriveIO(d.disk_io, true);
-  }
-
-  // the Live mark in the top bar: pulses while numbers arrive, says so when they stop
-  function liveState() {
-    const el = $("live"); if (!el) return;
-    const stale = !liveAt || Date.now() - liveAt > LIVE_MS * 4;
-    el.classList.toggle("stale", stale);
-    $("liveTxt").textContent = stale ? (liveAt ? "Paused" : "Connecting") : "Live";
-    el.title = stale ? (liveAt ? `No new numbers since ${new Date(liveAt).toLocaleTimeString()}` : "Waiting for the first numbers")
-      : "The numbers on this page update every 2 seconds";
   }
 
   const CORE_HIST = 60, coreHist = [];
@@ -259,6 +354,18 @@
   function barRow(name, parts, val, title) {
     const segs = parts.filter((p) => p.v > 0).map((p) => `<i style="width:${Math.max(p.v, 0.5).toFixed(2)}%;background:${p.c}" title="${esc(p.t || "")}"></i>`).join("");
     return `<div class="row" ${title ? `title="${esc(title)}"` : ""}><span class="name">${esc(name)}</span><span class="bar">${segs}</span><span class="val">${val}</span></div>`;
+  }
+
+  function renderMem(m) {
+    const t = m.total || 1, apps = ((m.used) / t) * 100, cache = Math.min((m.cache / t) * 100, 100 - apps);
+    let html = barRow("RAM", [{ v: apps, c: css("--s1"), t: "Used by apps" }, { v: cache, c: css("--s3"), t: "Cache / buffers" }],
+      `${bytes(m.used)} / ${bytes(m.total, 0)}`);
+    if (m.swap_total) {
+      const sp = (m.swap_used / m.swap_total) * 100;
+      html += barRow("Swap", [{ v: sp, c: levelColor(lvl(sp, 50, 80)) }], `${bytes(m.swap_used)} / ${bytes(m.swap_total, 0)}`);
+    }
+    html += `<div class="legend-inline"><span><i style="background:${css("--s1")}"></i>Used by apps</span><span><i style="background:${css("--s3")}"></i>Cache / buffers (reclaimable)</span></div>`;
+    $("memBreak").innerHTML = html;
   }
 
   // the live feed's board sensors: only used by the Temperatures card until the server has the collector
@@ -310,10 +417,11 @@
   }
 
   /* ------------------------------------------------------------ storage */
+  let raidCache = { md: [], zfs: [] };
   async function loadStorage() {
     const d = await getJSON(S.api.storage);
-    drivesCache = d.drives;
-    bus.emit("storage", d);
+    drivesCache = d.drives; raidCache = d.raid || { md: [], zfs: [] };
+    renderArrays();
     $("mounts").innerHTML = d.mounts.map((m) => {
       const p = (m.used / m.total) * 100, l = lvl(p, 85, 95);
       return barRow(m.mount, [{ v: p, c: l === "good" ? css("--s1") : levelColor(l) }], `${bytes(m.used)} / ${bytes(m.total, 0)} · ${pct(p)}`,
@@ -406,8 +514,8 @@
     const box = $("diskMore"), d = dk.data;
     if (!box || !d || !d.mounts) return;
     const names = Object.keys(d.mounts);
-    $("dkCard").hidden = !names.length;
-    if (!names.length) return;
+    if (!names.length) { box.hidden = true; return; }
+    box.hidden = false;
     if (!d.collector) { box.innerHTML = `<p class="dk-note">Run <code>box update</code> on the server to see how the disk fills up over time and what's using it.</p>`; return; }
     if (!dk.mount || !d.mounts[dk.mount]) dk.mount = names.includes("/") ? "/" : names.sort((a, b) => d.mounts[b].used - d.mounts[a].used)[0];
     const m = d.mounts[dk.mount], pts = m.points || [];
@@ -526,32 +634,15 @@
         + `<b class="${l}">${deg(g.now)}${word}</b><span class="tp-gs">${esc(sub)}</span></button>`;
     }).join("")}</div>`;
   }
-  // each processor core is in the CPU column above (Hardware): here the cores are one row, the hottest of them
-  const TP_CORE = /^core\s*\d+$/i;
   function tpList(d) {
-    const cores = d.sensors.filter((s) => s.group === "cpu" && TP_CORE.test(s.label));
-    let list = d.sensors;
-    if (cores.length) {
-      const hot = cores.reduce((a, b) => ((b.c || 0) > (a.c || 0) ? b : a)), num = (k, f) => cores.map((c) => c[k]).filter((v) => v != null);
-      const lows = num("low"), highs = num("high"), lims = num("limit");
-      const row = Object.assign({}, hot, { label: cores.length === 1 ? hot.label : `Cores (${cores.length}): the hottest`, low: lows.length ? Math.min(...lows) : null,
-        high: highs.length ? Math.max(...highs) : null, limit: lims.length ? Math.min(...lims) : null, coreRow: true });
-      list = d.sensors.filter((s) => !cores.includes(s));
-      list.splice(Math.max(0, d.sensors.indexOf(cores[0])), 0, row);
-    }
-    const rows = list.map((s) => {
+    const rows = d.sensors.map((s) => {
       const l = TP_LVL[s.level] || "good";
-      return `<tr><td><i class="tp-sw${TP_COLOR[s.group] ? "" : " dash"}" style="--c:${tpColor(s.group)}"></i><span class="tp-sl" title="${esc(s.coreRow ? `${s.label}: each core is listed in the CPU column above` : s.label)}">${esc(s.label)}</span></td>`
+      return `<tr><td><i class="tp-sw${TP_COLOR[s.group] ? "" : " dash"}" style="--c:${tpColor(s.group)}"></i><span class="tp-sl" title="${esc(s.label)}">${esc(s.label)}</span></td>`
         + `<td class="tp-src">${esc(TP_SRC[s.source] || s.source || "")}</td><td class="num ${l === "good" ? "" : l}">${deg1(s.c)}${l === "good" ? "" : ` <em class="tp-word ${l}">${LVL_TEXT[l]}</em>`}</td>`
         + `<td class="num muted">${deg(s.low)}</td><td class="num muted">${deg(s.high)}</td><td class="num muted">${s.limit ? deg(s.limit) : "–"}</td></tr>`;
     }).join("");
-    return `<div class="sub-head tp-lh"><button type="button" class="tp-all" aria-expanded="${tp.all}" aria-controls="tpTable">${tp.all ? "Hide" : "Show"} all ${d.sensors.length} sensors</button>${cores.length ? `<span class="muted">Each core: the CPU column above</span>` : ""}</div>
+    return `<div class="sub-head tp-lh"><button type="button" class="tp-all" aria-expanded="${tp.all}" aria-controls="tpTable">${tp.all ? "Hide" : "Show"} all ${d.sensors.length} sensors</button></div>
       <div class="tp-tablewrap" id="tpTable" ${tp.all ? "" : "hidden"}><table class="tp-table"><thead><tr><th>Sensor</th><th>From</th><th class="num">Now</th><th class="num">Lowest</th><th class="num">Highest</th><th class="num">Hot at</th></tr></thead><tbody>${rows}</tbody></table></div>`;
-  }
-  // no sensor at all (most virtual machines): one line, so #/hardware/temperatures still has a place to land
-  function tpNone(note, body) {
-    note.textContent = "No temperature sensors the panel can read. Virtual machines usually have none.";
-    body.innerHTML = "";
   }
   function renderTemps() {
     const card = $("tpCard"), body = $("tpBody"), note = $("tpNote"), seg = $("tpRange"), d = tp.data;
@@ -560,14 +651,14 @@
       // no collector yet (an older swizzin): today's readings from the live feed, and how to get the rest
       const live = tp.live || { others: [] };
       const items = (live.cpu != null ? [{ name: "CPU package", c: live.cpu }] : []).concat(live.others);
-      seg.hidden = true;
-      if (!items.length) { tpNone(note, body); return; }
+      card.hidden = !items.length; seg.hidden = true;
       note.textContent = "Now";
       body.innerHTML = `<div class="sensors">${items.map((s) => { const l = lvl(s.c, 70, 85); return `<span class="badge ${l}" title="${LVL_TEXT[l]}">${esc(s.name)} · ${Math.round(s.c)}°C</span>`; }).join("")}</div>
         <p class="dk-note">Run <code>box update</code> on the server to keep a temperature history and add the board, chipset, memory, drive and server-controller sensors.</p>`;
       return;
     }
-    if (!d.sensors.length) { seg.hidden = true; tpNone(note, body); return; }
+    card.hidden = !d.sensors.length;
+    if (!d.sensors.length) return;
     seg.hidden = false;
     seg.innerHTML = TP_RANGES.map(([k, l]) => `<button type="button" data-tpr="${k}" class="${k === tp.range ? "on" : ""}" aria-pressed="${k === tp.range}">${l}</button>`).join("");
     const hot = d.groups.filter((g) => g.now != null).sort((a, b) => b.now - a.now)[0];
@@ -737,6 +828,37 @@
     if (lastLive) renderDriveIO(lastLive.disk_io);
   }
 
+  const RAID_HEALTH = { healthy: ["good", "Healthy"], checking: ["good", "Checking"], rebuilding: ["warn", "Rebuilding"],
+    degraded: ["crit", "Degraded"], inactive: ["crit", "Inactive"] };
+  function renderArrays() {
+    const box = $("arrays"), md = raidCache.md || [], zfs = raidCache.zfs || [];
+    const hwVols = drivesCache.filter((d) => d.hw_raid);
+    box.hidden = !md.length && !zfs.length && !hwVols.length;
+    if (box.hidden) return;
+    const mdHtml = md.map((a) => {
+      const [cls, label] = RAID_HEALTH[a.health] || ["", a.health];
+      const prog = a.progress != null ? `<div class="array-prog"><span class="bar"><i style="width:${a.progress}%;background:${cls === "warn" ? css("--warn") : css("--s1")}"></i></span>
+        <small>${esc(a.action)} ${a.progress.toFixed(1)}%${a.finish ? " · " + dur(a.finish) + " left" : ""}${a.speed ? " · " + rate(a.speed) : ""}</small></div>` : "";
+      const members = a.members.map((m) => `<span class="member ${m.failed ? "bad" : m.spare ? "spare" : ""}" title="${m.failed ? "failed" : m.spare ? "spare" : "active"} · slot ${m.slot}">${m.failed ? "✕" : m.spare ? "◌" : "✓"} ${esc(m.dev)}</span>`).join("");
+      return `<div class="array" data-md="${esc(a.name)}">
+        <div class="array-top"><span class="kind">${esc((a.level || "").toUpperCase())}</span><b>${esc(a.name)}</b>
+          <small>${a.size ? bytes(a.size, 2) : ""}${a.map ? " · [" + esc(a.map) + "]" : ""}</small>
+          <span class="array-io" data-aio>–</span><span class="badge ${cls}">${label}</span></div>
+        <div class="array-members">${members}</div>${prog}</div>`;
+    }).join("");
+    const zHtml = zfs.map((p) => {
+      const ok = p.health === "ONLINE", cls = ok ? "good" : p.health === "DEGRADED" ? "warn" : "crit";
+      return `<div class="array"><div class="array-top"><span class="kind">ZFS</span><b>${esc(p.name)}</b>
+        <small>${bytes(p.alloc)} of ${bytes(p.size, 1)} · ${p.cap ?? "–"}% full${p.frag != null ? " · frag " + p.frag + "%" : ""}</small>
+        <span class="array-io"></span><span class="badge ${cls}">${esc(p.health)}</span></div></div>`;
+    }).join("");
+    const hwHtml = hwVols.map((d) => `<div class="array"><div class="array-top"><span class="kind">HW RAID</span><b>${esc(d.name)}</b>
+        <small>${esc(d.model)} · ${bytes(d.capacity, 1)} · controller volume${drivesCache.some((x) => x.behind_controller) ? " — member disks listed below" : " — install smartmontools for member disk health"}</small>
+        <span class="array-io"></span><span class="badge ${d.healthy === false ? "crit" : ""}">${d.healthy === false ? "Failing" : "Volume"}</span></div></div>`).join("");
+    box.innerHTML = `<div class="sub-head"><span>Arrays</span><span class="muted">${md.length ? md.length + " mdadm" : ""}${zfs.length ? (md.length ? " · " : "") + zfs.length + " ZFS" : ""}${hwVols.length ? ((md.length || zfs.length) ? " · " : "") + hwVols.length + " hardware" : ""}</span></div>` + mdHtml + zHtml + hwHtml;
+    if (lastLive) renderDriveIO(lastLive.disk_io);
+  }
+
   /* btop-style live disk I/O: per-disk history of read/write (30 samples = 1 min) drawn as block bars */
   const DISK_HIST = 30, diskHist = {};
   function sparkBars(vals, color) {
@@ -762,6 +884,10 @@
       }
       if (physical.has(dev)) { tr += d.read || 0; tw += d.write || 0; }   // arrays would double count
     }
+    document.querySelectorAll(".array[data-md]").forEach((el) => {
+      const d = io[el.dataset.md]; if (!d) return;
+      el.querySelector("[data-aio]").textContent = `${rate(d.read)} read · ${rate(d.write)} write`;
+    });
     const tot = $("diskTotals");
     if (tot) tot.innerHTML = `<span><i class="dot s1"></i>Read <b>${rate(tr)}</b></span><span><i class="dot s2"></i>Write <b>${rate(tw)}</b></span>`;
     const c1 = css("--s1"), c2 = css("--s2");
@@ -796,7 +922,6 @@
     const get = (type) => (parts.find((p) => p.type === type) || {}).value || "";
     $("clockTime").textContent = `${h12 ? get("hour") : get("hour").replace(/^24/, "00")}:${get("minute")}:${get("second")}`;
     $("clockAmPm").textContent = h12 ? get("dayPeriod").toUpperCase() : "";
-    if ($("liveClock")) $("liveClock").textContent = $("clockTime").textContent + (h12 ? " " + get("dayPeriod").toUpperCase() : "");
     $("clockDate").textContent = new Intl.DateTimeFormat(undefined, { ...tz, weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(at);
     const mine = -new Date().getTimezoneOffset(), diff = clock.offsetMin - mine;
     $("clockYou").textContent = `Your time ${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: h12 }).format(new Date())}`;
@@ -953,16 +1078,10 @@
         ([g.type, g.speed].filter(Boolean).length ? ` · ${[g.type, g.speed].filter(Boolean).join(" ")}` : ""));
       add("RAM", lines.map(esc).join("<br>") + ` <small>${bytes(m.total, 0)} usable</small>`, lines.join("; "));
     } else if (m.total) add("RAM", `${bytes(m.total, 0)} <small>module details appear after the panel's hourly host scan</small>`, bytes(m.total, 0));
-    // the drives in one row: the first three models, then how many more (the copied text lists them all);
-    // each drive's health and I/O are on the Storage page
-    const drives = (d.storage || []).map((st) => {
+    for (const st of d.storage || []) {
       const raid = (st.raid || []).map((r) => `${(r.level || "").replace(/^raid/i, "RAID ")} (${r.name})`).join(", ");
-      return `${st.model} ${decSize(st.capacity)} ${st.kind === "ZFS" ? "" : st.kind}${st.count > 1 ? " × " + st.count : ""}${raid ? " · " + raid : ""}`.replace(/\s+/g, " ").trim();
-    });
-    if (drives.length) {
-      const n = (d.storage || []).reduce((a, st) => a + (st.kind === "ZFS" ? 0 : st.count || 1), 0), more = drives.length - 3;
-      add("Drives", drives.slice(0, 3).map(esc).join("<br>") + (more > 0 ? ` <small>and ${more} more · <a href="#/storage">Storage →</a></small>` : ""),
-        `${n ? n + (n === 1 ? " drive: " : " drives: ") : ""}${drives.join("; ")}`);
+      const line = `${st.model} ${decSize(st.capacity)} ${st.kind === "ZFS" ? "" : st.kind}${st.count > 1 ? " × " + st.count : ""}${raid ? " · " + raid : ""}`.replace(/\s+/g, " ").trim();
+      add({ HDD: "HDD", ZFS: "ZFS", RAID: "RAID disk", NVMe: "NVMe SSD" }[st.kind] || "SSD", esc(line));
     }
     const nics = (d.network || []).filter((n) => n.kind === "Ethernet" || n.kind === "Wi-Fi");
     for (const n of nics) add(n.kind === "Wi-Fi" ? "Wi-Fi" : "Ethernet card", esc(n.name) + ` <small>${esc([n.iface, gbit(n.speed), !n.up ? "down" : ""].filter(Boolean).join(" · "))}</small>`, n.name);
@@ -970,43 +1089,16 @@
     if (d.bandwidth_note || (def && def.speed)) add("Public bandwidth", esc(d.bandwidth_note || `${gbit(def.speed)} port`) +
       (!d.bandwidth_note ? ` <small>set SERVER_BANDWIDTH in swizzin.cfg to describe your plan</small>` : ""), d.bandwidth_note || `${gbit(def.speed)} port`);
     portMbps = def && def.speed > 0 ? def.speed : null;
-    add("Speed test", `<span class="st" data-speedtest>${speedHTML()}</span>`, "@speedtest");
+    add("Speed test", `<span id="speedtest" class="st">${speedHTML()}</span>`, "@speedtest");
     for (const g of d.graphics || []) add(g.integrated ? "iGPU" : "GPU", esc(g.name) + ` <small>${esc(g.state + (g.driver ? " · " + g.driver : ""))}</small>`, `${g.name} (${g.state})`);
-    const row = ([k, v]) => `<div class="spec"><span>${esc(k)}</span><b>${v}</b></div>`;
-    $("specs").innerHTML = rows.map(row).join("");
+    $("specs").innerHTML = rows.map(([k, v]) => `<div class="spec"><span>${esc(k)}</span><b>${v}</b></div>`).join("");
     specsRows = rows.map(([k, , t]) => [k, t]);
-    specsData = d;
     buildSpecsText();
-    renderInventory();
   }
 
-  /* ------------------------------------------------------------ Diagnostics, Inventory tab: the server's identity
-     The top of the Inventory card (page-inventory.js draws the card and the software versions under this): the
-     host name, when it started, and the panel's and swizzin's release and commit (/api/specs). The OS, kernel and
-     programs are in the software list; the board and BIOS on Hardware; each app's version in Application Control
-     and on Updates. */
-  let specsData = null;
-  const verText = (v) => (v ? [v.release, v.commit].filter(Boolean).join(" · ") : null);
-  function renderInventory() {
-    const box = $("inventory"); if (!box || (!specsData && !sys)) return;
-    const d = specsData || {}, v = d.versions || {}, rows = [];
-    const add = (k, html) => { if (html) rows.push(`<div class="spec"><span>${esc(k)}</span><b>${html}</b></div>`); };
-    const host = d.hostname || (sys && sys.hostname);
-    add("Host name", host ? esc(host) + (d.fqdn ? ` <small>${esc(d.fqdn)}</small>` : "") : "");
-    if (sys && sys.boot) add("Started", esc(new Date(sys.boot * 1000).toLocaleString([], { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }))
-      + (lastLive ? ` <small>up ${esc(dur(lastLive.uptime))}</small>` : ""));
-    if (specsData) {
-      add("Panel", esc(verText(v.panel) || "unknown") + (v.python ? ` <small>runs on Python ${esc(v.python)}</small>` : ""));
-      add("swizzin", v.swizzin ? esc(verText(v.swizzin)) : `unknown <small>/etc/swizzin isn't readable by the panel's user</small>`);
-    }
-    const html = rows.join("");
-    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
-  }
-
-  /* ------------------------------------------------------------ speed test (M-Lab ndt7): the last result
-     Tests are run, scheduled and kept on Network, Speed tests (page-netperf.js, /api/netperf); every test goes
-     through core/speedtest.py, so GET /api/speedtest has the last one whoever started it. Here it is only read:
-     the Specs popover and the Dashboard's Network card show it (and a test in progress) with a link there. */
+  /* ------------------------------------------------------------ speed test (M-Lab ndt7)
+     The test runs on the server (core/ndt7.py), never in the viewer's browser, so it measures the
+     server's own line to the nearest M-Lab site. It only starts when the admin presses the button. */
   let speed = null, speedTimer = null, specsRows = [], portMbps = null;
   const mbit = (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " Gbit/s" : (v >= 100 ? Math.round(v) : v.toFixed(1)) + " Mbit/s");
   const PHASE = { locate: "Finding the nearest M-Lab server…", download: "Testing download", upload: "Testing upload" };
@@ -1019,8 +1111,7 @@
   function buildSpecsText() {
     specsText = specsRows.map(([k, t]) => `${k} - ${t === "@speedtest" ? speedPlain(speed && speed.last) : t}`).join("\n");
   }
-  // the test's status and last result; link: the popover's "Speed tests →" (the Dashboard card has its own)
-  function speedHTML(link) {
+  function speedHTML() {
     const st = speed, last = st && st.last;
     const where = last && last.server && [last.server.city, last.server.country].filter(Boolean).join(", ");
     let h = "";
@@ -1038,29 +1129,48 @@
     } else if (st) h += `<span class="muted">Not run yet</span>`;
     else h += `<span class="muted">…</span>`;
     if (st && st.error && !st.running) h += `<small class="st-err">${esc(st.error)}</small>`;
-    if (link) h += `<a class="pill pop-mini st-go" href="#/network/speed">${last || (st && st.running) ? "Speed tests →" : "Run one in Speed tests →"}</a>`;
+    if (st && !st.running) {
+      const wait = st.cooldown > 0;
+      h += `<span class="st-act"><button class="pill pop-mini" id="speedRun" ${wait ? "disabled" : ""}>${last ? "Run again" : "Run speed test"}</button>` +
+        (wait ? `<small>available in ${Math.ceil(st.cooldown / 60)} min</small>` : "") + `</span>`;
+      h += `<small class="st-note">Runs from the server to the nearest M-Lab site for about 20&nbsp;s and moves up to ${
+        portMbps ? "about " + Math.max(1, Math.round(portMbps * 20 / 8 / 1000 * 10) / 10) + " GB" : "a few GB"}. M-Lab publishes every result, including this server's IP address.</small>`;
+    }
     return h;
   }
-  // the same status in the Specs popover (with its link) and on the Dashboard's Network card
   function paintSpeed() {
-    bus.emit("speedtest", speed);
-    const html = speedHTML(true), res = speedHTML(false);
-    document.querySelectorAll("[data-speedtest]").forEach((el) => { el.innerHTML = el.dataset.speedtest === "result" ? res : html; });
+    const el = $("speedtest");
+    if (el) el.innerHTML = speedHTML();
     buildSpecsText();
   }
   function pollSpeed(ms) {
     clearTimeout(speedTimer);
     speedTimer = setTimeout(loadSpeed, ms);
   }
-  S.reloadSpeed = () => loadSpeed();       // Network, Speed tests calls this when a test ends
   async function loadSpeed() {
     try { speed = await getJSON(S.api.speedtest); }
     catch (_) { if (!speed) speed = { running: false, error: "Couldn't read the speed test status.", cooldown: 0 }; }
     paintSpeed();
     if (speed.running) pollSpeed(1000);
+    else if (speed.cooldown > 0 && openPop && openPop.pop.id === "popSpecs") pollSpeed(30000);
   }
-  // a popover closes on a click outside it; following one of its links to a page closes it too
-  document.addEventListener("click", (e) => { if (e.target.closest('.pop a[href^="#/"]') && openPop) closePop(); });
+  async function runSpeed(btn) {
+    btn.disabled = true;
+    try {
+      const r = await fetch(S.api.speedtest, { method: "POST", credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } });
+      if (r.status === 401) { location.reload(); return; }
+      const d = await r.json();
+      if (d.error) throw new Error(d.error);
+      speed = d;
+      if (!d.started_now && d.message) toast(d.message);
+    } catch (e) { toast("Couldn't start the speed test" + (e.message ? ": " + e.message : "")); }
+    paintSpeed();
+    if (speed && speed.running) pollSpeed(800);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("#speedRun");
+    if (b) { e.stopPropagation(); runSpeed(b); }
+  });
   async function loadSpecs() {
     try { renderSpecs(await getJSON(S.api.specs)); }
     catch (_) { if (!specsText) $("specs").innerHTML = `<div class="empty">Couldn't read the server's specifications.</div>`; }
@@ -1071,14 +1181,83 @@
     catch (_) { toast("Copy needs https — select the text instead"); }
   });
 
-  /* ------------------------------------------------------------ "x min ago" from an age in seconds
-     (fail2ban moved to its own page: static/js/page-fail2ban.js) */
+  /* ------------------------------------------------------------ fail2ban */
   function ago(sec) {
     if (sec < 60) return "just now";
     if (sec < 3600) return Math.floor(sec / 60) + " min ago";
     if (sec < 86400) return Math.floor(sec / 3600) + " h ago";
     return Math.floor(sec / 86400) + " d ago";
   }
+  const REGION = (() => { try { return new Intl.DisplayNames(undefined, { type: "region" }); } catch (_) { return null; } })();
+  const countryName = (cc) => { try { return (REGION && REGION.of(cc.toUpperCase())) || cc.toUpperCase(); } catch (_) { return cc.toUpperCase(); } };
+  let banLookupTimer = 0;
+  function renderBanCountries(c) {
+    const wrap = $("f2bCcWrap");
+    if (!c || (!c.top.length && !c.unknown)) { wrap.hidden = true; return; }
+    wrap.hidden = false;
+    $("f2bCcTitle").textContent = c.window === "7d" ? "Bans by country · 7 days" : "Recent bans by country";
+    const max = Math.max(1, ...c.top.map((r) => r.bans));
+    const rows = c.top.slice(0, 6).map((r) => `<div class="ccrow" title="${esc(countryName(r.cc))}: ${r.bans} bans from ${r.ips} address${r.ips === 1 ? "" : "es"}">
+        <span class="ccname">${flagHTML(r.cc, countryName(r.cc))}${esc(countryName(r.cc))}</span>
+        <span class="ccbar"><i style="width:${Math.max(3, (r.bans / max) * 100).toFixed(1)}%"></i></span>
+        <b>${r.bans}</b></div>`).join("");
+    const rest = c.top.slice(6).reduce((a, r) => a + r.bans, 0) + c.other;
+    $("f2bCountries").innerHTML = rows || `<div class="empty">Looking up countries…</div>`;
+    const notes = [];
+    if (rest) notes.push(`${rest} more elsewhere`);
+    if (c.unknown) notes.push(c.lookups ? `${c.unknown} being looked up` : `${c.unknown} unknown (lookups off)`);
+    $("f2bCcNote").textContent = notes.join(" · ");
+    // lookups run in the background a batch at a time: check back soon while some are pending
+    clearTimeout(banLookupTimer);
+    if (c.unknown && c.lookups) banLookupTimer = setTimeout(loadF2b, 15000);
+  }
+  // "Recent bans" fills whatever height the grid row gives the card (Memory & storage beside it is often
+  // taller) and scrolls past that. Its own share is at most 262px and never more than its bans need, so it
+  // never makes the row taller.
+  function fitF2bList() {
+    const l = $("f2bList");
+    l.style.minHeight = "";
+    l.style.minHeight = `${Math.min(262, l.scrollHeight)}px`;
+  }
+  async function loadF2b() {
+    const d = await getJSON(S.api.fail2ban), st = $("f2bState");
+    if (!d.available) {
+      st.className = "badge"; st.textContent = "";
+      $("f2bNote").textContent = "fail2ban";
+      $("f2bStats").innerHTML = "";
+      $("f2bList").innerHTML = `<div class="empty">Ban data appears once <code>swizzin-f2b.timer</code> is running (installed with the panel; run <code>box update</code>).</div>`;
+      fitF2bList();
+      return;
+    }
+    const nowS = Date.now() / 1000;
+    st.className = "badge " + (d.running ? "good" : "crit"); st.textContent = d.running ? "Protecting" : "Not running";
+    $("f2bNote").textContent = `fail2ban · updated ${ago(d.age)}`;
+    const failed = d.jails.reduce((a, j) => a + j.currently_failed, 0);
+    $("f2bStats").innerHTML = [["Banned now", d.banned_now ?? 0], ["Bans 24 h", d.bans_24h], ["Bans 7 d", d.bans_7d], ["Failing now", failed]]
+      .map(([k, v]) => `<div class="metric"><small>${k}</small><b>${v}</b></div>`).join("");
+    $("f2bJails").textContent = d.jails.map((j) => `${jailName(j.name)} ${j.currently_banned}`).join(" · ");
+    // which addresses are behind "Failing now" (collector sheergood-14 and later)
+    const failing = Array.isArray(d.failing) ? d.failing : [];
+    $("f2bFailWrap").hidden = !failing.length;
+    $("f2bFailing").innerHTML = failing.slice(0, 25).map((f) => `<div class="ban"><code title="${esc(f.ip)}${f.cc ? " · " + esc(countryName(f.cc)) : ""}">${f.cc ? flagHTML(f.cc, countryName(f.cc)) : ""}${esc(f.ip)}</code>
+        <span class="when" title="${new Date(Number(f.last) * 1000).toLocaleString()}">${ago(Math.max(0, nowS - Number(f.last)))}</span>
+        <span class="meta"><span class="jail" title="${esc(f.jail)}">${esc(jailName(f.jail))}</span>${Number(f.count) || 0} of ${Number(f.maxretry) || "?"} tries before a ban</span>
+        <span class="st off">Watching</span></div>`).join("");
+    const fTile = $("f2bStats").querySelectorAll(".metric")[3];
+    if (fTile) fTile.title = failing.length ? failing.map((f) => `${f.ip} · ${jailName(f.jail)} · ${f.count}/${f.maxretry}`).join("\n")
+      : "Addresses with a failed login that haven't reached the ban limit";
+    renderBanCountries(d.countries);
+    $("f2bList").innerHTML = d.recent.length ? d.recent.slice(0, 25).map((b) => {
+      const left = b.active && b.bantime > 0 ? b.time + b.bantime - nowS : null;
+      const status = b.active ? (b.bantime < 0 ? "Banned forever" : left > 0 ? `Banned · ${dur(left)} left` : "Banned") : "Expired";
+      return `<div class="ban"><code title="${esc(b.ip)}${b.cc ? " · " + esc(countryName(b.cc)) : ""}">${b.cc ? flagHTML(b.cc, countryName(b.cc)) : ""}${esc(b.ip)}</code>
+        <span class="when" title="${new Date(b.time * 1000).toLocaleString()}">${ago(nowS - b.time)}</span>
+        <span class="meta"><span class="jail" title="${esc(b.jail)}">${esc(jailName(b.jail))}</span>${b.failures ? b.failures + " failures" : ""}${b.count > 1 ? ` · ban #${b.count}` : ""}</span>
+        <span class="st ${b.active ? "on" : "off"}">${status}</span></div>`;
+    }).join("") : `<div class="empty">No bans recorded yet</div>`;
+    fitF2bList();
+  }
+
   document.addEventListener("click", async (e) => {
     const b = e.target.closest(".copy"); if (!b) return;
     const txt = $(b.dataset.copy).textContent;
@@ -1087,10 +1266,137 @@
     setTimeout(() => { b.classList.remove("done"); b.textContent = "⧉"; }, 1500);
   });
 
-  /* ============================================================ data transferred
-     vnStat's totals (/api/traffic, every 5 minutes) for the Dashboard tiles and Network (bus "traffic") */
-  async function loadTraffic() { bus.emit("traffic", await getJSON(S.api.traffic)); }
+  /* ============================================================ data transferred */
+  let traffic = null;
+  const DAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+  const DATE = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "short" });
+  const SINCE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const parseDay = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
+  const ratio = (t) => (t.rx ? (t.tx / t.rx).toFixed(2) : "–");
+
+  async function loadTraffic() {
+    const t = await getJSON(S.api.traffic);
+    traffic = t;
+    $("trafficCard").classList.toggle("no-data", !t.available);
+    if (!t.available) {
+      $("trafficNote").textContent = t.reason || "vnstat unavailable";
+      $("periods").innerHTML = `<div class="empty" style="grid-column:1/-1">No traffic history yet — vnstat collects it every 5 minutes once it's running (<code>systemctl enable --now vnstat</code>).</div>`;
+      $("bars").innerHTML = ""; return;
+    }
+    $("trafficNote").textContent = `${t.iface} · counted by vnstat${t.since ? " since " + SINCE.format(parseDay(t.since)) : ""}`;
+    const periods = [
+      ["Today", t.today, true], ["Yesterday", t.yesterday], ["This week", t.week],
+      ["Last 7 days", t.last7], ["This month", t.month], ["All time", t.all, true],
+    ];
+    $("periods").innerHTML = periods.map(([label, v, hl]) => `
+      <div class="period${hl ? " hl" : ""}">
+        <div class="p-label">${label}</div>
+        <div class="p-up"><span class="arrow" aria-label="Uploaded">▲</span><b>${bytes(v.tx, 2)}</b></div>
+        <div class="p-sub"><span>▼ <b>${bytes(v.rx, 2)}</b></span><span>ratio <b>${ratio(v)}</b></span></div>
+      </div>`).join("");
+    renderBars(t.days);
+    renderHours(t.hours);
+    renderMonth(t);
+    renderWeekTable(t.days, t.last7);
+  }
+
+  function niceMax(m) {
+    if (m <= 0) return 1;
+    const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));
+    for (const s of [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000]) if (s * p >= m * 1.08) return s * p;
+    return m * 1.2;
+  }
+
   const HOUR = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
+  const HOUR_LONG = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  function renderBarChart(el, items, labelOf, isNow, labelEvery) {
+    const max = niceMax(Math.max(...items.map((d) => Math.max(d.tx, d.rx))));
+    const best = items.reduce((a, d, i) => (d.tx > items[a].tx ? i : a), 0);
+    let html = "";
+    for (let k = 0; k <= 4; k++) {
+      html += `<div class="gl${k ? "" : " base"}" style="bottom:${24 + (186 * k) / 4}px"><span>${k ? bytes((max * k) / 4, 0) : "0"}</span></div>`;
+    }
+    html += `<div class="cols" style="grid-template-columns:repeat(${items.length},1fr)">` + items.map((d, i) => {
+      const up = (d.tx / max) * 100, down = (d.rx / max) * 100, now = isNow(i);
+      // direct label only on the busiest upload bar and the current one, never on every bar
+      const label = (i === best || now) && d.tx > 0 ? `<span class="vl" style="bottom:calc(${up}% + 6px)">${bytes(d.tx, 1)}</span>` : "";
+      const xl = i % labelEvery === 0 || now ? `<span class="xl">${labelOf(d, i)}</span>` : "";
+      return `<div class="col${now ? " today" : ""}" data-i="${i}">${label}<i class="up" style="height:${up}%"></i><i class="down" style="height:${down}%"></i>${xl}</div>`;
+    }).join("") + `</div>`;
+    el.innerHTML = html;
+  }
+  function renderBars(days) {
+    renderBarChart($("bars"), days, (d, i) => (i === days.length - 1 ? "Today" : DAY.format(parseDay(d.date))), (i) => i === days.length - 1, 1);
+  }
+  function renderHours(hours) {
+    if (!hours || !hours.length) { $("hourBars").innerHTML = `<div class="empty">No hourly data from vnstat yet</div>`; return; }
+    renderBarChart($("hourBars"), hours, (d, i) => (i === hours.length - 1 ? "Now" : HOUR.format(new Date(d.time))), (i) => i === hours.length - 1, 3);
+  }
+
+  const MON = new Intl.DateTimeFormat(undefined, { month: "short" });
+  const MONLONG = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+  function renderMonth(t) {
+    const md = t.month_days || [], ms = t.months || [];
+    if (md.length) renderBarChart($("monthBars"), md, (d) => String(+d.date.slice(8)), (i) => i === md.length - 1, md.length > 16 ? 3 : 1);
+    else $("monthBars").innerHTML = `<div class="empty">No daily data for this month yet</div>`;
+    if (ms.length) renderBarChart($("yearBars"), ms, (m) => MON.format(new Date(+m.month.slice(0, 4), +m.month.slice(5) - 1, 1)), (i) => i === ms.length - 1, 1);
+    else $("yearBars").innerHTML = `<div class="empty">No monthly data yet</div>`;
+    const best = md.reduce((a, d) => (!a || d.tx + d.rx > a.tx + a.rx ? d : a), null), p = t.month_projection;
+    $("monthFoot").innerHTML = [
+      `<span>${esc(MONLONG.format(new Date()))}: <b>▲ ${bytes(t.month.tx, 2)}</b> · ▼ ${bytes(t.month.rx, 2)}</span>`,
+      best && best.tx + best.rx > 0 ? `<span>Busiest day: <b>${esc(DATE.format(parseDay(best.date)))}</b> · ${bytes(best.tx + best.rx, 2)}</span>` : "",
+      p ? `<span title="Straight-line estimate from the days so far">On pace for <b>▲ ${bytes(p.tx, 1)}</b> · ▼ ${bytes(p.rx, 1)} this month</span>` : "",
+    ].filter(Boolean).join("");
+  }
+
+  function renderWeekTable(days, sum) {
+    const row = (name, d) => `<tr><td>${name}</td><td>${bytes(d.tx, 2)}</td><td>${bytes(d.rx, 2)}</td><td>${bytes(d.tx + d.rx, 2)}</td><td>${ratio(d)}</td></tr>`;
+    $("weekTable").innerHTML = `<table><thead><tr><th>Day</th><th>Upload</th><th>Download</th><th>Total</th><th>Ratio</th></tr></thead>
+      <tbody>${days.slice().reverse().map((d, i) => row(i === 0 ? "Today" : DATE.format(parseDay(d.date)), d)).join("")}</tbody>
+      <tfoot>${row("7-day total", sum)}</tfoot></table>`;
+  }
+
+  if (S.admin) {
+    $("hourBars").addEventListener("pointermove", (e) => {
+      const col = e.target.closest(".col"); if (!col || !traffic || !traffic.hours) return hideTip();
+      const d = traffic.hours[+col.dataset.i], end = new Date(new Date(d.time).getTime() + 3600000);
+      showTip(`<div class="t-title">${HOUR_LONG.format(new Date(d.time))} – ${HOUR.format(end)}</div>
+        <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
+        <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
+        <div class="t-row"><span>Average up</span><b>${mbps(d.tx / 3600)}</b></div>`, e.clientX, e.clientY);
+    });
+    $("hourBars").addEventListener("pointerleave", hideTip);
+    $("bars").addEventListener("pointermove", (e) => {
+      const col = e.target.closest(".col"); if (!col || !traffic) return hideTip();
+      const d = traffic.days[+col.dataset.i];
+      showTip(`<div class="t-title">${DATE.format(parseDay(d.date))}</div>
+        <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
+        <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
+        <div class="t-row"><span>Ratio</span><b>${ratio(d)}</b></div>`, e.clientX, e.clientY);
+    });
+    $("bars").addEventListener("pointerleave", hideTip);
+    const monthTip = (el, list, title) => {
+      el.addEventListener("pointermove", (e) => {
+        const col = e.target.closest(".col"); if (!col || !traffic) return hideTip();
+        const d = list()[+col.dataset.i]; if (!d) return hideTip();
+        showTip(`<div class="t-title">${esc(title(d))}</div>
+          <div class="t-row"><span><i class="dot s2"></i>Upload</span><b>${bytes(d.tx, 2)}</b></div>
+          <div class="t-row"><span><i class="dot s1"></i>Download</span><b>${bytes(d.rx, 2)}</b></div>
+          <div class="t-row"><span>Ratio</span><b>${ratio(d)}</b></div>`, e.clientX, e.clientY);
+      });
+      el.addEventListener("pointerleave", hideTip);
+    };
+    monthTip($("monthBars"), () => traffic.month_days || [], (d) => DATE.format(parseDay(d.date)) + (d.known === false ? " · not recorded" : ""));
+    monthTip($("yearBars"), () => traffic.months || [], (m) => MONLONG.format(new Date(+m.month.slice(0, 4), +m.month.slice(5) - 1, 1)));
+    document.querySelectorAll("#trafficCard .seg button").forEach((b) => b.addEventListener("click", () => {
+      document.querySelectorAll("#trafficCard .seg button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+      const v = b.dataset.view;
+      $("bars").hidden = v !== "chart"; $("hourBars").hidden = v !== "hours"; $("weekTable").hidden = v !== "table";
+      $("monthBars").hidden = v !== "month"; $("yearBars").hidden = v !== "year"; $("monthFoot").hidden = v !== "month" && v !== "year";
+      $("weekTitle").textContent = { hours: "Last 24 hours", month: "This month, day by day", year: "Last 12 months" }[v] || "Last 7 days";
+    }));
+
+  }
 
   /* App icons: the letter is always drawn underneath (CSS ::before); a broken image is simply removed,
      so the tile never ends up empty. One capture listener works for every <img>, no inline handlers. */
@@ -1104,16 +1410,30 @@
     if (t && t.tagName === "IMG" && t.parentElement && t.parentElement.dataset.letter != null) t.remove();
   }, true);
 
-  /* ============================================================ pages
-     The shell (shell.js) routes #/<page> and shows the cards whose data-section lists the page; these are the
-     few things the cards here need from it. */
-  const page = { get cur() { return P.current(); } };
-  const go = (id, opt) => S.go(id, opt);
-  const onSection = (id, fn) => P.onShow(id, fn);
-  // a page's name for links; "services" (an app is down) lands on the Dashboard's Applications tab: say so
-  const secName = (id) => P.linkTitle(id);
-  bus.on("page", () => { closePop(); hideTip(); });
-
+  /* ============================================================ sidebar */
+  function applySide() {
+    const mini = store.get("side", "full") === "mini";
+    document.documentElement.dataset.side = mini ? "mini" : "full";
+    const t = $("sideToggle"); t.setAttribute("aria-expanded", String(!mini));
+    t.title = mini ? "Expand sidebar" : "Collapse sidebar"; t.setAttribute("aria-label", t.title);
+  }
+  function setDrawer(open) {
+    document.documentElement.dataset.drawer = open ? "open" : "closed"; $("sideBackdrop").hidden = !open;
+  }
+  (function buildSide() {
+    const list = $("sideList");
+    S.pages.filter((p) => p.url).sort((a, b) => a.pretty_name.localeCompare(b.pretty_name)).forEach((p) => {
+      const a = document.createElement("a");
+      a.className = "side-item"; a.href = p.url; a.target = "_blank"; a.rel = "noopener"; a.title = p.pretty_name; a.dataset.app = p.name;
+      a.innerHTML = iconHTML("side-ico", p).replace("</span>", '<i class="side-dot"></i></span>') + `<span class="side-label">${esc(p.pretty_name)}</span>`;
+      list.appendChild(a);
+    });
+    applySide();
+    $("sideToggle").addEventListener("click", () => { store.set("side", store.get("side", "full") === "mini" ? "full" : "mini"); applySide(); });
+    $("sideOpen").addEventListener("click", () => setDrawer(true));
+    $("sideBackdrop").addEventListener("click", () => setDrawer(false));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
+  })();
   function sideDots() {
     document.querySelectorAll(".side-item[data-app]").forEach((a) => {
       const st = statusMap[a.dataset.app], dot = a.querySelector(".side-dot");
@@ -1156,9 +1476,64 @@
     $("procSearch").addEventListener("input", renderProcs);
   }
 
+  /* ============================================================ Plex: now playing */
+  let plexVisible = true, plexInstalled = null;
+  const kbps = (k) => (k == null ? "–" : k >= 1000 ? (k / 1000).toFixed(k >= 10000 ? 0 : 1) + " Mbps" : Math.round(k) + " kbps");
+  const mediaTime = (ms) => { if (ms == null) return "–"; const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60;
+    return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+  const PLEX_MSG = {
+    no_token: "Plex is installed, but the panel doesn't have its local token yet. The panel's host scan copies it hourly; run <code>systemctl start swizzin-host</code> to do it now, or set <code>PLEX_TOKEN</code> in swizzin.cfg.",
+    unreachable: "Plex isn't answering on this server right now (is <code>plexmediaserver</code> running?).",
+    unauthorized: "Plex refused the panel's token. It refreshes hourly; run <code>systemctl start swizzin-host</code> to refresh it now.",
+    error: "Plex returned an error. Try again in a moment.",
+  };
+  function renderPlex(d) {
+    const card = $("plexCard");
+    plexInstalled = !!d.installed; card.hidden = !d.installed;
+    if (!d.installed) return;
+    if (d.status !== "ok") {
+      $("plexNote").textContent = "Plex Media Server"; $("plexStats").innerHTML = "";
+      $("plexList").innerHTML = `<div class="empty">${PLEX_MSG[d.status] || PLEX_MSG.error}</div>`; return;
+    }
+    $("plexNote").textContent = d.count ? `${d.count} stream${d.count > 1 ? "s" : ""} · refreshes every 5 s` : "Nothing playing right now";
+    $("plexStats").innerHTML = [["Streams", d.count], ["Transcoding", d.transcodes + (d.hw_transcodes ? ` <small>(${d.hw_transcodes} HW)</small>` : "")], ["Bandwidth", kbps(d.bandwidth)]]
+      .map(([k, v]) => `<div class="metric"><small>${k}</small><b>${v}</b></div>`).join("");
+    $("plexList").innerHTML = d.sessions.length ? d.sessions.map((x) => {
+      const dec = x.decision === "transcode" ? "warn" : x.decision === "direct stream" ? "info" : "good";
+      const decText = x.decision === "transcode" ? `Transcode${x.hw ? " (HW)" : ""}` : x.decision === "direct stream" ? "Direct stream" : "Direct play";
+      const why = x.reasons && x.reasons.length ? x.reasons.join(" · ") : "";
+      const icon = x.type === "track" ? "♪" : x.type === "episode" ? "▤" : "▶";
+      return `<div class="np ${x.state}">
+        <div class="np-ico" aria-hidden="true">${icon}</div>
+        <div class="np-main">
+          <div class="np-title"><b title="${esc(x.title)}">${esc(x.title)}</b>${x.subtitle ? `<span>${esc(x.subtitle)}</span>` : ""}</div>
+          <div class="np-who"><span class="np-user">${esc(x.user)}</span> on ${esc(x.device || x.product || "a device")}${x.product && x.device && x.product !== x.device ? ` <small>${esc(x.product)}</small>` : ""}
+            <span class="np-loc ${x.location === "LAN" ? "lan" : "wan"}">${x.location}${x.relayed ? " · relay" : ""}</span>
+            ${x.state !== "playing" ? `<span class="np-state">${esc(x.state)}</span>` : ""}</div>
+          <div class="np-prog"><span class="bar"><i style="width:${x.progress || 0}%"></i></span><small>${mediaTime(x.offset)} / ${mediaTime(x.duration)}</small></div>
+        </div>
+        <div class="np-side">
+          <span class="np-dec ${dec}" title="${esc(why)}">${decText}</span>
+          <small>${esc([x.quality && (x.out_quality && x.out_quality !== x.quality ? `${x.quality} → ${x.out_quality}` : x.quality), kbps(x.bandwidth)].filter(Boolean).join(" · "))}</small>
+          ${why ? `<small class="np-why">${esc(why)}${x.throttled ? " · throttled" : x.speed ? ` · ${x.speed.toFixed(1)}×` : ""}</small>` : ""}
+        </div>
+      </div>`;
+    }).join("") : `<div class="empty">Nobody is watching right now.</div>`;
+  }
+  async function loadPlex() {
+    if (plexInstalled === false && !loadPlex.recheck) return;      // not installed: re-checked once a minute
+    if (plexInstalled && (!plexVisible || document.hidden)) return;
+    loadPlex.recheck = false;
+    renderPlex(await getJSON(S.api.plex));
+  }
+  if (S.admin) {
+    new IntersectionObserver((ents) => { plexVisible = ents.some((e) => e.isIntersecting); }).observe($("plexCard"));
+    setInterval(() => { loadPlex.recheck = true; }, 60000);
+  }
+
   /* ============================================================ apps */
   let statusMap = {}, updReady = false;
-  const apps = (S.apps || []).slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
+  const apps = S.pages.slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
 
   const cardCache = new Map();
   function appCard(a) {
@@ -1206,12 +1581,10 @@
     try {
       const list = await getJSON(S.api.status);
       statusMap = {}; list.forEach((s) => (statusMap[s.name] = s));
-      bus.emit("status", list);
     } catch (_) { /* keep previous */ }
     renderApps();
     sideDots();
   }
-  S.reloadStatus = loadStatus;             // Application Control after a start / stop from Ctrl+K
 
   async function service(app, fn) {
     const r = await fetch(S.api.service, {
@@ -1245,8 +1618,7 @@
      their own updater, qBittorrent only says a newer version exists. One upgrade at a time, always
      after a confirmation; "Update all" works down the list one by one. */
   const upd = { data: null, timer: null, queue: [], dlg: null, prevJobs: {} };
-  const hist = { filter: "all", app: "", entries: [], expanded: null, back: null };
-  const histOpen = () => page.cur === "updates" && !!$("histCard") && !$("histCard").hidden;
+  const hist = { open: false, filter: "all", app: "", entries: [], expanded: null, back: null };
   updReady = true;
   const UPD_HOW = {
     autobrr: "The server runs swizzin's autobrr upgrade: it downloads the official release and restarts autobrr for each user (a few seconds). If autobrr doesn't come back up, the previous version is put back.",
@@ -1324,7 +1696,7 @@
     // step 1 drops the old version ("v4.0.20 →"), step 2 the words after the new one ("available")
     const over = (uv) => { const r = document.createRange(); r.selectNodeContents(uv);   // buttons don't report scrollWidth
       return r.getBoundingClientRect().width > uv.getBoundingClientRect().width + 1; };
-    document.querySelectorAll("#apps .upd .uv, #updList .upd .uv").forEach((uv) => {
+    document.querySelectorAll("#apps .upd .uv").forEach((uv) => {
       const row = uv.closest(".upd");
       row.classList.remove("tight", "tighter");
       if (!uv.querySelector(".vi, .vn, .hn")) return;
@@ -1334,8 +1706,7 @@
   }
   if (window.ResizeObserver) {
     let fitT;
-    const ro = new ResizeObserver(() => { clearTimeout(fitT); fitT = setTimeout(fitUpdRows, 80); });
-    ro.observe($("apps")); if ($("updList")) ro.observe($("updList"));
+    new ResizeObserver(() => { clearTimeout(fitT); fitT = setTimeout(fitUpdRows, 80); }).observe($("apps"));
   }
   // "x min ago" from a unix time (the other ago() above takes an age in seconds)
   function agoTs(t) {
@@ -1362,10 +1733,7 @@
     const ready = list.filter(([, a]) => inUpdateAll(a)).map(([n]) => n);
     $("updHead").hidden = !list.length && !d.supported;
     $("updPill").hidden = !avail; $("updPill").textContent = `${avail} update${avail === 1 ? "" : "s"}`;
-    $("histCard").hidden = !hasF("history");
-    updCounts(avail);
-    $("updNote").textContent = !d.supported && !list.length ? "Run box update on the server to enable update checks"
-      : d.checking ? "Checking every app now…" : d.checked ? `Checked ${agoTs(d.checked)} · the server checks every 6 hours` : "Not checked yet";
+    $("updHist").hidden = !hasF("history");
     const chk = $("updCheck");
     chk.disabled = d.checking || !d.supported; chk.textContent = d.checking ? "Checking…" : "Check now";
     chk.title = !d.supported ? "Run box update on the server to enable update checks" : d.cooldown && !d.checking ? `Checked recently; available again in ${Math.ceil(d.cooldown / 60)} min` : "Check every app for updates now";
@@ -1376,38 +1744,6 @@
     const sum = $("svcSummary"), extra = d.checked ? ` · updates checked ${agoTs(d.checked)}` : "";
     sum.dataset.upd = extra;
     sum.textContent = sum.textContent.replace(/ · updates checked .*$/, "") + extra;
-    renderUpdList();
-  }
-  // how many updates wait: the menu badge (Updates) and the other users' Applications card
-  function updCounts(n) {
-    S.nav.badge("updates", n, n ? `${n} update${n === 1 ? "" : "s"} waiting` : "", "");
-    bus.emit("updates", { waiting: n, data: upd.data });
-    const a = $("appsUpd"); a.hidden = !n; a.textContent = `${n} update${n === 1 ? "" : "s"} →`;
-  }
-  // the Updates page: what waits, what's held, what's up to date; the same rows (and buttons) as the app cards
-  function renderUpdList() {
-    const box = $("updList"); if (!box || !upd.data) return;
-    const groups = { wait: [], held: [], ok: [] };
-    Object.keys(upd.data.apps).sort((x, y) => prettyApp2(x).localeCompare(prettyApp2(y))).forEach((n) => {
-      const r = updRow(n); if (!r) return;
-      groups[r.cls === "held" ? "held" : r.cls === "ok" ? "ok" : "wait"].push([n, r]);
-    });
-    const row = ([n, r]) => {
-      const p = apps.find((a) => a.name === n) || { name: n, pretty_name: prettyApp2(n), img: n };
-      return `<div class="ul-row" data-app="${esc(n)}">${iconHTML("app-icon ul-ico", p)}<span class="ul-name">${esc(prettyApp2(n))}</span><div class="upd ${r.cls}">${r.html}</div></div>`;
-    };
-    const head = (t, note) => `<div class="sub-head"><span>${t}</span><span class="muted">${note}</span></div>`;
-    const d = upd.data;
-    let html = groups.wait.length ? head("Waiting", `${groups.wait.length}`) + `<div class="ul-list">${groups.wait.map(row).join("")}</div>`
-      : `<p class="ul-empty">${!d.supported && !Object.keys(d.apps).length ? "Update checks start once the server has run <code>box update</code>." : d.checked ? "Every app is up to date." : "No update check yet: the server checks every 6 hours, or press Check now."}</p>`;
-    if (groups.held.length) html += head("Held", "kept at their version until you release them") + `<div class="ul-list">${groups.held.map(row).join("")}</div>`;
-    if (groups.ok.length) html += head("Up to date", `${groups.ok.length}`) + `<div class="ul-list">${groups.ok.map(row).join("")}</div>`;
-    if (box.dataset.sig === html) return;
-    const f = box.contains(document.activeElement) && document.activeElement.closest("[data-app]");
-    const key = f && [f.dataset.app, document.activeElement.dataset.upd];
-    box.dataset.sig = html; box.innerHTML = html;
-    if (key) { const again = box.querySelector(`[data-app="${CSS.escape(key[0])}"] [data-upd="${CSS.escape(key[1] || "")}"]`) || box.querySelector(`[data-app="${CSS.escape(key[0])}"] button`); if (again) again.focus({ preventScroll: true }); }
-    fitUpdRows();
   }
   function noteJobChanges() {
     Object.entries(upd.data.apps).forEach(([n, a]) => {
@@ -1415,7 +1751,7 @@
       const rbk = a.job && a.job.kind === "rollback";
       if (was === "running" && st === "done") toast(rbk ? `${prettyApp2(n)} rolled back and held` : `${prettyApp2(n)} updated to ${vtxt(a.installed)}`);
       if (was === "running" && st === "failed") toast(`${prettyApp2(n)} ${rbk ? "rollback" : "update"} failed`);
-      if (was === "running" && st !== "running" && histOpen()) loadHistory();
+      if (was === "running" && st !== "running" && hist.open) loadHistory();
       upd.prevJobs[n] = st;
     });
   }
@@ -1480,8 +1816,7 @@
     const a = upd.data && upd.data.apps[name], dlg = $("updDlg"), P = prettyApp2(name);
     if (!a && mode !== "all" && mode !== "hlog") return;
     const go = $("updGo"), link = $("updLink"), notes = $("updNotes");
-    const ba = document.activeElement, bRow = ba && ba.closest && ba.closest("[data-app]");
-    upd.dlg = { mode, name, back: ba, backKey: bRow && ba.dataset.upd ? [bRow.closest("#updList") ? "#updList" : "#apps", bRow.dataset.app, ba.dataset.upd] : null };
+    upd.dlg = { mode, name, back: document.activeElement };
     notes.classList.toggle("log", mode === "log" || mode === "hlog"); notes.textContent = "";
     link.hidden = true; go.hidden = false; go.disabled = !!(upd.data && upd.data.busy);
     $("updCancel").textContent = "Cancel";
@@ -1559,7 +1894,7 @@
       if (d.ok && action === "rollback") upd.prevJobs[name] = "running";
       toast(d.message || (d.ok ? "Done" : "Didn't work"));
       paintUpdates();
-      if (histOpen()) loadHistory();
+      if (hist.open) loadHistory();
     } catch (e) { toast(`Couldn't do that: ${e.message}`); }
     loadUpdates();
   }
@@ -1615,12 +1950,13 @@
       renderHistory();
     } catch (e) { $("uhList").innerHTML = `<p class="uh-empty">Couldn't load the history (${esc(e.message)}).</p>`; }
   }
-  // the History action in an app's ⋯ dialog: the Updates page, scrolled to the history of that app
-  function showHistory(app) {
-    if (!$("histCard")) return;
-    hist.app = app || "";
-    go("updates", { target: $("histCard") });
-    loadHistory();
+  function showHistory(on, app) {
+    const panel = $("updHistory"); if (!panel) return;
+    hist.open = on;
+    if (on && app !== undefined) hist.app = app || "";
+    panel.hidden = !on; $("apps").hidden = on; $("svcSearch").hidden = on;
+    const b = $("updHist"); b.textContent = on ? "← Apps" : "History"; b.setAttribute("aria-pressed", String(on));
+    if (on) loadHistory();
   }
   if (S.admin && S.api.updates && $("updHistory")) {
     $("updHistory").addEventListener("click", (e) => {
@@ -1636,31 +1972,29 @@
       if (m) { hist.expanded = hist.expanded === m.dataset.hid ? null : m.dataset.hid; renderHistory(); const again = $("uhList").querySelector(`[data-hid="${CSS.escape(m.dataset.hid)}"]`); if (again) again.focus(); }
     });
     $("uhApp").addEventListener("change", (e) => { hist.app = e.target.value; renderHistory(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !e.defaultPrevented && hist.open && $("updDlg").hidden && cmdk.el.hidden) showHistory(false); });
   }
   function closeUpd() {
     const dlg = $("updDlg"); if (dlg.hidden) return;
     dlg.hidden = true;
-    const back = upd.dlg && upd.dlg.back, key = upd.dlg && upd.dlg.backKey; upd.dlg = null;
+    const back = upd.dlg && upd.dlg.back; upd.dlg = null;
     if (back && back.isConnected) back.focus();
-    else if (key) { const f = document.querySelector(`${key[0]} [data-app="${CSS.escape(key[1])}"] [data-upd="${CSS.escape(key[2])}"]`); if (f) f.focus(); }
   }
   if (S.admin && S.api.updates) {
-    // update rows on the app cards and on the Updates page: one set of actions and one dialog for both
-    const onUpdClick = (e) => {
+    $("apps").addEventListener("click", (e) => {
       const b = e.target.closest("[data-upd]"); if (!b) return;
-      const name = b.closest("[data-app]").dataset.app, act = b.dataset.upd;
+      const name = b.closest(".app").dataset.app, act = b.dataset.upd;
       if (act === "release") { updAction("release", name); return; }
       openUpd({ log: "log", manage: "manage", rollback: "rollback" }[act] || "notes", name);
-    };
-    $("apps").addEventListener("click", onUpdClick);
-    $("updList").addEventListener("click", onUpdClick);
+    });
     $("updActs").addEventListener("click", (e) => {
       const b = e.target.closest("[data-dact]"); if (!b || !upd.dlg) return;
       const name = upd.dlg.name, act = b.dataset.dact;
       closeUpd();
-      if (act === "history") { showHistory(name); return; }
+      if (act === "history") { showHistory(true, name); return; }
       updAction(act, name);
     });
+    $("updHist").addEventListener("click", () => showHistory(!hist.open));
     $("updCheck").addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true; b.textContent = "Checking…";
       try { const d = await updPost({ action: "check" }); upd.data = d; if (!d.ok) toast(d.message); paintUpdates(); }
@@ -1695,133 +2029,6 @@
     document.addEventListener("visibilitychange", () => { if (!document.hidden) loadUpdates(); });
   }
 
-  /* ============================================================ server health (Dashboard)
-     The score, the areas and the list come from /api/health (core/health.py has the rules); this draws them.
-     Every state has a word as well as a colour. */
-  const H_STATE = { ok: ["good", "OK"], warn: ["warn", "Watch"], crit: ["crit", "Problem"], unknown: ["", "No data"] };
-  const H_LEVEL = { crit: ["✕", "Problem"], warn: ["!", "Watch"], info: ["i", "Note"] };
-  const AREA_SEC = { cpu: "performance", memory: "performance", drives: "storage", raid: "storage/raid", space: "storage",
-    temps: "hardware/temperatures", services: "services", fail2ban: "fail2ban" };
-  const health = { data: null, fresh: false };
-  const every_ = (sec) => (sec < 3600 ? `${sec / 60} min` : `${+(sec / 3600).toFixed(1)} h`);
-  async function loadHealth() {
-    if (!S.admin || !S.api.health) return;
-    const fresh = health.fresh; health.fresh = false;
-    health.data = await getJSON(S.api.health + (fresh ? "?fresh=1" : ""));
-    renderHealth(health.data);
-    bus.emit("health", health.data);
-  }
-  function renderHealth(h) {
-    const all = h.areas || [], items = h.attention || [], known = all.some((a) => a.state !== "unknown");
-    const lv = h.state === "crit" ? "crit" : h.state === "warn" ? "warn" : "good";
-    tween($("healthScore"), known ? h.score : null);
-    const arc = $("healthArc");
-    arc.style.strokeDashoffset = CIRC * (1 - (known ? h.score : 0) / 100);
-    arc.style.stroke = levelColor(lv); arc.style.filter = `drop-shadow(0 0 6px ${levelColor(lv)}88)`;
-    const badge = $("healthBadge");
-    badge.className = "badge " + (known ? lv : ""); badge.textContent = !known ? "" : lv === "good" ? "Healthy" : lv === "warn" ? "Needs a look" : "Needs attention";
-    const n = { crit: 0, warn: 0, info: 0 };
-    items.forEach((i) => { n[i.level] = (n[i.level] || 0) + 1; });
-    $("healthNote").textContent = `Checked ${agoTs(h.t)} · ${all.filter((a) => a.state !== "unknown").length} of ${all.length} areas reporting`;
-    const bad = all.filter((a) => a.state === "crit"), watch = all.filter((a) => a.state === "warn");
-    const names = (l) => l.map((a) => a.name.toLowerCase()).join(", ");
-    $("healthSum").textContent = !known ? "The panel can't read this server's health yet."
-      : bad.length ? `Problem with ${names(bad)}${watch.length ? `; keep an eye on ${names(watch)}` : ""}.`
-      : watch.length ? `Keep an eye on ${names(watch)}. Everything else is fine.`
-      : "Everything the panel can see is fine.";
-    $("healthAreas").innerHTML = all.map((a) => {
-      const [cls, word] = H_STATE[a.state] || H_STATE.unknown, sec = AREA_SEC[a.id];
-      return `<li><a class="ha" href="#/${sec}" title="${esc(a.name)}: ${esc(word)} · ${esc(a.text)} (opens ${esc(secName(sec))})">`
-        + `<span class="ha-dot ${cls}" aria-hidden="true"></span><span class="ha-name">${esc(a.name)}</span><span class="ha-text">${esc(a.text)}</span>`
-        + `<span class="ha-state ${cls}">${word}</span></a></li>`;
-    }).join("");
-    // needs attention: worst first, each with the page that has the details
-    $("attnNote").textContent = !items.length ? "Nothing needs a look right now"
-      : [n.crit && `${n.crit} problem${n.crit > 1 ? "s" : ""}`, n.warn && `${n.warn} to watch`, n.info && `${n.info} note${n.info > 1 ? "s" : ""}`].filter(Boolean).join(" · ");
-    const list = $("attnList"), html = items.length ? items.map((i) => {
-      const [ico, word] = H_LEVEL[i.level] || H_LEVEL.info;
-      return `<li class="at ${esc(i.level)}"><span class="at-ico" aria-hidden="true">${ico}</span>`
-        + `<div class="at-main"><b><span class="sr">${word}: </span>${esc(i.title)}</b><p>${esc(i.detail)}</p></div>`
-        + `<a class="pill pop-mini at-go" href="#/${esc(i.section)}" aria-label="Open ${esc(secName(i.section))}">${esc(secName(i.section))} →</a></li>`;
-    }).join("") : `<li class="at-none"><span class="at-ok" aria-hidden="true">✓</span><span>Everything the panel checks looks fine: drives, arrays, space, temperatures, memory, services and its data sources.</span></li>`;
-    if (list.dataset.sig !== html) { list.dataset.sig = html; list.innerHTML = html; }
-    renderSources(h.sources || []);
-    S.nav.badge("dashboard", n.crit + n.warn, `${n.crit + n.warn} need${n.crit + n.warn === 1 ? "s" : ""} attention`, n.crit ? "crit" : "warn");
-  }
-  const SRC_WORD = { ok: "", warn: "late", crit: "stopped", unknown: "no data yet" };
-  function renderSources(list) {
-    const late = list.filter((x) => x.state === "warn" || x.state === "crit").length;
-    $("srcNote").textContent = !list.length ? "None installed yet" : late ? `${late} of ${list.length} late: their cards show older numbers` : `All ${list.length} up to date`;
-    const html = list.length ? list.map((x) => {
-      const [cls] = H_STATE[x.state] || H_STATE.unknown, word = SRC_WORD[x.state];
-      return `<li class="src" title="${esc(x.name)} · ${esc(x.unit)}${word ? " · " + esc(word) : ""}"><span class="ha-dot ${cls}" aria-hidden="true"></span>`
-        + `<span class="src-name">${esc(x.name)}</span><span class="src-age ${cls}">${x.age_s == null ? "no data yet" : esc(ago(x.age_s))}${word && x.age_s != null ? ` · ${word}` : ""}</span>`
-        + `<span class="src-every">every ${esc(every_(x.every_s))}</span></li>`;
-    }).join("") : `<li class="empty">The panel's background collectors aren't installed: run <code>box update</code> on the server.</li>`;
-    const box = $("srcList");
-    if (box.dataset.sig !== html) { box.dataset.sig = html; box.innerHTML = html; }
-  }
-
-  /* ------------------------------------------------------------ diagnostics
-     The plain-text summary behind every "Copy diagnostics" button is built by the server (core/diag.py,
-     /api/diagnostics?format=txt): versions, the system, services, health and the audit log, with IP addresses
-     and user names taken out (the host name stays). The Diagnostics page (page-diagnostics.js) shows the same
-     report. */
-  let diagCache = { t: 0, text: "" };
-  async function diagText() {
-    if (Date.now() - diagCache.t < 30000 && diagCache.text) return diagCache.text;
-    const r = await fetch(S.url("api/diagnostics?format=txt"), { credentials: "same-origin", headers: { "X-Requested-With": "XMLHttpRequest" } });
-    if (r.status === 401) { location.reload(); throw new Error("auth"); }
-    if (!r.ok) throw new Error(String(r.status));
-    diagCache = { t: Date.now(), text: await r.text() };
-    return diagCache.text;
-  }
-  async function copyText(t) {
-    try { await navigator.clipboard.writeText(t); return true; } catch (_) { /* plain http: the old way below */ }
-    const ta = document.createElement("textarea");
-    ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";
-    document.body.appendChild(ta); ta.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
-    ta.remove();
-    return ok;
-  }
-  async function copyDiag() {
-    let ok = false;
-    try {
-      // the text arrives after the click: a ClipboardItem holding the promise keeps the click's permission (Safari)
-      if (!(Date.now() - diagCache.t < 30000) && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
-        await navigator.clipboard.write([new ClipboardItem({ "text/plain": diagText().then((t) => new Blob([t], { type: "text/plain" })) })]);
-        ok = true;
-      } else ok = await copyText(await diagText());
-    } catch (_) {
-      try { ok = await copyText(await diagText()); } catch (e) { ok = false; }
-    }
-    toast(ok ? "Diagnostics copied: no IP addresses or user names" : "Couldn't copy: download the .txt on the Diagnostics page instead");
-    return ok;
-  }
-  // Refresh: every card's loader runs now instead of at its next turn
-  async function refreshAll() {
-    const b = $("refreshBtn");
-    if (b) { b.disabled = true; b.classList.add("spin"); }
-    health.fresh = true;
-    loops.forEach((run) => run());
-    bus.emit("refresh");
-    if (S.api.updates) loadUpdates();
-    if (specsData) loadSpecs();
-    if (histOpen()) loadHistory();
-    setTimeout(() => { if (b) { b.disabled = false; b.classList.remove("spin"); } toast("Refreshed"); }, 700);
-  }
-  if (S.admin) {
-    $("refreshBtn").addEventListener("click", refreshAll);
-    onSection("updates", () => { if (hasF("history")) loadHistory(); requestAnimationFrame(fitUpdRows); });
-    onSection("network", () => { if (!specsData) loadSpecs(); loadSpeed(); });
-    onSection("diagnostics", () => { if (!specsData) loadSpecs(); renderInventory(); });
-    S.renderInventory = renderInventory;
-    onSection("dashboard", () => loadSpeed());
-    S.refresh = refreshAll; S.copyDiag = copyDiag; S.copyText = copyText;
-  }
-
   /* ============================================================ command palette (Ctrl+K)
      Everything the page can do, by typing: open an app, jump to a card, start / stop / restart a
      service, switch theme, run the speed test, copy the IP. Stopping or restarting asks for a
@@ -1832,9 +2039,7 @@
     const out = [];
     const add = (group, label, run, extra) => out.push(Object.assign({ group, label, run, keys: label.toLowerCase() }, extra || {}));
     apps.filter((a) => a.url).forEach((a) => add("Apps", `Open ${a.pretty_name}`, () => window.open(a.url, "_blank", "noopener"), { hint: a.url }));
-    // a shared server's other users: their apps card's start / stop (an admin's come from Application Control,
-    // page-apps.js, with the same confirm and the same meaning as its rows)
-    if (!S.admin) apps.filter((a) => a.systemd && statusMap[a.name]).forEach((a) => {
+    apps.filter((a) => a.systemd && statusMap[a.name]).forEach((a) => {
       const st = statusMap[a.name], doIt = (fn, done) => async () => {
         try { await service(a.name, fn); toast(`${done} ${a.pretty_name}`); } catch (err) { toast(`${a.pretty_name}: ${err.message}`); }
         setTimeout(loadStatus, 1500);
@@ -1843,28 +2048,16 @@
       if (st.active) add("Services", `Stop ${a.pretty_name}`, doIt("disable", "Stopped and disabled"), { confirm: true, hint: "stops and disables at boot" });
       else add("Services", `Start ${a.pretty_name}`, doIt("enable", "Started and enabled"), { hint: "starts and enables at boot" });
     });
-    S.cmdPages().forEach((x) => {
-      const g = P.groupOf(x.id);
-      add("Pages", `Go to ${x.title}`, () => go(x.id), { hint: x.id === page.cur ? "this page" : (g ? g.title + " · " : "") + (x.subtitle || ""), keys: `go to ${x.title} ${x.id} ${g ? g.title : ""}`.toLowerCase() });
-      if (x.commands) { try { x.commands().forEach((c) => add(c.group || x.title, c.label, c.run, { hint: c.hint, confirm: c.confirm })); } catch (e) { console.warn(e); } }
-    });
-    // every card heading, on the page it belongs to (cards drawn by page scripts included)
-    document.querySelectorAll("#grid section.card:not([hidden]) h2").forEach((h) => {
-      const sec = h.closest("section"), holder = sec.closest("[data-section]");
-      const t = h.querySelector(".ch-title"), name = (t ? t.textContent : (h.childNodes[0] && h.childNodes[0].textContent) || h.textContent).trim();
-      if (!holder || !name) return;
-      const on = holder.dataset.section.split(" ").filter((id) => P.get(id)), where = on.includes(page.cur) ? page.cur : on[0];
-      if (where) add("Go to", name, () => go(where, { target: sec }), { hint: secName(where) });
+    document.querySelectorAll("main section.card:not([hidden]) h2").forEach((h) => {
+      const sec = h.closest("section"), name = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
+      if (name) add("Go to", name, () => { sec.scrollIntoView({ behavior: "smooth", block: "start" }); sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash"); });
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
-      // "Run speed test" comes from Network, Speed tests (page-netperf.js)
-      add("Server", "Copy diagnostics", copyDiag, { hint: "no IP addresses or user names" });
-      add("Server", "Refresh every card", refreshAll);
-      if (S.api.updates) add("Server", "Check for app updates", () => { go("updates"); const b = $("updCheck"); if (b && !b.disabled) b.click(); });
+      add("Server", "Run speed test", () => { document.querySelector('[data-pop="popSpecs"]').click(); setTimeout(() => { const b = $("speedRun"); if (b && !b.disabled) runSpeed(b); }, 400); }, { hint: "M-Lab, about 20 s" });
       add("Server", "Copy IPv4 address", () => { const b = document.querySelector('[data-copy="ip4"]'); if (b && !b.hidden) b.click(); });
     }
-    [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { if (SKY) { SKY.setMode(m); savePrefs(); } }));
+    [["auto", "Auto (Obsidian & Porcelain, follows the sun)"], ["day", "Light (Porcelain)"], ["night", "Dark (Obsidian)"]].forEach(([m, n]) => add("Theme", `Theme: ${n}`, () => { SKY.setMode(m); savePrefs(); }));
     return out;
   }
   function score(q, it) {
@@ -1939,25 +2132,101 @@
     } catch (_) { /* quota not installed */ }
   }
 
-  /* ============================================================ media queue (Sonarr / Radarr)
-     The Dashboard's Downloads tab (page-apps.js) draws it from the bus. */
-  async function loadMedia() { bus.emit("media", await getJSON(S.api.media)); }
+  /* ============================================================ media queue (Sonarr / Radarr) */
+  const APPNAME = { sonarr: "Sonarr", radarr: "Radarr" };
+  const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+  const HM = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+  function dayLabel(d) {
+    const a = new Date(); a.setHours(0, 0, 0, 0);
+    const b = new Date(d); b.setHours(0, 0, 0, 0);
+    const n = Math.round((b - a) / 86400000);
+    return n <= 0 ? "Today" : n === 1 ? "Tomorrow" : WEEKDAY.format(d);
+  }
+  function etaText(q) {
+    if (!q.eta) return "";
+    const s = (new Date(q.eta) - Date.now()) / 1000;
+    return s > 0 ? `${dur(s)} left` : "";
+  }
+  async function loadMedia() {
+    const d = await getJSON(S.api.media), card = $("mediaCard");
+    if (!d.available) { card.hidden = true; return; }
+    card.hidden = false;
+    const bad = d.apps.filter((a) => !a.ok);
+    $("mediaNote").textContent = d.apps.map((a) => APPNAME[a.name] || a.name).join(" and ") +
+      (bad.length ? ` · ${bad.map((a) => `${APPNAME[a.name]} ${a.error}`).join(", ")}` : " · updates every minute");
+    $("mediaLinks").innerHTML = d.apps.map((a) => {
+      const p = (S.pages || []).find((x) => x.name === a.name);
+      return p && p.url ? `<a class="pill pop-mini" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(APPNAME[a.name])}</a>` : "";
+    }).join("");
+    $("mqCount").textContent = d.queue.length ? String(d.queue.length) : "";
+    $("mediaQueue").innerHTML = d.queue.length ? d.queue.slice(0, 8).map((q) => `
+      <div class="mq-row${q.warn ? " warn" : ""}" title="${esc(q.client ? "Download client: " + q.client : "")}">
+        <div class="mq-top"><span class="mq-title">${esc(q.title)}${q.sub ? ` <small>${esc(q.sub)}</small>` : ""}</span>
+          <span class="mq-pct">${q.pct == null ? esc(q.state || "queued") : q.pct.toFixed(0) + "%"}</span></div>
+        <div class="mq-bar"><i style="width:${q.pct == null ? 0 : Math.max(1, q.pct)}%"></i></div>
+        <div class="mq-meta"><span>${esc(APPNAME[q.app])}${q.state && q.pct != null ? " · " + esc(q.state) : ""}${q.warn ? " · needs attention" : ""}</span>
+          <span>${q.left > 0 ? esc(bytes(q.left, 1)) + " to go" : ""}${etaText(q) ? " · " + esc(etaText(q)) : ""}</span></div>
+      </div>`).join("") : `<div class="empty">Nothing downloading</div>`;
+    $("mcTitle").textContent = `Coming up · next ${d.days} days`;
+    $("mcCount").textContent = d.upcoming.length ? String(d.upcoming.length) : "";
+    let last = "";
+    $("mediaCal").innerHTML = d.upcoming.length ? d.upcoming.slice(0, 12).map((u) => {
+      const t = new Date(u.when), lab = dayLabel(t), head = lab !== last ? `<div class="mc-day">${esc(lab)}</div>` : "";
+      last = lab;
+      return `${head}<div class="mc-row"><span class="mc-time">${u.app === "sonarr" ? esc(HM.format(t)) : ""}</span>
+        <span class="mc-title">${esc(u.title)}${u.sub ? ` <small>${esc(u.sub)}</small>` : ""}</span>
+        <span class="mc-st ${u.has_file ? "got" : ""}">${u.has_file ? "Downloaded" : esc(APPNAME[u.app])}</span></div>`;
+    }).join("") : `<div class="empty">Nothing scheduled this week</div>`;
+  }
+
+  /* ============================================================ app uptime (24 h) */
+  let uptimeData = null;
+  const HR = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric" });
+  const prettyApp = (n) => ((S.pages || []).find((p) => p.name === n) || {}).pretty_name || n;
+  function cellClass(c) {
+    if (!c || !c.expected) return "off";
+    const r = c.up / c.expected;
+    return r >= 0.999 ? "ok" : r >= 0.5 ? "part" : "down";
+  }
+  async function loadUptime() {
+    const d = await getJSON(S.api.uptime);
+    uptimeData = d;
+    const card = $("uptimeCard");
+    if (!d.apps || !d.apps.length) { card.hidden = true; return; }
+    card.hidden = false;
+    const sampled = d.panel_samples.reduce((a, b) => a + b, 0);
+    $("uptimeNote").textContent = sampled < 60 ? "Collecting — the strips fill in over the next 24 hours" : "Last 24 hours · checked every minute";
+    $("uptimeGrid").innerHTML = d.apps.map((a, ai) => {
+      const pct = a.pct == null ? "–" : a.pct >= 99.995 ? "100%" : a.pct.toFixed(a.pct >= 99 ? 2 : 1) + "%";
+      const nowCls = a.now === "up" ? "on" : a.now === "down" ? "off" : "";
+      return `<div class="up-row" data-a="${ai}">
+        <span class="up-name"><i class="side-dot ${nowCls}" aria-hidden="true"></i>${esc(prettyApp(a.name))}</span>
+        <span class="up-strip" role="img" aria-label="${esc(prettyApp(a.name))}: ${esc(pct)} up in the last 24 hours">${a.hours.map((c, i) =>
+          `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>
+        <b class="up-pct${a.pct != null && a.pct < 99 ? " warn" : ""}">${pct}</b></div>`;
+    }).join("");
+  }
+  if (S.admin && $("uptimeGrid")) {
+    $("uptimeGrid").addEventListener("pointermove", (e) => {
+      const cell = e.target.closest(".uc"), row = e.target.closest(".up-row");
+      if (!cell || !row || !uptimeData) return hideTip();
+      const a = uptimeData.apps[+row.dataset.a], i = +cell.dataset.h, c = a.hours[i];
+      const t0 = new Date((uptimeData.start + i * 3600) * 1000), t1 = new Date(t0.getTime() + 3600000);
+      const what = !c ? "No data (panel wasn't running)" : !c.expected ? "Stopped and disabled on purpose"
+        : `Running ${c.up} of ${c.expected} minutes checked`;
+      showTip(`<div class="t-title">${esc(prettyApp(a.name))} · ${HR.format(t0)} – ${HOUR.format(t1)}</div><div class="t-row"><span>${esc(what)}</span></div>`, e.clientX, e.clientY);
+    });
+    $("uptimeGrid").addEventListener("pointerleave", hideTip);
+  }
 
   /* ============================================================ loops */
   // Loops slow down 5x in a hidden tab. Coming back runs each slowed loop at once instead of leaving the
   // page up to 25 minutes stale.
-  // Refresh runs every loop at once (one that's already running just finishes).
-  const wakers = [], loops = [];
+  const wakers = [];
   function every(ms, fn) {
-    let t, slow = false, busy = false;
-    const run = async () => {
-      clearTimeout(t); if (busy) return;
-      busy = true; slow = false;
-      try { await fn(); } catch (e) { console.warn(e); }
-      busy = false; slow = document.hidden; t = setTimeout(run, slow ? ms * 5 : ms);
-    };
-    wakers.push(() => { if (slow) run(); });
-    loops.push(run);
+    let t, slow = false;
+    const run = async () => { slow = false; try { await fn(); } catch (e) { console.warn(e); } slow = document.hidden; t = setTimeout(run, slow ? ms * 5 : ms); };
+    wakers.push(() => { if (slow) { clearTimeout(t); run(); } });
     run(); return () => clearTimeout(t);
   }
   document.addEventListener("visibilitychange", () => { if (!document.hidden) wakers.forEach((w) => w()); });
@@ -1975,10 +2244,12 @@
     every(300000, loadPlace);
     if (store.get("wxMode", "server") === "device") setTimeout(() => deviceWeather(false), 400);
     every(600000, () => store.get("wxMode", "server") === "device" ? deviceWeather(false) : null);
+    every(60000, loadF2b);
+    every(60000, loadUptime);
     every(60000, loadMedia);
-    every(30000, loadHealth);
-    setTimeout(() => { if (!specsData) loadSpecs(); }, 1500);   // the inventory, the speed test's port speed, diagnostics
     if (S.api.updates) loadUpdates();
-    setInterval(() => { tickClock(); liveState(); }, 1000);
+    loadPlex.recheck = true;
+    every(5000, loadPlex);
+    setInterval(tickClock, 1000);
   }
 })();

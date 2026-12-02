@@ -18,7 +18,6 @@ class Config:
     FORMS_LOGIN = True
     NETWORK_TOTALS = False
     DISK_UNITS = "iec"
-    METRICS_DB = "/var/lib/swizzin/metrics/metrics.sqlite3"   # written by swizzin-metrics.service
 
     NETWORK_INFO_CUTOFF = "YYYY-MM-DD"
     NETWORK_INFO_TOP = True
