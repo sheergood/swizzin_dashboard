@@ -1,19 +1,9 @@
-/* Overview (static/js/page-overview.js): health cards and the CPU / memory detail cards */
+/* Overview (static/js/page-overview.js): Network live and the last speed test */
 .ov-net { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .ov-rate { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: rgba(var(--hl), .045); border: 1px solid var(--line); min-width: 0; }
 .ov-rate b { font: 600 18px/1.2 var(--mono); letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-rate small { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #ovNetKv .kvl { grid-template-columns: 1fr; margin-top: 6px; }
-.ov-srcs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.ov-srcs li { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 2px; border-top: 1px solid var(--line); font-size: 13px; }
-.ov-srcs li:first-child { border-top: 0; }
-.ov-srcs li.empty { display: block; border: 1px dashed var(--line); }
-.ov-mini-h { display: flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; color: var(--ink-2); }
-.ov-mini { margin: 2px 0 4px; }
-.ov-mini .tc-plot { background: var(--well); }
-.ov-membar { height: 8px; margin-top: 6px; }
-#ovMem .legend-inline { margin-top: 2px; }
-#ovSpeed .st-compact .st-note { display: none; }
 #ovSpeed .st-compact { min-height: 0; }
-#ovSpeed .card-body, #ovNet .card-body, #ovSrc .card-body, #ovCpu .card-body, #ovMem .card-body { display: flex; flex-direction: column; gap: 10px; }
+#ovSpeed .card-body, #ovNet .card-body { display: flex; flex-direction: column; gap: 10px; }
 @media (max-width: 420px) { .ov-net { grid-template-columns: 1fr; } }

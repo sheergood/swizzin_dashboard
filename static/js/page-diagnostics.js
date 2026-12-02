@@ -1,11 +1,13 @@
-/* Diagnostics (System Dashboard): the server's report from /api/diagnostics (core/diag.py) in collapsible
-   groups — Application, System, Services, Health, Audit, and with Advanced also Packages, Kernel and sysctl,
-   Mounts and Recent panel errors. Copy, .txt, .json and Bundle (.zip) are the same report with IP addresses
-   and user names taken out. Beside it: Quick actions (refresh, copy, logs, updates, restart, shut down) and
-   the panel's latest actions from its audit log. */
+/* Diagnostics (System Dashboard), four tabs: Report and Data sources (this file), Inventory (page-inventory.js)
+   and Logs (page-logs.js). #/diagnostics/<tab>; the old #/system, #/inventory and #/logs/<name> are aliases.
+   Report: the server's report from /api/diagnostics (core/diag.py) in collapsible groups — Application, System,
+   Services, Health, Audit, and with Advanced also Packages, Kernel and sysctl, Mounts and Recent panel errors.
+   Copy, .txt, .json and Bundle (.zip) are the same report with IP addresses and user names taken out. Beside it:
+   Quick actions (refresh, copy, logs, updates, restart, shut down) and the panel's latest actions from its audit
+   log. Data sources: the background collectors and how fresh their data is (the template's card, glass.js). */
 (() => {
   "use strict";
-  const S = window.SWZ, { esc, fmt, icon, ui, store, bus } = S;
+  const S = window.SWZ, { esc, fmt, icon, ui, store, bus } = S, P = S.pages;
   if (!S.admin) return;
   const API = S.url("api/diagnostics");
   const st = { el: null, data: null, adv: store.get("diag.adv", "0") === "1", open: null, loading: false, seq: 0 };
@@ -54,7 +56,8 @@
     ui.setStamp(st.el.querySelector("#dgCard").stampEl, d.t);
     paintToggle();
     const probs = d.groups.reduce((a, g) => a + (g.problems || 0), 0);
-    S.pages.setMeta("diagnostics", `${d.groups.length} groups${probs ? ` · ${probs} to look at` : " · nothing to look at"}${d.advanced ? " · full detail" : ""}`);
+    st.meta = `${d.groups.length} groups${probs ? ` · ${probs} to look at` : " · nothing to look at"}${d.advanced ? " · full detail" : ""}`;
+    if (P.tabNow("diagnostics") === "report") P.setMeta("diagnostics", st.meta);
     paintActivity(d);
   }
   function paintToggle() {
@@ -187,7 +190,7 @@
   async function quick(id, b) {
     if (id === "refresh") { if (S.refresh) S.refresh(); else load(true); }
     else if (id === "copy") { b.disabled = true; try { await (S.copyDiag ? S.copyDiag() : copy(b)); } finally { b.disabled = false; } }
-    else if (id === "logs") S.go("logs");
+    else if (id === "logs") S.go("diagnostics", { arg: "logs" });
     else if (id === "updates") {
       S.go("updates");
       const c = document.getElementById("updCheck");          // the app updates card's own Check now (glass.js)
@@ -196,18 +199,38 @@
     } else if ((id === "reboot" || id === "poweroff") && S.power) S.power.ask(id);
   }
 
-  bus.on("power", () => { if (S.pages.current() === "diagnostics") setTimeout(() => load(), 300); });
-  bus.on("refresh", () => { if (S.pages.current() === "diagnostics" && !st.loading) load(true); });
-  S.pages.register({
-    id: "diagnostics", group: "system", order: 84, icon: "pulse", title: "Diagnostics",
-    subtitle: "The panel, the server and its services in one report: to troubleshoot, or to share in a support request.",
+  bus.on("power", () => { if (P.tabNow("diagnostics") === "report") setTimeout(() => load(), 300); });
+  bus.on("refresh", () => { if (P.tabNow("diagnostics") === "report" && !st.loading) load(true); });
+  P.tab("diagnostics", {
+    id: "report", title: "Report", order: 10, icon: "pulse", hint: "the shareable report, quick actions, recent panel actions",
     render,
-    onShow() { load(); },
+    onShow() { if (st.meta) P.setMeta("diagnostics", st.meta); load(); },
     commands: () => [
-      { label: "Diagnostics: full detail", run() { S.go("diagnostics"); setTimeout(() => { const b = q("#dgFull"); if (b) b.click(); }, 50); }, hint: "advanced, every group open" },
+      { label: "Diagnostics: full detail", run() { S.go("diagnostics", { arg: "report" }); setTimeout(() => { const b = q("#dgFull"); if (b) b.click(); }, 50); }, hint: "advanced, every group open" },
       { label: "Download diagnostics bundle (.zip)", run() { location.href = `${API}?format=zip&advanced=${st.adv ? 1 : 0}`; }, hint: "no IP addresses or user names" },
       { label: "Restart the server", run() { if (S.power) S.power.ask("reboot"); }, hint: "asks first, in 1 minute" },
       { label: "Shut down the server", run() { if (S.power) S.power.ask("poweroff"); }, hint: "asks first, in 1 minute" },
     ],
   });
+
+  /* ------------------------------------------------------------ Data sources tab
+     The template's Data sources card (glass.js fills it from /api/health every 30 s) moves into the tab. */
+  function sourcesMeta() {
+    const h = (bus.last("health") || {}).data;
+    if (P.tabNow("diagnostics") === "sources") P.setMeta("diagnostics", h ? `Checked ${fmt.agoTs(h.t)} · from /api/health` : "Checking…");
+  }
+  P.tab("diagnostics", {
+    id: "sources", title: "Data sources", order: 30, icon: "gauge", hint: "the background collectors and how fresh their data is",
+    render(el) {
+      const c = document.getElementById("srcCard");
+      if (c) { c.removeAttribute("data-section"); c.classList.remove("off-section"); el.appendChild(c); }
+      bus.on("health", sourcesMeta);
+    },
+    onShow() { sourcesMeta(); },
+  });
+
+  P.register(Object.assign({
+    id: "diagnostics", group: "system", order: 90, icon: "pulse", title: "Diagnostics",
+    subtitle: "The report to troubleshoot or share, what the server runs, how fresh the panel's data is, and the logs.",
+  }, P.tabbed("diagnostics", { label: "Diagnostics", first: "report" })));
 })();

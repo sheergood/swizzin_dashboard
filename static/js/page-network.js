@@ -1,7 +1,8 @@
-/* Network (System Dashboard): throughput over time (the Telemetry chart, 5 minutes to 30 days, live for short
-   ranges) with the live rate, the interface and vnStat's totals under it, then vnStat's tables: the last 24 hours,
-   30 days, 12 months and the top days. Data: /api/metrics (via SWZ.telemetry), /api/live and /api/traffic (bus),
-   /api/netinfo (core/netinfo.py) and the last speed test (bus "speedtest"). */
+/* Network (System Dashboard), two tabs: Traffic (this file) and Speed tests (page-netperf.js).
+   Traffic: throughput over time (the standard history chart, 5 minutes to 30 days, live for short ranges) with
+   the live rate, the interface and vnStat's totals under it, then vnStat's tables: the last 24 hours, 30 days,
+   12 months and the top days. Data: /api/metrics (via SWZ.telemetry), /api/live and /api/traffic (bus),
+   /api/netinfo (core/netinfo.py) and the last speed test (bus "speedtest"). #/network/traffic, #/network/speed. */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, ui, bus, icon, store } = S;
@@ -75,7 +76,7 @@
       ["TCP", `${esc(i.tcp_cc || "–")} · ${esc(i.qdisc || "–")}`, "TCP congestion control and the default queueing discipline. BBR with fq usually gets the most out of a long-distance line."],
       ["Source", `${d ? "live counters every 2 s" : "live counters…"}${m && m.available ? " · history from the metrics collector" : " · no history yet"}`,
         "Live numbers come from /proc/net/dev through the panel; the chart's history from swizzin's metrics collector (5-second samples)."],
-      ["Speed test", last ? `↓ ${esc(mbit(last.download))} · ↑ ${esc(mbit(last.upload))} <span class="muted">${esc(fmt.agoTs(last.at))}</span> <a class="nw-link" href="#/netperf">Details</a>` : `<a class="nw-link" href="#/netperf">Run one on Network Performance</a>`],
+      ["Speed test", last ? `↓ ${esc(mbit(last.download))} · ↑ ${esc(mbit(last.upload))} <span class="muted">${esc(fmt.agoTs(last.at))}</span> <a class="nw-link" href="#/network/speed">Details</a>` : `<a class="nw-link" href="#/network/speed">Run one in Speed tests</a>`],
     ]);
   }
   const mbit = (v) => (v == null ? "–" : v >= 1000 ? (v / 1000).toFixed(2) + " Gbit/s" : (v >= 100 ? Math.round(v) : (+v).toFixed(1)) + " Mbit/s");
@@ -163,7 +164,7 @@
     if (st.shown) st.timer = setTimeout(loadInfo, 60000);
   }
   function meta() {
-    if (P.current() !== "network") return;
+    if (P.tabNow("network") !== "traffic") return;
     const parts = [], m = st.panel && st.panel.resp, v = st.info && st.info.vnstat, i = st.info && st.info.iface;
     if (i && i.available) parts.push(`${i.name}${i.speed ? " · " + linkText(i.speed) : ""}`);
     parts.push(m && m.available ? `History ${fmt.agoTs(m.last)}` : m ? "History not installed" : "History…");
@@ -204,11 +205,14 @@
     paintVn();
   }
 
-  P.register({
-    id: "network", group: "system", order: 60, icon: "network", title: "Network",
-    subtitle: "Throughput from the last minutes to the last month, the interface, and data transferred by hour, day and month.",
+  P.tab("network", {
+    id: "traffic", title: "Traffic", order: 10, icon: "network", hint: "throughput, the interface and data transferred",
     render,
-    onShow() { st.shown = true; st.panel.start(); loadInfo(false); st.meta = setInterval(meta, 5000); },
+    onShow() { if (st.shown) return; st.shown = true; st.panel.start(); loadInfo(false); meta(); st.meta = setInterval(meta, 5000); },
     onHide() { st.shown = false; st.panel.stop(); clearTimeout(st.timer); clearInterval(st.meta); },
   });
+  P.register(Object.assign({
+    id: "network", group: "system", order: 60, icon: "network", title: "Network",
+    subtitle: "Traffic from the last minutes to the last month, the interface and data transferred; speed tests on demand or on a schedule.",
+  }, P.tabbed("network", { label: "Network", first: "traffic" })));
 })();

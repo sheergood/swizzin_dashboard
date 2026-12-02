@@ -33,7 +33,7 @@
       + `<b>${j.state === "running" ? "Upgrading system packages…" : `Last upgrade: ${esc(word.toLowerCase())}`}</b>`
       + `<span class="muted">${esc(meta)}</span><span class="grow"></span>`
       + `<button type="button" class="sy-btn" id="aptLogBtn" aria-expanded="${logOpen}" aria-controls="aptLog">${icon("logs", 14)}<span>${logOpen ? "Hide output" : "Show output"}</span></button>`
-      + `<a class="sy-btn" href="#/logs/apt-upgrade">${icon("forward", 14)}<span>Log viewer</span></a></div>`
+      + `<a class="sy-btn" href="#/diagnostics/logs/apt-upgrade">${icon("forward", 14)}<span>Log viewer</span></a></div>`
       + (j.message ? `<p class="apt-job-msg">${esc(j.message)}</p>` : "")
       + `<pre class="sy-log apt-log" id="aptLog" tabindex="0" aria-label="Upgrade output"${logOpen ? "" : " hidden"}>${esc(d.log || (j.state === "running" ? "Waiting for output…" : "The log is empty or can't be read."))}</pre></div>`;
   }

@@ -233,14 +233,14 @@ def _raid(raid, drives):
             failed = [m.get("dev") for m in a.get("members") or [] if m.get("failed")]
             items.append(_item("crit", "Array {} is {}".format(name, health),
                                "It has no redundancy left{}: one more disk problem can lose data.".format(
-                                   " (failed: {})".format(_join(failed)) if failed else ""), "storage"))
+                                   " (failed: {})".format(_join(failed)) if failed else ""), "raid"))
         elif health == "rebuilding" or action in ("recovery", "resync", "reshape"):
             states.append("warn")
             prog = _n(a.get("progress"))
             notes.append("{} {}".format(name, "rebuilding" if health == "rebuilding" else action))
             items.append(_item("warn", "Array {} is {}".format(name, "rebuilding" if health == "rebuilding" else "resyncing"),
                                "{}Redundancy is complete again once it finishes.".format(
-                                   "{:.1f}% done. ".format(prog) if prog is not None else ""), "storage"))
+                                   "{:.1f}% done. ".format(prog) if prog is not None else ""), "raid"))
         else:
             states.append("ok")
     for p in zfs:
@@ -252,7 +252,7 @@ def _raid(raid, drives):
         states.append(lvl)
         notes.append("{} {}".format(p.get("name"), h.lower() or "unknown"))
         items.append(_item(lvl, "ZFS pool {} is {}".format(p.get("name"), h or "not online"),
-                           "Run zpool status {} on the server for the details.".format(p.get("name")), "storage"))
+                           "Run zpool status {} on the server for the details.".format(p.get("name")), "raid"))
     for d in vols:
         if d.get("healthy") is False:
             states.append("crit")
@@ -457,7 +457,7 @@ def _source_items(srcs):
         if s.get("state") in ("warn", "crit"):
             items.append(_item("warn", "{} data is {} old".format(s["name"], _ago(s["age_s"])),
                                "It normally updates every {}, so the cards that use it show old numbers. Check "
-                               "systemctl status {} on the server.".format(_every(s["every_s"]), s["unit"]), "system"))
+                               "systemctl status {} on the server.".format(_every(s["every_s"]), s["unit"]), "sources"))
     return items
 
 

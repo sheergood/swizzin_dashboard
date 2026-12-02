@@ -1,7 +1,8 @@
-/* Logs (System Dashboard): a viewer for the logs the panel's user can read — the panel's own warnings, the
-   system packages upgrade, APT history, dpkg, failed panel logins and each app upgrade's output. Follow mode
-   asks every 2 s for what was added (by offset, so nothing is read twice); a filter narrows the lines.
-   From /api/logs (core/logs.py: logs are asked for by name only, never by path). #/logs/<name> opens one. */
+/* Diagnostics, Logs tab: a viewer for the logs the panel's user can read — the panel's own warnings, the system
+   packages upgrade, APT history, dpkg, failed panel logins and each app upgrade's output. Follow mode asks every
+   2 s for what was added (by offset, so nothing is read twice); a filter narrows the lines. From /api/logs
+   (core/logs.py: logs are asked for by name only, never by path). #/diagnostics/logs/<name> opens one, and so does
+   the old #/logs/<name> (an alias). The tab itself is drawn by page-diagnostics.js. */
 (() => {
   "use strict";
   const S = window.SWZ, { esc, fmt, icon, ui, store } = S, P = S.pages;
@@ -92,13 +93,14 @@
       st.meta = { error: e.status === 404 ? "This log isn't offered." : "Couldn't read the log: " + e.message };
       st.lines = []; paintLines(true);
     }
-    if (st.follow && P.current() === "logs") st.timer = setTimeout(() => read(false), document.hidden ? 10000 : 2000);
+    if (st.follow && P.tabNow("diagnostics") === "logs") st.timer = setTimeout(() => read(false), document.hidden ? 10000 : 2000);
   }
   function open(name, push) {
     if (!name) return;
     st.cur = name; store.set("logs.cur", name); st.offset = null; st.lines = []; st.meta = null;
     paintHead(); q("#lgOut").innerHTML = `<span class="lg-empty">Loading…</span>`;
-    if (push && location.hash !== "#/logs/" + name) history.replaceState(null, "", "#/logs/" + encodeURIComponent(name));
+    const want = "#/diagnostics/logs/" + encodeURIComponent(name);
+    if (push && P.tabNow("diagnostics") === "logs" && location.hash !== want) history.replaceState(null, "", want);
     read(true);
   }
 
@@ -147,9 +149,8 @@
     });
   }
 
-  P.register({
-    id: "logs", group: "system", order: 88, icon: "logs", title: "Logs",
-    subtitle: "The panel's own log, the package logs and every upgrade's output, live.",
+  P.tab("diagnostics", {
+    id: "logs", title: "Logs", order: 40, icon: "logs", hint: "the panel's own log, the package logs and every upgrade's output, live",
     render,
     async onShow(el, arg) {
       if (arg) st.cur = arg;
@@ -157,7 +158,7 @@
       open(st.cur, false);
     },
     onHide() { clearTimeout(st.timer); st.seq++; },
-    commands: () => [{ label: "Logs: system packages upgrade", run() { S.go("logs", { arg: "apt-upgrade" }); }, hint: "apt-get upgrade output" },
-      { label: "Logs: panel", run() { S.go("logs", { arg: "panel" }); }, hint: "the panel's warnings and errors" }],
+    commands: () => [{ label: "Logs: system packages upgrade", run() { S.go("diagnostics", { arg: "logs/apt-upgrade" }); }, hint: "apt-get upgrade output" },
+      { label: "Logs: panel", run() { S.go("diagnostics", { arg: "logs/panel" }); }, hint: "the panel's warnings and errors" }],
   });
 })();

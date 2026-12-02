@@ -53,7 +53,7 @@
     <section class="glass card ad-stor" data-span="5" id="adStorage" aria-labelledby="adStorage-h">
       <div class="card-head"><div class="ch-main"><h2 id="adStorage-h"><span class="ch-ico tone-amber">${icon("disk", 16)}</span><span class="ch-title">Storage</span>${ui.info("Space on the server's filesystems (System), or each user's disk quota (Quota, when swizzin's quota is installed). Used counts the way df does: space reserved for root isn't free to use.", "Storage")}</h2></div>
         <div class="card-tools"><div class="seg ad-seg" role="tablist" aria-label="Storage view" id="adStTabs"><button type="button" role="tab" aria-selected="true" data-st="system">System</button></div>
-        <a class="ad-link" href="#/storage" title="Storage & RAID">Details</a></div></div>
+        <a class="ad-link" href="#/storage" title="Storage">Details</a></div></div>
       <div class="card-body ad-stor-body" id="adStBody"><div class="ad-skel"></div></div>
     </section>
     <section class="glass card ad-gauges" data-span="4" id="adGauges" aria-labelledby="adGauges-h">

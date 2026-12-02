@@ -1,8 +1,13 @@
-/* Software RAID (System Dashboard): one card per mdadm array and ZFS pool: level, health, what it's doing
-   (rebuild, resync, check), where it's mounted, and each member disk with its state, temperature, age and SMART
-   verdict. Data: /api/hardware/raid (core/hwdetail.py), every 10 s while the page is open (rebuilds move).
-   A member's disk name opens that drive's SMART detail on the Storage page. Also: a menu badge when an array
-   is degraded (from the Storage data glass.js already loads), and links between Storage and this page. */
+/* Storage (System Dashboard). The template's cards (glass.js) are the filesystems, the drives with their SMART
+   detail and the disk history with what's using the disk; this module adds, in this order on the page:
+   - RAID arrays (after the filesystems): one card per mdadm array and ZFS pool with its level, health, what it's
+     doing (rebuild, resync, check) with progress, speed and time left, where it's mounted, its live I/O, and each
+     member disk with its state, temperature, age and SMART verdict. Data: /api/hardware/raid (core/hwdetail.py),
+     every 10 s while the page is open and the server has arrays (rebuilds move), else every minute. A server
+     without arrays gets one compact line. A member's disk name opens that drive's SMART detail below.
+   - Disk I/O history (after the disk history): the standard history panel (SWZ.telemetry, chart.js).
+   #/storage/raid scrolls to the arrays (#/raid is an alias), #/storage/<disk> opens a drive's detail. The menu
+   badge when an array is degraded or rebuilding comes from the storage data glass.js already loads. */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, icon, ui, bus } = S;
@@ -19,7 +24,7 @@
   const MEMBER = { active: ["good", "Active"], rebuilding: ["warn", "Rebuilding"], spare: ["", "Spare"], faulty: ["crit", "Faulty"],
     offline: ["warn", "Offline"], blocked: ["crit", "Blocked"], journal: ["", "Journal"] };
   const ACTION_WORD = { recovery: "Recovery", resync: "Resync", reshape: "Reshape", check: "Check", repair: "Repair", resilver: "Resilver", scrub: "Scrub", pending: "Waiting to start" };
-  const st = { el: null, d: null, timer: 0, shown: false, err: null };
+  const st = { el: null, d: null, timer: 0, shown: false, err: null, io: null };
   const q = (sel) => st.el && st.el.querySelector(sel);
   const badge = (pair, extra) => `<span class="badge ${pair[0]}">${esc(pair[1])}${extra || ""}</span>`;
   const levelTag = (a) => a.kind === "zfs" ? (a.level || "zfs").toUpperCase().replace(/,/g, " + ") : String(a.level || "").replace(/^raid/i, "RAID").replace(/^linear$/, "Linear");
@@ -79,7 +84,7 @@
     s.setAttribute("aria-label", `${a.kind === "zfs" ? "ZFS pool" : "Array"} ${a.name}`);
     s.innerHTML = `<div class="rd-head"><h2><span class="rd-ico" aria-hidden="true">${icon(I.raid, 17)}</span><span>${esc(a.name)}</span></h2><span class="rd-level">${esc(levelTag(a))}</span>
         <span class="grow"></span>${badge(sp)}${badge(ap)}</div>
-      <div class="rd-sum"><span>${icon(I.folder, 15)}${mounts}</span><span>${size}</span>${disks ? `<span>${disks}</span>` : ""}</div>
+      <div class="rd-sum"><span>${icon(I.folder, 15)}${mounts}</span><span>${size}</span>${disks ? `<span>${disks}</span>` : ""}${a.kind === "md" ? `<span class="rd-io" data-rdio="${esc(a.name)}" title="Read and written through the array right now">I/O <b>–</b></span>` : ""}</div>
       <ul class="rd-mems" aria-label="Members of ${esc(a.name)}">${(a.members || []).map((m) => memberHTML(m, a)).join("")}${missing}</ul>
       ${!(a.members || []).length && !missing ? ui.empty("No member devices reported") : ""}
       ${progressHTML(a)}
@@ -90,34 +95,50 @@
   function paint() {
     const el = st.el; if (!el) return;
     const sum = q("#rdSum"), d = st.d;
-    el.querySelectorAll(".rd-card, .rd-empty").forEach((x) => x.remove());
+    el.querySelectorAll(".rd-card").forEach((x) => x.remove());
     if (!d) {
+      sum.body.hidden = false;
       sum.body.innerHTML = st.err ? ui.empty("Couldn't read the arrays: " + st.err) : `<div class="hw-skel" aria-hidden="true"><i></i><i></i></div>`;
       return;
     }
     const arr = d.arrays || [], hwv = d.hw_volumes || [];
     const n = (k) => arr.filter((a) => a.state === k).length;
     const busy = arr.filter((a) => a.progress).length;
-    sum.setSub(arr.length ? `${arr.filter((a) => a.kind === "md").length} mdadm · ${arr.filter((a) => a.kind === "zfs").length} ZFS` : "None on this server");
+    const hwNote = hwv.length ? `<p class="hw-line muted">${icon("info", 14)} ${hwv.length === 1 ? "A hardware RAID volume" : hwv.length + " hardware RAID volumes"} (${hwv.map((v) => esc(v.name)).join(", ")}) ${hwv.length === 1 ? "is" : "are"} managed by the controller and listed under Drives.</p>` : "";
+    sum.classList.toggle("rd-compact", !arr.length);
+    ui.setStamp(sum.stampEl, d.t);
+    if (!arr.length) {
+      // most servers: one compact line, so the drives stay near the top
+      sum.setSub(`None on this server: mdadm arrays and ZFS pools would show here with their disks and rebuild progress${d.mdstat ? "" : " (the md driver isn't loaded)"}.`);
+      sum.body.innerHTML = hwNote; sum.body.hidden = !hwNote;
+      meta(); return;
+    }
+    sum.body.hidden = false;
+    sum.setSub(`${arr.filter((a) => a.kind === "md").length} mdadm · ${arr.filter((a) => a.kind === "zfs").length} ZFS`);
     sum.body.innerHTML = `<div class="rd-counts"><div><small>Arrays detected</small><b>${arr.length}</b></div>
       <div><small>Healthy</small><b class="lv ${arr.length && n("healthy") === arr.length ? "good" : ""}">${n("healthy")}</b></div>
       <div><small>Degraded</small><b class="lv ${n("degraded") ? "warn" : ""}">${n("degraded")}</b></div>
       <div><small>Critical or failed</small><b class="lv ${n("critical") + n("failed") ? "crit" : ""}">${n("critical") + n("failed")}</b></div>
       <div><small>Rebuilding or checking</small><b class="lv ${busy ? "warn" : ""}">${busy}</b></div></div>
-      ${hwv.length ? `<p class="hw-line muted">${icon("info", 14)} ${hwv.length === 1 ? "A hardware RAID volume" : hwv.length + " hardware RAID volumes"} (${hwv.map((v) => esc(v.name)).join(", ")}) ${hwv.length === 1 ? "is" : "are"} managed by the controller and listed on <a href="#/storage">Storage</a>.</p>` : ""}
-      ${arr.length && !d.smart ? `<p class="hw-line muted">${icon("info", 14)} Member temperatures and SMART need swizzin's SMART collector (<code>swizzin-smart.timer</code>, installed by box update).</p>` : ""}`;
-    ui.setStamp(sum.stampEl, d.t);
-    if (!arr.length) {
-      const e = document.createElement("section");
-      e.className = "glass card rd-empty"; e.dataset.span = "12";
-      e.innerHTML = `<div class="rd-none">${icon(I.raid, 34)}<h2>No software RAID here</h2><p class="muted">mdadm arrays (from <code>/proc/mdstat</code>) and ZFS pools appear here with their member disks, rebuild progress and SMART health. This server has none${d.mdstat ? "" : " (the md driver isn't loaded)"}.</p><a class="pill" href="#/storage">Drives on Storage →</a></div>`;
-      el.appendChild(e);
-    } else arr.forEach((a) => el.appendChild(arrayCard(a)));
+      ${hwNote}
+      ${!d.smart ? `<p class="hw-line muted">${icon("info", 14)} Member temperatures and SMART need swizzin's SMART collector (<code>swizzin-smart.timer</code>, installed by box update).</p>` : ""}`;
+    arr.forEach((a) => el.appendChild(arrayCard(a)));
+    paintIO();
     meta();
   }
+  // each md array's own read / write right now (ZFS pools aren't block devices the kernel counts)
+  function paintIO() {
+    const d = (bus.last("live") || {}).data, io = (d && d.disk_io) || {};
+    if (!st.el) return;
+    st.el.querySelectorAll("[data-rdio]").forEach((x) => {
+      const v = io[x.dataset.rdio];
+      x.querySelector("b").textContent = v ? `${fmt.rate(v.read)} read · ${fmt.rate(v.write)} write` : "–";
+    });
+  }
   function meta() {
-    if (P.current() !== "raid") return;
-    P.setMeta("raid", st.d ? `Read ${fmt.agoTs(st.d.t)}` : st.err ? "Couldn't load" : "Loading…");
+    if (P.current() !== "storage") return;
+    const arr = st.d && st.d.arrays;
+    P.setMeta("storage", arr && arr.length ? `Arrays read ${fmt.agoTs(st.d.t)}` : st.err ? "Couldn't read the arrays" : "");
   }
   async function load(fresh) {
     clearTimeout(st.timer);
@@ -126,46 +147,14 @@
     try { st.d = await S.getJSON(S.url("api/hardware/raid") + (fresh ? "?fresh=1" : "")); st.err = null; } catch (e) { st.err = e.message; }
     paint();
     if (keep) { const f = st.el.querySelector(`a[href="${CSS.escape(keep)}"]`); if (f) f.focus({ preventScroll: true }); }
-    if (st.shown) st.timer = setTimeout(load, 10000);
+    if (st.shown) st.timer = setTimeout(load, st.d && (st.d.arrays || []).length ? 10000 : 60000);
   }
 
-  function render(el) {
-    st.el = el;
-    const sum = ui.card({ id: "rdSum", span: 12, icon: I.raid, tone: "amber", title: "Software RAID", subtitle: "Checking…",
-      info: "Linux software RAID (mdadm) and ZFS pools. Healthy: every disk is in. Degraded: a disk is missing but the data is still protected. Critical: one more failure loses data. Failed: the array can't run.",
-      tools: `<a class="pill pop-mini" href="#/storage">Storage →</a><a class="pill pop-mini" href="#/hardware">Hardware health →</a>` });
-    el.appendChild(sum);
-    bus.on("refresh", () => { if (st.shown) load(true); });
-  }
-
-  P.register({
-    id: "raid", group: "system", order: 42, icon: I.raid, title: "Software RAID",
-    subtitle: "Every mdadm array and ZFS pool: health, rebuild progress and each member disk.",
-    render,
-    onShow() { st.shown = true; load(); st.metaTimer = setInterval(meta, 5000); },
-    onHide() { st.shown = false; clearTimeout(st.timer); clearInterval(st.metaTimer); },
-  });
-
-  /* ------------------------------------------------------------ Storage page: links both ways */
-  // a menu badge when an array needs a look, from the storage data glass.js loads every minute anyway
-  bus.on("storage", (s) => {
-    const md = ((s && s.raid) || {}).md || [], zfs = ((s && s.raid) || {}).zfs || [];
-    const bad = md.filter((a) => a.health === "degraded" || a.health === "inactive").length + zfs.filter((p) => p.health && p.health !== "ONLINE").length;
-    const reb = md.filter((a) => a.health === "rebuilding").length;
-    S.nav.badge("raid", bad + reb, bad ? `${bad} array${bad === 1 ? "" : "s"} degraded` : reb ? "Rebuilding" : "", bad ? "crit" : "warn");
-    const head = document.querySelector("#drivesCard .card-head");
-    if (head && !head.querySelector(".rd-link") && (md.length || zfs.length)) {
-      const a = document.createElement("a");
-      a.className = "pill pop-mini rd-link"; a.href = "#/raid"; a.textContent = "Software RAID →";
-      head.appendChild(a);
-    }
-  });
-  // #/storage/<disk> (from a member above) opens that drive's detail popover once the list is drawn
-  P.onShow("storage", (arg) => {
-    if (!arg) return;
+  // #/storage/<disk> (from a member above, or a link elsewhere) opens that drive's detail popover once the list is drawn
+  function openDrive(dev) {
     let tries = 0;
     const open = () => {
-      const row = document.querySelector(`#drives .drive-row[data-dev="${CSS.escape(arg)}"]`);
+      const row = document.querySelector(`#drives .drive-row[data-dev="${CSS.escape(dev)}"]`);
       if (row) {
         row.scrollIntoView({ block: "center" });      // instantly: the popover is placed under the row
         if (row.getAttribute("aria-expanded") !== "true") row.click();
@@ -173,5 +162,46 @@
       } else if (++tries < 20) setTimeout(open, 250);
     };
     setTimeout(open, 60);
+  }
+  // #/storage/raid: the arrays section
+  function toArrays() {
+    const c = q("#rdSum"); if (!c) return;
+    requestAnimationFrame(() => { c.scrollIntoView({ block: "start", behavior: S.calm() ? "auto" : "smooth" }); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); });
+  }
+
+  function render(el) {
+    st.el = el;
+    const sum = ui.card({ id: "rdSum", span: 12, icon: I.raid, tone: "amber", title: "RAID arrays", subtitle: "Checking…",
+      info: "Linux software RAID (mdadm) and ZFS pools. Healthy: every disk is in. Degraded: a disk is missing but the data is still protected. Critical: one more failure loses data. Failed: the array can't run.",
+      tools: `<a class="pill pop-mini" href="#/hardware">Hardware →</a>` });
+    el.appendChild(sum);
+    // disk I/O history, after the drives and the disk history (a card of its own on the page, like theirs)
+    st.io = S.telemetry.panel("disk", { id: "tm-disk", span: 12, range: "1h", footer: S.telemetry.diskFooter });
+    st.io.card.dataset.section = "storage";
+    const after = document.getElementById("dkCard") || document.getElementById("drivesCard");
+    if (after && after.parentElement === el.parentElement) after.after(st.io.card); else el.appendChild(st.io.card);
+    bus.on("refresh", () => { if (st.shown) load(true); });
+    let last = 0;
+    bus.on("live", () => { if (st.shown && Date.now() - last > 1900) { last = Date.now(); paintIO(); } });
+  }
+
+  P.register({
+    id: "storage", group: "system", order: 40, icon: "disk", title: "Storage",
+    subtitle: "Filesystems, how fast they fill and what's using them, RAID arrays, each drive's health, and disk I/O over time.",
+    render,
+    onShow(el, arg) {
+      if (!st.shown) { st.shown = true; load(); st.io.start(); st.metaTimer = setInterval(meta, 5000); }
+      if (arg === "raid") toArrays(); else if (arg) openDrive(arg);
+    },
+    onHide() { st.shown = false; clearTimeout(st.timer); clearInterval(st.metaTimer); st.io.stop(); },
+    commands: () => [{ label: "RAID arrays", hint: "Storage", run: () => S.go("storage", { arg: "raid" }) }],
+  });
+
+  // a menu badge when an array needs a look, from the storage data glass.js loads every minute anyway
+  bus.on("storage", (s) => {
+    const md = ((s && s.raid) || {}).md || [], zfs = ((s && s.raid) || {}).zfs || [];
+    const bad = md.filter((a) => a.health === "degraded" || a.health === "inactive").length + zfs.filter((p) => p.health && p.health !== "ONLINE").length;
+    const reb = md.filter((a) => a.health === "rebuilding").length;
+    S.nav.badge("storage", bad + reb, bad ? `${bad} array${bad === 1 ? "" : "s"} degraded` : reb ? "Rebuilding" : "", bad ? "crit" : "warn");
   });
 })();

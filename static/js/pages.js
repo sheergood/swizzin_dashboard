@@ -1,22 +1,24 @@
-/* The pages whose cards live in templates/index.html (drawn by glass.js). Each is registered like any other
-   page; its cards say which pages they're on with data-section. Pages with their own script register there
-   (page-overview.js, page-performance.js, page-telemetry.js, page-network.js, …). Addresses never change: #/storage stays. */
+/* The pages without a script of their own (their cards are in templates/index.html, drawn by glass.js), and the
+   old addresses. The System Dashboard is: Overview, CPU & Memory, Storage, Hardware, Network, Fail2Ban, Updates,
+   Users, Diagnostics; each of the others registers in its page-*.js. Old addresses keep working: an alias opens
+   the page that took the old one's place, at the right tab or section, and whatever followed the old address is
+   passed on (#/logs/apt-upgrade opens Diagnostics, Logs, apt-upgrade). */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages;
   if (S.admin) {
-    // Applications (#/services) is now the App Dashboard (page-apps.js), which keeps the old address
-    P.register({ id: "storage", group: "system", order: 40, icon: "disk", title: "Storage & RAID",
-      subtitle: "Filesystems, how fast they fill, what's using them, arrays, and each drive's health." });
-    P.register({ id: "thermals", group: "system", order: 50, icon: "thermo", title: "Thermals",
-      subtitle: "Every temperature sensor the server has, now and over the last month." });
+    // Applications (#/services) is the App Dashboard (page-apps.js); Storage registers in page-storage.js
     P.register({ id: "updates", group: "system", order: 80, icon: "download", title: "Updates",
       subtitle: "App updates waiting, apps held at their version, and everything that changed." });
-    P.register({ id: "system", group: "system", order: 90, icon: "server", title: "System Inventory",
-      subtitle: "What this server is and runs: its hardware, software versions and background collectors." });
-    // Fail2Ban Protection (#/fail2ban, #/security) registers in page-fail2ban.js; Network in page-network.js
     P.alias("cpu", "performance");
-    P.alias("inventory", "system");
+    P.alias("telemetry", "performance");          // Telemetry History: CPU and memory here, disk I/O on Storage, network on Network
+    P.alias("raid", "storage/raid");              // Software RAID: a section of Storage
+    P.alias("thermals", "hardware/temperatures"); // Thermals: a section of Hardware
+    P.alias("netperf", "network/speed");          // Network Performance: the Speed tests tab
+    P.alias("logs", "diagnostics/logs");
+    P.alias("system", "diagnostics/inventory");   // System Inventory
+    P.alias("inventory", "diagnostics/inventory");
+    P.alias("sources", "diagnostics/sources");    // "a collector is late" in Needs attention
   } else {
     // a shared server's other users: their apps and, with quotas, their disk
     P.register({ id: "services", admin: false, group: "apps", order: 20, icon: "apps", title: "Apps",

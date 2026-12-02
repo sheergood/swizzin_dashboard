@@ -1,8 +1,9 @@
-/* Hardware Health (System Dashboard): what the machine is (platform), how the processor is doing (governor,
+/* Hardware (System Dashboard): what the machine is (platform), how the processor is doing (governor,
    temperatures, fans, throttling, vulnerabilities, crash dumps) and the memory (modules, ECC, page cache),
    with a notices bar for anything that needs a look. Data: /api/hardware/detail (core/hwdetail.py), every 15 s
    while the page is open. Root actions (governor, power profile, drop page cache) go to /api/hardware/action
-   after a confirm dialog. */
+   after a confirm dialog. Under these columns the template's Temperatures (every sensor, with its history) and
+   GPU cards (glass.js); #/hardware/temperatures scrolls to the temperatures (#/thermals is an alias). */
 (() => {
   "use strict";
   const S = window.SWZ, P = S.pages, { esc, fmt, icon, ui, bus } = S;
@@ -301,7 +302,7 @@
     const cpu = ui.card({ id: "hwCpu", span: 4, stamp: false, icon: "cpu", tone: "blue", title: "CPU", subtitle: "Processor",
       tools: `<a class="pill pop-mini" href="#/performance">CPU &amp; Memory →</a>` });
     const mem = ui.card({ id: "hwMem", span: 4, stamp: false, icon: "memory", tone: "violet", title: "Memory", subtitle: "Modules, error correction and cache",
-      tools: `<a class="pill pop-mini" href="#/thermals">Thermals →</a>` });
+      tools: `<a class="pill pop-mini" href="#/hardware/temperatures">Temperatures ↓</a>` });
     [plat, cpu, mem].forEach((c) => { c.body.innerHTML = `<div class="hw-skel" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>`; });
     [bar, plat, cpu, mem].forEach((c) => el.appendChild(c));
     bar.addEventListener("click", onNoticeClick);
@@ -313,11 +314,18 @@
   }
 
   P.register({
-    id: "hardware", group: "system", order: 45, icon: I.board, title: "Hardware Health",
-    subtitle: "Platform, processor and memory: temperatures, throttling, security fixes, ECC and modules.",
+    id: "hardware", group: "system", order: 45, icon: I.board, title: "Hardware",
+    subtitle: "Platform, processor and memory, every temperature sensor and the GPU: throttling, security fixes, ECC and modules.",
     render,
-    onShow() { st.shown = true; load(); st.metaTimer = setInterval(meta, 5000); },
+    onShow(el, arg) {
+      if (!st.shown) { st.shown = true; load(); st.metaTimer = setInterval(meta, 5000); }
+      if (arg === "temperatures") {
+        const c = document.getElementById("tpCard");
+        if (c) requestAnimationFrame(() => { c.scrollIntoView({ block: "start", behavior: S.calm() ? "auto" : "smooth" }); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash"); });
+      }
+    },
     onHide() { st.shown = false; clearTimeout(st.timer); clearInterval(st.metaTimer); st.edit = null; },
-    commands: () => [{ label: "Free memory: drop the page cache", hint: "Hardware Health", run() { S.go("hardware"); } }],
+    commands: () => [{ label: "Free memory: drop the page cache", hint: "Hardware", run() { S.go("hardware"); } },
+      { label: "Temperatures", hint: "Hardware · every sensor and its history", run() { S.go("hardware", { arg: "temperatures" }); } }],
   });
 })();

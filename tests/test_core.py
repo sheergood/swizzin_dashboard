@@ -1579,6 +1579,7 @@ class TestHealth(unittest.TestCase):
         self.assertEqual(self.area(self.run_(raid=md("checking", "check")), "raid")["state"], "ok")   # monthly scrub
         r = self.run_(raid=md("degraded"))
         self.assertIn("sdb1", r["attention"][0]["detail"])
+        self.assertEqual(r["attention"][0]["section"], "raid")         # the panel's Storage page, RAID arrays section
         zfs = lambda h: {"md": [], "zfs": [{"name": "tank", "health": h}]}  # noqa: E731
         self.assertEqual(self.area(self.run_(raid=zfs("DEGRADED")), "raid")["state"], "crit")
         self.assertEqual(self.area(self.run_(raid=zfs("ONLINE")), "raid")["state"], "ok")
@@ -1691,7 +1692,7 @@ class TestHealth(unittest.TestCase):
         self.assertEqual(got["disk"]["state"], "ok")
         r = self.run_(sources=list(got.values()))
         self.assertEqual(r["score"], 100 - 2 - 4)
-        stale = [i for i in r["attention"] if i["section"] == "system"]
+        stale = [i for i in r["attention"] if i["section"] == "sources"]
         self.assertEqual([i["level"] for i in stale], ["warn", "warn"])
         self.assertIn("swizzin-sensors.timer", stale[0]["detail"] + stale[1]["detail"])
         # a collector folder with nothing in it yet: unknown, never a warning

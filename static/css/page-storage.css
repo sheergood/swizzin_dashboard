@@ -1,4 +1,4 @@
-/* Software RAID (static/js/page-raid.js) */
+/* Storage (static/js/page-storage.js): the RAID arrays section */
 .rd-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
 .rd-counts > div { padding: 10px 12px; border-radius: 14px; background: rgba(var(--hl), .045); border: 1px solid var(--line); min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rd-counts small { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -36,11 +36,11 @@
 .rd-prog-f { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; }
 .rd-prog-f b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .rd-extra { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
-.rd-none { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 26px 12px; color: var(--ink-2); }
-.rd-none h2 { margin: 4px 0 0; font-size: 16px; color: var(--ink); }
-.rd-none p { max-width: 560px; margin: 0 0 6px; font-size: 13px; line-height: 1.5; }
-.rd-none .pill { text-decoration: none; padding: 6px 14px; font-size: 13px; }
-.rd-link { margin-left: auto; }
+/* no arrays: the card is one line (its head) */
+#rdSum.rd-compact { padding-bottom: 14px; }
+#rdSum.rd-compact .card-head { margin-bottom: 0; }
+#rdSum.rd-compact .card-body:not([hidden]) { margin-top: 6px; }
+.rd-io b { font-variant-numeric: tabular-nums; }
 html[data-motion="off"] .rd-bar i { transition: none; }
 @media (prefers-reduced-motion: reduce) { .rd-bar i { transition: none; } }
 @media (max-width: 900px) { .rd-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
