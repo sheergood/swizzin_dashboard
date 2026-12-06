@@ -63,9 +63,9 @@ def timezone_info():
 
 def _ipv4_of(iface):
     try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        packed = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", iface[:15].encode()))  # SIOCGIFADDR
-        return socket.inet_ntoa(packed[20:24])
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            packed = fcntl.ioctl(s.fileno(), 0x8915, struct.pack("256s", iface[:15].encode()))  # SIOCGIFADDR
+            return socket.inet_ntoa(packed[20:24])
     except Exception:
         return None
 
@@ -217,9 +217,11 @@ _dev_wx = {}
 
 def device_weather(config, lat, lon):
     """Weather for coordinates sent by the browser (the 📍 button). Rounded to ~1 km and cached."""
-    lat, lon = round(float(lat), 2), round(float(lon), 2)
-    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+    import math
+    lat, lon = float(lat), float(lon)
+    if not (math.isfinite(lat) and math.isfinite(lon) and -90 <= lat <= 90 and -180 <= lon <= 180):
         raise ValueError("coordinates out of range")
+    lat, lon = round(lat, 2), round(lon, 2)
     if not config.get("PLACE_LOOKUPS", True):
         return None
     imperial = str(config.get("WEATHER_UNITS", "metric")).lower() == "imperial"

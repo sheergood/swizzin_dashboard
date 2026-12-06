@@ -6,11 +6,12 @@ authentication using htpasswd files
 from __future__ import absolute_import, unicode_literals
 from functools import wraps
 import hashlib
+import json
 import logging
 
 from flask import request, Response, current_app, g, abort, make_response
-from itsdangerous import BadSignature
 from authlib.jose import JsonWebSignature as Serializer
+from authlib.jose.errors import JoseError
 from passlib.apache import HtpasswdFile
 
 from core import authlog
@@ -86,13 +87,21 @@ class HtPasswdAuth:
             username, password
         )
         if not valid:
-            user_ip = request.environ.get('REMOTE_ADDR')
-            log.warning('Invalid login from %s at %s'%(username, user_ip))
+            # logout.html intentionally sends dummy credentials to /login/auth to clear the browser's
+            # cached Basic Auth credentials; never log that deliberate logout probe to fail2ban.
+            is_logout_probe = (
+                request.endpoint == "auth"
+                and username == "no user"
+                and password == "no password"
+            )
+            if not is_logout_probe:
+                user_ip = request.environ.get('REMOTE_ADDR')
+                log.warning('Invalid login from %s at %s'%(username, user_ip))
+                try:   # for fail2ban (swizzin-panel jail); never lets a logging problem break the login
+                    authlog.failed(user_ip, username, password, current_app.config.get('AUTH_LOG'))
+                except Exception:
+                    pass
             valid = False
-            try:   # for fail2ban (swizzin-panel jail); never lets a logging problem break the login
-                authlog.failed(user_ip, username, password, current_app.config.get('AUTH_LOG'))
-            except Exception:
-                pass
         return (
             valid,
             username
@@ -103,7 +112,7 @@ class HtPasswdAuth:
         """
         Setup crypto sig.
         """
-        return Serializer.serialize(current_app.config['FLASK_SECRET'])
+        return Serializer(['HS256'])
 
     def get_hashhash(self, username):
         """
@@ -121,11 +130,14 @@ class HtPasswdAuth:
         the username and a hash of the htpasswd string.
         """
         serializer = self.get_signature()
-        return serializer.dumps(
-            {
-                'username': username,
-                'hashhash': self.get_hashhash(username)
-            }
+        payload = json.dumps({
+            'username': username,
+            'hashhash': self.get_hashhash(username)
+        }).encode('utf-8')
+        return serializer.serialize_compact(
+            {'alg': 'HS256'},
+            payload,
+            current_app.config['FLASK_SECRET']
         ).decode('UTF-8')
 
     def check_token_auth(self, token):
@@ -136,8 +148,13 @@ class HtPasswdAuth:
         serializer = self.get_signature()
 
         try:
-            data = serializer.loads(token)
-        except BadSignature:
+            signed = serializer.deserialize_compact(
+                token, current_app.config['FLASK_SECRET']
+            )
+            data = json.loads(signed['payload'].decode('utf-8'))
+            if not isinstance(data, dict) or 'username' not in data or 'hashhash' not in data:
+                return False, None
+        except (JoseError, ValueError, TypeError, KeyError):
             log.warning('Received bad token signature')
             return False, None
         if data['username'] not in self.users.users():
@@ -179,7 +196,7 @@ class HtPasswdAuth:
         basic_auth = request.authorization
         is_valid = False
         user = None
-        if basic_auth:
+        if basic_auth and getattr(basic_auth, 'type', 'basic') == 'basic' and basic_auth.username is not None and basic_auth.password is not None:
             is_valid, user = self.check_basic_auth(
                 basic_auth.username, basic_auth.password
             )
@@ -188,9 +205,9 @@ class HtPasswdAuth:
             param_token = request.args.get('access_token')
             if token or param_token:
                 if token:
-                    # slice the 'token ' piece of the header (following
-                    # github style):
-                    token = token[6:]
+                    # strip scheme prefix (e.g. "token ..." or "Bearer ...")
+                    parts = token.split(None, 1)
+                    token = parts[1] if len(parts) == 2 else token
                 else:
                     # Grab it from query dict instead
                     token = param_token

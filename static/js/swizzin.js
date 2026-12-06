@@ -11,7 +11,7 @@ $.ajax({
   contentType: "application/json",
   success: function (result) {
       if(typeof callback == 'function') {
-        clearTimeout(timer);
+        if (typeof timer !== 'undefined') clearTimeout(timer);
         callback.call();
       }
   }

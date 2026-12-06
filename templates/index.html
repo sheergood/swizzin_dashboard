@@ -11,7 +11,9 @@
       if (P.sky) localStorage.setItem("swz.sky", P.sky);
       localStorage.removeItem("swz.skytheme");   // sky themes were removed; Auto is Obsidian & Porcelain
       var m = localStorage.getItem("swz.sky"), last = localStorage.getItem("swz.lasttheme");
-      document.documentElement.dataset.theme = m === "day" ? "light" : m === "night" ? "dark" : last === "light" ? "light" : "sky";
+      var th = m === "day" ? "light" : m === "night" ? "dark" : last === "light" ? "light" : "sky";
+      document.documentElement.dataset.theme = th;
+      var cs = document.querySelector('meta[name="color-scheme"]'); if (cs) cs.content = th === "light" ? "light" : "dark";
       localStorage.removeItem("swz.compact"); } catch (e) {}</script>
   <title>{{ title }}</title>
   <link rel="shortcut icon" href="{{ url_for('static', filename='img/favicon/favicon.ico') }}">
@@ -39,6 +41,7 @@
     <div class="side-head">
       <span class="glass-logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 6000 6000" aria-hidden="true"><g id="swzMark" transform="translate(0,6000) scale(1,-1)"><path d="M5509 5385 c59 -32 112 -90 137 -151 25 -59 21 -173 -8 -254 -19 -50 -2301 -3974 -2452 -4215 -44 -71 -103 -133 -151 -158 -59 -32 -201 -31 -267 1 -99 49 -166 142 -175 241 -7 81 21 158 115 313 44 73 591 1011 1217 2083 625 1073 1152 1974 1171 2003 46 71 107 130 157 153 64 30 184 23 256 -16z M1395 2485 c40 -21 72 -47 97 -80 66 -86 69 -111 66 -482 l-3 -328 -27 -51 c-36 -68 -115 -138 -172 -153 -29 -7 -173 -11 -414 -11 -421 0 -432 2 -506 76 -90 90 -105 156 -105 489 -1 225 10 348 35 397 47 94 121 152 213 168 25 5 206 8 402 7 l355 -2 59 -30z" fill="currentColor"/></g></svg><span class="lit"><svg viewBox="0 0 6000 6000" aria-hidden="true"><use href="#swzMark"/></svg></span></span>
       <span class="side-label side-title">swizzin</span>
+      <button class="icon-btn side-close" id="sideClose" type="button" aria-label="Close apps menu" title="Close">✕</button>
     </div>
     <nav class="side-list" id="sideList">
       <a class="side-item active" href="{{ url_for('index') }}" title="Dashboard"><span class="side-ico"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 13h7V4H4zm0 7h7v-5H4zm9 0h7v-9h-7zm0-16v5h7V4z" fill="currentColor"/></svg></span><span class="side-label">Dashboard</span></a>
@@ -111,7 +114,7 @@
         <button class="sb-hit" data-pop="popWx" aria-haspopup="dialog" aria-expanded="false" aria-label="Weather details"></button>
         <span class="wx-icon" id="wxIcon" aria-hidden="true"></span>
         <span class="sb-main"><b id="wxTemp">–</b></span>
-        <span class="sb-sub"><span id="wxText">Loading…</span> · <span id="wxPlace"></span></span>
+        <span class="sb-sub"><span id="wxText">Loading…</span><span id="wxSep" hidden> · </span><span id="wxPlace"></span></span>
         <button class="icon-btn locate" id="wxLocate" title="Use this device's location" aria-label="Use this device's location" aria-pressed="false"><svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/></svg></button>
       </div>
     </section>
@@ -119,7 +122,7 @@
     <div class="pop pop-wide glass" id="popDrive" role="dialog" aria-label="Drive health" hidden></div>
     <div class="pop pop-wide pop-specs glass" id="popSpecs" role="dialog" aria-label="Server specifications" hidden>
       <div class="pop-head"><span class="label">Server specifications</span>
-        <button class="pill pop-mini" id="specsCopy" title="Copy all specifications as text">Copy</button></div>
+        <span class="pop-acts"><button class="pill pop-mini" id="specsCopy" title="Copy all specifications as text">Copy</button><button class="icon-btn pop-close" type="button" data-pop-close aria-label="Close" title="Close">✕</button></span></div>
       <div class="pop-scroll"><div class="specs" id="specs"><div class="empty">Loading…</div></div></div>
     </div>
     <div class="pop glass" id="popClock" role="dialog" aria-label="Server time" hidden>

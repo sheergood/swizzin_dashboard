@@ -141,18 +141,10 @@ def current_speed(app):
             tx = get_nic_bytes('tx', interface)
             rx = get_nic_bytes('rx', interface)
             total = tx + rx
-            if tx_prev > 0:
-                tx_speed = tx - tx_prev
-                #print('TX: ', tx_speed, 'bps')
-                tx_speed = str(GetHumanReadableBi(tx_speed)) + "/s"
-            if rx_prev > 0:
-                rx_speed = rx - rx_prev
-                #print('RX: ', rx_speed, 'bps')
-                rx_speed = str(GetHumanReadableBi(rx_speed)) + "/s"
+            tx_speed = str(GetHumanReadableBi(max(0, tx - tx_prev))) + "/s" if tx_prev > 0 else "0.00 B/s"
+            rx_speed = str(GetHumanReadableBi(max(0, rx - rx_prev))) + "/s" if rx_prev > 0 else "0.00 B/s"
             if total_prev > 0:
-                total_speed = total - total_prev
-                #print("TOTAL: ', total_speed, 'bps')
-                total_speed = str(GetHumanReadableBi(total_speed)) + "/s"
+                total_speed = str(GetHumanReadableBi(max(0, total - total_prev))) + "/s"
                 emit('speed', {'interface': interface, 'tx': tx_speed, 'rx': rx_speed, 'total': total_speed}, namespace='/websocket', broadcast=True)
             time.sleep(1)
             tx_prev = tx
@@ -187,12 +179,24 @@ def io_wait(app):
             emit('iowait', {'iowait': iowait}, namespace='/websocket', broadcast=True)
 
 
+_htpasswd_state = {"path": None, "mtime": None}
+
+
 @app.before_request
 def reload_htpasswd():
     """ 
-    This function ensures htpasswd is reloaded and up-to-date before every request.
-    """ 
-    htpasswd.load_users(app)
+    This function ensures htpasswd is reloaded and up-to-date when the file changes.
+    """
+    path = app.config.get('FLASK_HTPASSWD_PATH')
+    try:
+        st = os.stat(path)
+        mtime = (st.st_mtime_ns, st.st_size)
+    except OSError:
+        mtime = None
+    if _htpasswd_state["path"] != path or _htpasswd_state["mtime"] != mtime or mtime is None:
+        htpasswd.load_users(app)
+        _htpasswd_state["path"] = path
+        _htpasswd_state["mtime"] = mtime
 
 #@app.after_request
 #def apply_headers(response):
@@ -207,15 +211,14 @@ def reload_htpasswd():
 @app.errorhandler(401)
 def unauthorized(e):
     if app.config['FORMS_LOGIN']:
-        if app.config['URLBASE'] == "":
-            urlbase = app.config['URLBASE']
-        elif app.config['URLBASE'].startswith("/"):
-            urlbase = app.config['URLBASE'][1:]
-        if not urlbase == "" and not urlbase.endswith("/"):
-            urlbase = urlbase + "/"
-        if flask.request.referrer == "{host}{urlbase}login".format(host=flask.request.host_url, urlbase=urlbase):
-            return authenticate()
-        elif flask.request.referrer == "{host}{urlbase}login/auth".format(host=flask.request.host_url, urlbase=urlbase):
+        from urllib.parse import urlsplit
+        urlbase = app.config['URLBASE'].strip("/")
+        prefix = "/" + urlbase if urlbase else ""
+        ref = flask.request.referrer or ""
+        ref_parts = urlsplit(ref)
+        ref_path = ref_parts.path.rstrip("/")
+        same_host = bool(ref) and ref_parts.netloc == flask.request.host
+        if same_host and ref_path in (prefix + "/login", prefix + "/login/auth"):
             return authenticate()
         elif flask.request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return "UNAUTHORIZED", 401
@@ -362,7 +365,14 @@ def api_place(user):
 @htpasswd.required
 @_api
 def api_weather(user):
-    return {"weather": place.device_weather(app.config, flask.request.args["lat"], flask.request.args["lon"])}
+    lat = flask.request.args.get("lat")
+    lon = flask.request.args.get("lon")
+    if lat is None or lon is None:
+        return {"error": "lat and lon are required"}, 400
+    try:
+        return {"weather": place.device_weather(app.config, lat, lon)}
+    except ValueError as e:
+        return {"error": str(e)}, 400
 
 @app.route('/api/fail2ban')
 @htpasswd.required
@@ -512,6 +522,21 @@ def _uptime_loop():
             app.logger.warning("uptime sample failed: %s", e)
         socketio.sleep(uptime.INTERVAL)
 
+_uptime_lock = Lock()
+_uptime_started = False
+
+
+def start_uptime_sampler():
+    """Start the 1-minute app uptime sampler once (called from both __main__ and wsgi.py)."""
+    global _uptime_started
+    if not app.config.get('UPTIME_SAMPLER', True):
+        return
+    with _uptime_lock:
+        if not _uptime_started:
+            _uptime_started = True
+            socketio.start_background_task(_uptime_loop)
+
+
 @socketio.on('connect', namespace='/websocket')
 def socket_connect():
     global thread
@@ -530,6 +555,8 @@ def socket_connect():
 @app.route('/stats/')
 @htpasswd.required
 def stats(user):
+    if not _is_admin(user):
+        return flask.Response("Forbidden", 403)
     pages = generate_page_list(user)
     return flask.render_template('stats.html', title='Stats', user=user, pages=pages)
 
@@ -632,10 +659,13 @@ def vnstat(user):
         qd = "day"
         qm = "month"
         qt = "top"
-        thisday = vnstat_data(interface, "d")['interfaces'][0]['traffic']['day'][-1]["id"]
-        thismonth = vnstat_data(interface, "m")['interfaces'][0]['traffic']['month'][-1]["id"]
-        hour = vnstat_info['interfaces'][0]['traffic']['hour'][-1]["id"]
-        lasthour = vnstat_info['interfaces'][0]['traffic']['hour'][-2]["id"]
+        day_rows = vnstat_data(interface, "d")['interfaces'][0]['traffic']['day']
+        month_rows = vnstat_data(interface, "m")['interfaces'][0]['traffic']['month']
+        hour_rows = vnstat_info['interfaces'][0]['traffic']['hour']
+        thisday = day_rows[-1]["id"] if day_rows else -1
+        thismonth = month_rows[-1]["id"] if month_rows else -1
+        hour = hour_rows[-1]["id"] if hour_rows else -1
+        lasthour = hour_rows[-2]["id"] if len(hour_rows) >= 2 else -1
         read_unit = GetHumanReadableB
     statsh = vnstat_parse(interface, "h", qh, read_unit, hour)
     statslh = vnstat_parse(interface, "h", qh, read_unit, lasthour)
@@ -719,7 +749,8 @@ def ram_stats(user):
 def network_quota(user):
     if app.config['SHAREDSERVER'] is True:
         total, used, free, usage = network_quota_usage(user)
-    return flask.jsonify({"nettotal": total, "netused": used, "netfree": free, "perutil": usage})
+        return flask.jsonify({"nettotal": total, "netused": used, "netfree": free, "perutil": usage})
+    return flask.jsonify({"error": "Network quota not enabled"}), 404
 
 
 @app.route('/auth/check')
@@ -764,8 +795,7 @@ def logout(user):
     return flask.render_template('logout.html')
 
 if __name__ == '__main__':
-    if app.config.get('UPTIME_SAMPLER', True):
-        socketio.start_background_task(_uptime_loop)
+    start_uptime_sampler()
     socketio.run(app, host=app.config['HOST'], port=app.config['PORT'])
 
     #app.run(debug=True,host='0.0.0.0', port=8333)

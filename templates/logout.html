@@ -1,11 +1,44 @@
-<div>You have been logged out.</div>    
-
-<script>
-    var XMHR = new XMLHttpRequest();
-    XMHR.open("GET", "{{ url_for('auth') }}", false, "no user", "no password");
-    XMHR.send();
-
-    setTimeout(function () {
-        window.location.href = "{{ url_for('index') }}";
-    }, 500);
-</script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="dark">
+  <title>Signing out · swizzin</title>
+  <link rel="shortcut icon" href="{{ url_for('static', filename='img/favicon/favicon.ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}">
+  <style>
+    body { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+    .out-card { width: min(360px, 100%); padding: 30px 28px; text-align: center; display: flex; flex-direction: column; gap: 8px; }
+    .out-card h1 { margin: 0; font-size: 18px; font-weight: 650; }
+    .out-card p { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+  </style>
+  <script>try { var m = localStorage.getItem("swz.sky"), last = localStorage.getItem("swz.lasttheme");
+    var th = m === "day" ? "light" : m === "night" ? "dark" : last === "light" ? "light" : "sky";
+    document.documentElement.dataset.theme = th;
+    var cs = document.querySelector('meta[name="color-scheme"]'); if (cs) cs.content = th === "light" ? "light" : "dark"; } catch (e) {}</script>
+</head>
+<body>
+  <div class="ambient" aria-hidden="true">
+    <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+  </div>
+  <main class="glass out-card" role="status">
+    <h1>Signed out</h1>
+    <p>Returning to sign in…</p>
+  </main>
+  <script src="{{ url_for('static', filename='js/sky.js') }}"></script>
+  <script>
+    if (window.SWZ_SKY) window.SWZ_SKY.init({});
+    (function () {
+      var done = function () { setTimeout(function () { window.location.replace("{{ url_for('login') }}"); }, 350); };
+      try {
+        var x = new XMLHttpRequest();
+        x.open("GET", "{{ url_for('auth') }}", true, "no user", "no password");
+        x.onload = x.onerror = done;
+        x.send();
+      } catch (e) { done(); }
+    })();
+  </script>
+</body>
+</html>

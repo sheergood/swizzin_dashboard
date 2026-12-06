@@ -90,6 +90,13 @@ r = client.get("/", headers=auth)
 checks.append(("X-Frame-Options", r.headers.get("X-Frame-Options"), "SAMEORIGIN"))
 checks.append(("nosniff", r.headers.get("X-Content-Type-Options"), "nosniff"))
 checks.append(("signing secret is not the public default", swizzin.app.config["FLASK_SECRET"] != "What's the password?" and len(swizzin.app.config["FLASK_SECRET"]) >= 32, True))
+checks.append(("GET / with /login?next= referrer gets 401 challenge", client.get("/", headers={"Referer": "http://localhost/login?next=/fbquantum/"}).status_code, 401))
+checks.append(("GET / with bad Bearer token does not 500", client.get("/", headers={"Authorization": "Bearer not-a-token"}).status_code in (302, 401), True))
+checks.append(("GET / with bad access_token does not 500", client.get("/?access_token=not-a-token").status_code in (302, 401), True))
+checks.append(("GET /api/weather missing coords -> 400", client.get("/api/weather", headers=auth).status_code, 400))
+checks.append(("GET /api/weather NaN coords -> 400", client.get("/api/weather?lat=nan&lon=0", headers=auth).status_code, 400))
+checks.append(("GET /stats/network when SHAREDSERVER=False -> 404", client.get("/stats/network", headers=auth).status_code, 404))
+checks.append(("GET /logout renders themed page", b"Signed out" in client.get("/logout", headers=auth).data, True))
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

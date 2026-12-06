@@ -1475,3 +1475,24 @@ class TestTemperatures(unittest.TestCase):
         self.assertEqual(d["series"]["lines"]["cpu"], [None, 41.0] if len(d["series"]["t"]) == 2 else [41.0])
         self.assertEqual((d["groups"][0]["low"], d["groups"][0]["high"]), (41, 41))
         self.assertEqual(self.temps.get("bogus", self.now)["range"], "24h")
+
+
+class TestAuditRegressions(unittest.TestCase):
+    def test_every_subprocess_except_names_timeout_expired(self):
+        import glob
+        import re
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        bad = []
+        for p in sorted(glob.glob(os.path.join(root, "core", "*.py"))) + [os.path.join(root, "swizzin.py")]:
+            with open(p, encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    m = re.search(r"except\s*\(([^)]*)\)", line)
+                    if m and "SubprocessError" in m.group(1) and "TimeoutExpired" not in m.group(1):
+                        bad.append("{}:{}: {}".format(os.path.relpath(p, root), n, line.strip()))
+        self.assertEqual(bad, [], "add sp.TimeoutExpired:\n" + "\n".join(bad))
+
+    def test_device_weather_rejects_non_finite_coords(self):
+        for lat, lon in (("nan", "0"), ("inf", "0"), ("0", "-inf"), ("91", "0")):
+            with self.assertRaises(ValueError):
+                place.device_weather({"PLACE_LOOKUPS": False}, lat, lon)
+

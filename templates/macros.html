@@ -1,4 +1,4 @@
-f{% macro build_sidebar(pages, vendor) %}
+{% macro build_sidebar(pages, vendor) %}
 <div class="bg-dark" id="sidebar-wrapper">
     {% if vendor == "sbio" %}
       <div class="sidebar-heading"><img class="logo" src="{{ url_for('static', filename='img/vendors/sbio.png') }}" /></div>
