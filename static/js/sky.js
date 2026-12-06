@@ -164,6 +164,8 @@
     store.set("lasttheme", root.dataset.theme);   // lets the page pick light/dark before first paint
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.content = p.top;
+    const cs = document.querySelector('meta[name="color-scheme"]');
+    if (cs) cs.content = lightInk ? "light" : "dark";
     const starRgb = lightInk ? "38,58,96" : mode === "auto" ? rgbOf(mix(th.accent[0], "#c8d6ff", .55)) : "150,178,230";
     current = { elevation: el, phase: mode === "auto" ? phaseName(el, evening) : mode === "day" ? "Light" : "Dark", stars: p.stars,
       starAlpha: Math.max(p.stars, STARS_BY_DAY), starRgb, light: lightInk, source: loc.source, mode, theme: tkey, ink: lightInk ? "dark" : "light" };
@@ -178,9 +180,10 @@
   root.classList.add("sky-instant");
 
   /* ---------------------------------------------------------------- constellation */
-  let wake = null;
+  let wake = null, onMotionChange = null;
   function constellation(cv, opts) {
-    const ctx = cv.getContext("2d"), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const ctx = cv.getContext("2d"), prefStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isStill = () => prefStill || root.dataset.motion === "off";
     const minDt = 1000 / (opts.fps || 60);
     let W = 0, H = 0, dpr = 1, stars = [], link = 130, mouse = { x: -1e4, y: -1e4, on: false }, shoot = null, raf = 0, last = 0, lastDraw = 0;
     const rnd = (a, b) => a + Math.random() * (b - a);
@@ -195,7 +198,7 @@
       stars.length = n;
     }
     function draw(dt) {
-      const k = current.starAlpha, night = current.stars, rgb = current.starRgb, light = current.light;
+      const k = current.starAlpha, night = current.stars, rgb = current.starRgb, light = current.light, still = isStill();
       ctx.clearRect(0, 0, W, H);
       if (k < .01) return;
       const speed = opts.speed || 1;
@@ -218,7 +221,7 @@
           ctx.strokeStyle = "rgba(" + rgb + "," + ((1 - d / link) * (light ? .3 : .42) * k).toFixed(3) + ")";
           ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
         }
-        if (opts.interactive && mouse.on) { const dx = a.x - mouse.x, dy = a.y - mouse.y, d = Math.sqrt(dx * dx + dy * dy);
+        if (opts.interactive && mouse.on && !still) { const dx = a.x - mouse.x, dy = a.y - mouse.y, d = Math.sqrt(dx * dx + dy * dy);
           if (d < link * 1.4) { ctx.strokeStyle = "rgba(" + rgb + "," + ((1 - d / (link * 1.4)) * (light ? .4 : .6) * k).toFixed(3) + ")";
             ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke(); } }
       }
@@ -253,16 +256,20 @@
         draw(dt);
       }
       // keep animating only while stars are visible and the canvas is shown (hidden on 8K-class screens)
-      if (!still && current.starAlpha >= .01 && cv.getClientRects().length) raf = requestAnimationFrame(frame);
+      if (!isStill() && current.starAlpha >= .01 && cv.getClientRects().length) raf = requestAnimationFrame(frame);
     }
-    wake = () => { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } };
-    addEventListener("resize", () => { resize(); if (still) draw(0); });
+    wake = () => {
+      if (isStill()) { if (raf) { cancelAnimationFrame(raf); raf = 0; } draw(0); return; }
+      if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
+    };
+    onMotionChange = wake;
+    addEventListener("resize", () => { resize(); if (isStill()) draw(0); });
     if (opts.interactive) {
       addEventListener("pointermove", (e) => { const z = root.currentCSSZoom || 1; mouse.x = e.clientX / z; mouse.y = e.clientY / z; mouse.on = true; }, { passive: true });
       document.addEventListener("pointerleave", () => { mouse.on = false; });
     }
     document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
-    resize(); if (still) draw(0); else wake();
+    resize(); if (isStill()) draw(0); else wake();
   }
 
   /* ---------------------------------------------------------------- public */
@@ -282,7 +289,15 @@
       store.set("loc.lat", (+lat).toFixed(3)); store.set("loc.lon", (+lon).toFixed(3)); store.set("loc.src", source || "server");
       if (started) apply();
     },
-    setMode(m) { store.set("sky", m === "day" || m === "night" ? m : "auto"); if (started) apply(); },
+    setMode(m) {
+      store.set("sky", m === "day" || m === "night" ? m : "auto");
+      if (!started) return;
+      // manual theme switches snap immediately so text and sky never clash for 6 s
+      root.classList.add("sky-instant");
+      apply();
+      requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove("sky-instant")));
+    },
+    refreshMotion() { if (onMotionChange) onMotionChange(); },
     theme: themeNow,
     themes: () => Object.keys(SKIES).map((k) => {
       const st = stopsFor(k), n = st[1], d = st[6];

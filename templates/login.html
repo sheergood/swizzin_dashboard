@@ -122,7 +122,13 @@
     .go:active { transform: translateY(1px) scale(.99); }
     .go:focus-visible { outline: 2px solid rgba(255,255,255,.85); outline-offset: 3px; }
     .go:disabled { opacity: .65; cursor: progress; }
-    .err { min-height: 18px; font-size: 13px; color: var(--serious); }
+    .err { min-height: 18px; font-size: 13px; color: var(--crit); font-weight: 500; }
+    .pw-wrap { position: relative; display: flex; align-items: center; }
+    .pw-wrap input { width: 100%; padding-right: 44px; }
+    .pw-eye { position: absolute; right: 8px; width: 32px; height: 32px; border: 0; border-radius: 10px; background: none;
+      color: var(--ink-3); cursor: pointer; display: grid; place-items: center; transition: color .15s, background .15s; }
+    .pw-eye:hover { color: var(--ink); background: rgba(var(--hl), .08); }
+    .pw-eye:focus-visible { outline: 2px solid var(--accent, var(--s1)); outline-offset: 1px; }
 
     /* Light (Porcelain) / Dark (Obsidian), chosen in the dashboard menu: frosted card, cobalt or violet sign-in */
     html[data-theme="light"] .login { background: linear-gradient(160deg, rgba(255,255,255,.8) 0%, rgba(255,255,255,.6) 45%, rgba(255,255,255,.7) 100%);
@@ -139,11 +145,13 @@
     html[data-theme="dark"] .field input:focus { border-color: #b69cff; box-shadow: 0 0 0 4px rgba(160,130,255,.22); }
     html[data-theme="light"] .sweep::before { background: linear-gradient(90deg, transparent, rgba(255,255,255,.6), transparent); }
     html[data-theme="light"] .go {
-      background: linear-gradient(180deg, rgba(255,255,255,.3), rgba(255,255,255,.04) 52%, rgba(255,255,255,.12)), linear-gradient(115deg, #2563eb, #1d4fd8);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,.55), inset 0 -8px 18px rgba(0,0,0,.12), 0 10px 26px -10px rgba(37,99,235,.7), 0 2px 8px rgba(0,0,0,.14); }
+      background: linear-gradient(180deg, rgba(255,255,255,.14), rgba(255,255,255,0) 50%), linear-gradient(115deg, #2563eb, #1d4fd8);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -6px 14px rgba(0,0,0,.08), 0 10px 24px -10px rgba(37,99,235,.65), 0 2px 6px rgba(0,0,0,.12); }
+    html[data-theme="light"] .go::before { background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,0)); }
     html[data-theme="dark"] .go {
-      background: linear-gradient(180deg, rgba(255,255,255,.26), rgba(255,255,255,.03) 52%, rgba(255,255,255,.1)), linear-gradient(115deg, #6d4ef0, #4f35c9);
-      box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -8px 18px rgba(0,0,0,.14), 0 10px 28px -10px rgba(120,90,255,.75), 0 2px 8px rgba(0,0,0,.3); }
+      background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.02) 52%, rgba(255,255,255,.08)), linear-gradient(115deg, #6d4ef0, #4f35c9);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.38), inset 0 -8px 18px rgba(0,0,0,.14), 0 10px 28px -10px rgba(120,90,255,.72), 0 2px 8px rgba(0,0,0,.3); }
+    html[data-theme="dark"] .go::before { background: linear-gradient(180deg, rgba(255,255,255,.22), rgba(255,255,255,0)); }
     html[data-theme="light"] .go:hover, html[data-theme="dark"] .go:hover { filter: brightness(1.06); }
     html[data-theme="light"] .go:focus-visible { outline-color: #1d4fd8; }
     html[data-theme="dark"] .go:focus-visible { outline-color: #cbb8ff; }
@@ -152,7 +160,10 @@
       html[data-theme="dark"] .login { background: linear-gradient(160deg, rgba(26,25,36,.95), rgba(14,13,22,.95)); }
     }
   </style>
-  <script>try { var m = localStorage.getItem("swz.sky"), last = localStorage.getItem("swz.lasttheme"); document.documentElement.dataset.theme = m === "day" ? "light" : m === "night" ? "dark" : last === "light" ? "light" : "sky"; } catch (e) {}</script>
+  <script>try { var m = localStorage.getItem("swz.sky"), last = localStorage.getItem("swz.lasttheme");
+    var th = m === "day" ? "light" : m === "night" ? "dark" : last === "light" ? "light" : "sky";
+    document.documentElement.dataset.theme = th;
+    var cs = document.querySelector('meta[name="color-scheme"]'); if (cs) cs.content = th === "light" ? "light" : "dark"; } catch (e) {}</script>
 </head>
 <body>
   <div class="sky" aria-hidden="true"></div>
@@ -175,7 +186,7 @@
     <h1>swizzin</h1>
     <p>Sign in to your server</p>
     <label class="field">Username<input name="username" id="basic-username" autocomplete="username" required autofocus></label>
-    <label class="field">Password<input name="password" type="password" id="basic-password" autocomplete="current-password" required></label>
+    <label class="field">Password<span class="pw-wrap"><input name="password" type="password" id="basic-password" autocomplete="current-password" required><button class="pw-eye" type="button" id="pwToggle" aria-label="Show password" aria-pressed="false" title="Show password"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg></button></span></label>
     <button class="go" id="btnsubmit" type="submit">Sign in</button>
     <div class="err" id="err" role="alert"></div>
   </form>
@@ -210,24 +221,35 @@
       var go = document.getElementById("btnsubmit");
       go.addEventListener("pointermove", function (e) { var r = go.getBoundingClientRect(), z = document.documentElement.currentCSSZoom || 1;
         go.style.setProperty("--bx", (e.clientX - r.left) / z + "px"); go.style.setProperty("--by", (e.clientY - r.top) / z + "px"); });
+
+      var pw = document.getElementById("basic-password"), pwBtn = document.getElementById("pwToggle");
+      pwBtn.addEventListener("click", function () {
+        var show = pw.type === "password";
+        pw.type = show ? "text" : "password";
+        pwBtn.setAttribute("aria-pressed", String(show));
+        pwBtn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+        pwBtn.title = show ? "Hide password" : "Show password";
+      });
+
+      var authUrl = {{ url_for('auth')|tojson }}, homeUrl = {{ url_for('index')|tojson }};
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        var u = document.getElementById("basic-username").value, p = document.getElementById("basic-password").value;
-        var path = location.pathname.split("/"), url = path.slice(0, path.length - 1).join("/") + "/";
+        var u = document.getElementById("basic-username").value, p = pw.value;
         var btn = document.getElementById("btnsubmit"), err = document.getElementById("err");
         btn.disabled = true; err.textContent = "";
         var x = new XMLHttpRequest();
-        x.open("GET", url, true, u, p);        // browser caches the Basic credentials on success
+        x.open("GET", authUrl, true, u, p);        // /login/auth always returns 401 WWW-Authenticate, caching Basic creds
         x.onload = function () {
           btn.disabled = false;
           // ?next=/fbquantum/ etc: go back to the app that sent you here (same site only)
           var nx = new URLSearchParams(location.search).get("next");
           // resolve it like the browser will (it drops tabs and newlines, so "/\t/evil.example" is another
           // site) and only follow it when it stays on this origin
-          var dest = url;
+          var dest = homeUrl;
           if (nx) { try { var t = new URL(nx, location.href); if (t.origin === location.origin) dest = t.pathname + t.search + t.hash; } catch (e) {} }
           if (x.status === 200) location.href = dest;
           else if (x.status === 429) err.textContent = "Too many attempts — try again in a minute.";
+          else if (x.status >= 500) err.textContent = "Server error — try again in a moment.";
           else err.textContent = "Incorrect username or password.";
         };
         x.onerror = function () { btn.disabled = false; err.textContent = "Server unreachable."; };

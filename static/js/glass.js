@@ -137,18 +137,18 @@
         ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
         ctx.shadowColor = color + "99"; ctx.shadowBlur = 8; ctx.stroke(path); ctx.shadowBlur = 0;
         // end marker with surface ring
-        const lx = X(HISTORY - 1), ly = Y(d[d.length - 1] ?? 0);
+        const lx = X(HISTORY - 1), ly = Y(d[d.length - 1] ?? 0), ring = css("--knob-ring") || "rgba(10,12,20,.9)";
         ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
+        ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
       });
       if (this.hover != null) {
-        const x = X(this.hover.i);
+        const x = X(this.hover.i), ring = css("--knob-ring") || "rgba(10,12,20,.9)";
         ctx.strokeStyle = css("--cursor"); ctx.lineWidth = 1;
         ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, g.t); ctx.lineTo(Math.round(x) + .5, g.t + ph); ctx.stroke();
         this.data.forEach((d, si) => {
           const v = d[this.hover.i - (HISTORY - d.length)]; if (v == null) return;
           ctx.beginPath(); ctx.arc(x, Y(v), 4.5, 0, Math.PI * 2); ctx.fillStyle = this.o.series[si].color(); ctx.fill();
-          ctx.lineWidth = 2; ctx.strokeStyle = "rgba(10,12,20,.9)"; ctx.stroke();
+          ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
         });
       }
     }
@@ -197,6 +197,7 @@
     document.documentElement.dataset.motion = store.get("motion", "on");
     $("optRefraction").checked = store.get("refraction", "on") === "on";
     $("optMotion").checked = store.get("motion", "on") === "on";
+    if (window.SWZ_SKY && window.SWZ_SKY.refreshMotion) window.SWZ_SKY.refreshMotion();
   }
   $("optRefraction").addEventListener("change", (e) => { store.set("refraction", e.target.checked ? "on" : "off"); applyPrefs(); });
   $("optMotion").addEventListener("change", (e) => { store.set("motion", e.target.checked ? "on" : "off"); applyPrefs(); });
@@ -223,7 +224,14 @@
           body: JSON.stringify({ sky: SKY.mode() }) }).catch(() => {});
       }, 400);
     };
-    document.addEventListener("swz-sky", (e) => paintSkyMenu(e.detail));
+    document.addEventListener("swz-sky", (e) => {
+      paintSkyMenu(e.detail);
+      requestAnimationFrame(() => {
+        if (cpuChart) cpuChart.draw();
+        if (netChart) netChart.draw();
+        if (lastLive) { renderMem(lastLive.mem); renderDriveIO(lastLive.disk_io); }
+      });
+    });
     paintSkyMenu(SKY.state());
     document.querySelectorAll(".sky-seg [data-skymode]").forEach((b) => b.addEventListener("click", () => { SKY.setMode(b.dataset.skymode); savePrefs(); }));
   }
@@ -784,7 +792,7 @@
     return `<div class="drive-top">
         <div class="drive-title"><b><span class="kind">${esc(dr.kind)}</span>${esc(dr.model)}</b>
           <small>/dev/${esc(dr.name)} · ${bytes(dr.capacity, 2)}${dr.rpm ? " · " + dr.rpm + " rpm" : ""}${dr.firmware ? " · fw " + esc(dr.firmware) : ""}</small></div>
-        <span class="badge ${h.cls}">${h.text}</span>
+        <span class="pop-acts"><span class="badge ${h.cls}">${h.text}</span><button class="icon-btn pop-close" type="button" data-pop-close aria-label="Close" title="Close">✕</button></span>
       </div>
       ${body}
       <div class="metrics">${metrics.map(([k, v, note]) => `<div class="metric"><small>${k}${note ? " · " + note : ""}</small><b>${v}</b></div>`).join("")}</div>
@@ -823,7 +831,14 @@
     }).join("") || `<div class="empty">No physical drives found</div>`;
     // the rows were rebuilt: point an open drive popover (and focus) at the new row for the same disk
     const rowFor = (dev) => dev != null && box.querySelector(`.drive-row[data-dev="${CSS.escape(dev)}"]`);
-    if (keepPop != null) { const nb = rowFor(keepPop); if (nb) { openPop.btn = nb; nb.setAttribute("aria-expanded", "true"); } else closePop(); }
+    if (keepPop != null) {
+      const nb = rowFor(keepPop), dr = drivesCache.find((x) => x.name === keepPop);
+      if (nb && dr) {
+        openPop.btn = nb; nb.setAttribute("aria-expanded", "true");
+        const sc = openPop.pop.querySelector(".pop-scroll"), st = sc ? sc.scrollTop : 0;
+        if (sc && !openPop.pop.querySelector("details[open]")) { sc.innerHTML = driveDetail(dr); sc.scrollTop = st; }
+      } else closePop();
+    }
     if (keepFocus != null) { const f = rowFor(keepFocus); if (f) f.focus({ preventScroll: true }); }
     if (lastLive) renderDriveIO(lastLive.disk_io);
   }
@@ -965,11 +980,13 @@
       $("wxIcon").innerHTML = ""; $("wxIconBig").innerHTML = ""; $("wxTemp").textContent = "–"; $("wxTempBig").textContent = "–";
       $("wxText").textContent = lookups ? "Weather unavailable" : "Lookups disabled";
       $("wxPlace").textContent = ""; $("wxPlace2").textContent = ""; $("wxFeels").textContent = "–";
+      if ($("wxSep")) $("wxSep").hidden = true;
       $("wxFoot").textContent = ""; return;
     }
     const T = (v) => (v == null ? "–" : Math.round(v) + w.units.temp);
     const timeOnly = (iso) => (iso ? iso.slice(11, 16) : "–");
     $("wxPlace").textContent = w.place || ""; $("wxPlace2").textContent = w.place || "";
+    if ($("wxSep")) $("wxSep").hidden = !w.place;
     const longName = (WXI && WXI.WX_CODES[w.code]) || w.text, shortName = (WXI && WXI.WX_SHORT[w.code]) || w.text;
     $("wxIcon").innerHTML = wxSvg(w, 28); $("wxIconBig").innerHTML = wxSvg(w, 64);
     $("wxTemp").textContent = T(w.temp); $("wxTempBig").textContent = T(w.temp);
@@ -1023,16 +1040,36 @@
 
   /* ------------------------------------------------------------ status-bar popovers */
   let openPop = null;
-  function closePop() {
+  function closePop(restoreFocus) {
     if (!openPop) return;
-    openPop.pop.hidden = true; openPop.btn.setAttribute("aria-expanded", "false"); openPop = null;
+    const { pop, btn } = openPop;
+    pop.hidden = true; pop.style.maxHeight = ""; pop.classList.remove("pop-fixed");
+    btn.setAttribute("aria-expanded", "false"); openPop = null;
+    if (restoreFocus && btn && btn.isConnected) btn.focus({ preventScroll: true });
   }
   function placePop(pop, anchor) {
-    const z = zoom(), r = anchor.getBoundingClientRect(), w = pop.getBoundingClientRect().width;
-    const left = Math.max(12, Math.min(r.left, innerWidth - w - 12));
-    pop.style.left = (left + scrollX) / z + "px"; pop.style.top = (r.bottom + scrollY + 8) / z + "px";
+    const z = zoom(), r = anchor.getBoundingClientRect();
+    const sticky = !!anchor.closest(".topbar");
+    pop.classList.toggle("pop-fixed", sticky);
+    pop.style.maxHeight = "";
+    const pr = pop.getBoundingClientRect(), w = pr.width, h = pr.height, pad = 12;
+    const left = Math.max(pad, Math.min(r.left, innerWidth - w - pad));
+    const spaceBelow = innerHeight - r.bottom - pad - 8;
+    const spaceAbove = r.top - pad - 8;
+    let top, avail;
+    if (!sticky && h > spaceBelow && spaceAbove > spaceBelow) {
+      avail = Math.max(160, spaceAbove);
+      top = Math.max(pad, r.top - Math.min(h, avail) - 8);
+    } else {
+      avail = Math.max(160, spaceBelow);
+      top = r.bottom + 8;
+    }
+    if (h > avail) pop.style.maxHeight = (avail / z) + "px";
+    pop.style.left = ((sticky ? left : left + scrollX) / z) + "px";
+    pop.style.top = ((sticky ? top : top + scrollY) / z) + "px";
   }
   document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-pop-close]")) { closePop(true); return; }
     const btn = e.target.closest("[data-pop]");
     if (btn) {
       const pop = $(btn.dataset.pop), same = openPop && openPop.pop === pop;
@@ -1046,7 +1083,7 @@
     }
     if (openPop && !openPop.pop.contains(e.target)) closePop();
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePop(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && openPop) closePop(true); });
   addEventListener("resize", () => openPop && placePop(openPop.pop, openPop.btn.closest(".sb") || openPop.btn));
 
   /* ------------------------------------------------------------ server specs popover */
@@ -1431,6 +1468,7 @@
     applySide();
     $("sideToggle").addEventListener("click", () => { store.set("side", store.get("side", "full") === "mini" ? "full" : "mini"); applySide(); });
     $("sideOpen").addEventListener("click", () => setDrawer(true));
+    if ($("sideClose")) $("sideClose").addEventListener("click", () => setDrawer(false));
     $("sideBackdrop").addEventListener("click", () => setDrawer(false));
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") setDrawer(false); });
   })();
@@ -1823,8 +1861,14 @@
     dlgActs([]);
     if (mode === "all") {
       const ready = Object.entries(upd.data.apps).filter(([, x]) => inUpdateAll(x));
+      const allAvail = Object.values(upd.data.apps).filter((x) => x.available && !x.hidden);
+      const skipped = [];
+      if (allAvail.some((x) => x.major && !x.held)) skipped.push("major versions");
+      if (allAvail.some((x) => x.action === "notify")) skipped.push("torrent apps");
+      if (allAvail.some((x) => x.held)) skipped.push("held apps");
+      const skipNote = skipped.length ? ` Skipped: ${skipped.join(", ")}.` : " Held apps are left alone.";
       $("updTitle").textContent = `Update ${ready.length} apps?`;
-      $("updWhat").textContent = "They're updated one after another, each with its own backup and check. Keep this page open until the list is done; an update that's already running always finishes. Held apps are left alone.";
+      $("updWhat").textContent = "They're updated one after another, each with its own backup and check. Keep this page open until the list is done; an update that's already running always finishes." + skipNote;
       notes.textContent = ready.map(([n, x]) => `${prettyApp2(n)}  ${vtxt(x.installed)} → ${vtxt(x.latest)}`).join("\n");
       go.textContent = "Update all";
     } else if (mode === "log" || mode === "hlog") {
@@ -2050,7 +2094,11 @@
     });
     document.querySelectorAll("main section.card:not([hidden]) h2").forEach((h) => {
       const sec = h.closest("section"), name = (h.childNodes[0] && h.childNodes[0].textContent || h.textContent).trim();
-      if (name) add("Go to", name, () => { sec.scrollIntoView({ behavior: "smooth", block: "start" }); sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash"); });
+      if (name) add("Go to", name, () => {
+        sec.scrollIntoView({ behavior: "smooth", block: "start" });
+        sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash");
+        sec.addEventListener("animationend", () => sec.classList.remove("flash"), { once: true });
+      });
     });
     if (S.admin) {
       add("Server", "Show server specifications", () => document.querySelector('[data-pop="popSpecs"]').click());
@@ -2200,7 +2248,7 @@
       const pct = a.pct == null ? "–" : a.pct >= 99.995 ? "100%" : a.pct.toFixed(a.pct >= 99 ? 2 : 1) + "%";
       const nowCls = a.now === "up" ? "on" : a.now === "down" ? "off" : "";
       return `<div class="up-row" data-a="${ai}">
-        <span class="up-name"><i class="side-dot ${nowCls}" aria-hidden="true"></i>${esc(prettyApp(a.name))}</span>
+        <span class="up-name" title="${esc(prettyApp(a.name))}"><i class="side-dot ${nowCls}" aria-hidden="true"></i><span class="up-label">${esc(prettyApp(a.name))}</span></span>
         <span class="up-strip" role="img" aria-label="${esc(prettyApp(a.name))}: ${esc(pct)} up in the last 24 hours">${a.hours.map((c, i) =>
           `<i class="uc ${cellClass(c)}" data-h="${i}"></i>`).join("")}</span>
         <b class="up-pct${a.pct != null && a.pct < 99 ? " warn" : ""}">${pct}</b></div>`;

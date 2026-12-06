@@ -67,6 +67,7 @@ const WX_CSS = `
 @keyframes wx-fog{0%,100%{transform:translateX(-2.5px)}50%{transform:translateX(2.5px)}}
 @keyframes wx-spark{0%,100%{opacity:.2;transform:scale(.6)}50%{opacity:1;transform:scale(1)}}
 @media (prefers-reduced-motion:reduce){.wxi *{animation:none!important}}
+html[data-motion="off"] .wxi *{animation:none!important}
 `;
 
 let WX_UID = 0;

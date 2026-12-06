@@ -23,11 +23,11 @@ else:
 
 
 def get_btime_utc():
-    file = open('/proc/stat', 'r')
-    for line in file:
-        if line.startswith("btime"):
-            btime = int(line.split(" ")[1])
-            return btime
+    with open('/proc/stat', 'r') as file:
+        for line in file:
+            if line.startswith("btime"):
+                return int(line.split(" ")[1])
+    return 0
 
 boottimestamp = get_btime_utc()
 boottimeutc = datetime.datetime.fromtimestamp(boottimestamp, datetime.timezone.utc).strftime('%b %d, %Y %H:%M:%S')
@@ -76,17 +76,19 @@ def generate_page_list(user):
     else:
         locks = os.listdir('/install')
     try:
-        if "[" in request.host:
-            # Special case to handle IPv6 addresses
-            host = request.host.split("]:")[0]
+        if request.host.startswith("[") and "]" in request.host:
+            # Special case to handle IPv6 addresses (keep the closing bracket)
+            host = request.host.split("]")[0] + "]"
         else:
-            # Handle IPv4 addresses
+            # Handle IPv4 addresses and hostnames
             host = request.host.split(":")[0]
-    except:
+    except Exception:
         host = request.host
 
     scheme = request.scheme
     for lock in locks:
+        if not (lock.startswith(".") and lock.endswith(".lock")):
+            continue
         app = lock.split(".")[1]
         try:
             profile = str_to_class(app+"_meta")(user)
@@ -131,9 +133,14 @@ def apps_status(username):
         locks = os.listdir('/home/'+username+'/.install')
     else:
         locks = os.listdir('/install')
-    ps = sp.Popen(('ps', 'axo', 'user:32,comm,cmd'), stdout=sp.PIPE).communicate()[0]
+    try:
+        ps = sp.run(('ps', 'axo', 'user:32,comm,cmd'), stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=10).stdout
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
+        ps = b""
     procs = ps.splitlines()
     for lock in locks:
+        if not (lock.startswith(".") and lock.endswith(".lock")):
+            continue
         application = lock.split(".")[1]
         try:
             profile = str_to_class(application+"_meta")(username)
@@ -187,13 +194,16 @@ def is_process_running(application, username, systemd=False, procs=False):
             service = application+username
         else:
             service = application
-        returncode = sp.run(('systemctl', 'is-active', service), stdout=sp.DEVNULL).returncode
+        try:
+            returncode = sp.run(('systemctl', 'is-active', service), stdout=sp.DEVNULL, stderr=sp.DEVNULL, timeout=5).returncode
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
+            returncode = 1
         if returncode == 0:
             result = True
     else:
         for p in procs:
-            p = p.decode('utf-8').split()
-            if username.lower() == str(p[0]).lower():
+            p = p.decode('utf-8', 'replace').split()
+            if p and username.lower() == str(p[0]).lower():
                 if application.lower() in str(p).lower():
                     result = True
     return result
@@ -222,7 +232,7 @@ def _use_wrapper():
         try:
             _ctl["wrapper"] = sp.run(('sudo', '-n', '-l', PANEL_CTL), stdout=sp.DEVNULL, stderr=sp.DEVNULL,
                                      timeout=10).returncode == 0
-        except (OSError, sp.SubprocessError):
+        except (OSError, sp.SubprocessError, sp.TimeoutExpired):
             _ctl["wrapper"] = False
     return _ctl["wrapper"]
 
@@ -230,19 +240,24 @@ def _use_wrapper():
 def systemctl(function, application):
     if function not in ("start", "stop", "restart", "enable", "disable"):
         return 2
-    if _use_wrapper():
-        return sp.run(('sudo', '-n', PANEL_CTL, function, application), stdout=sp.DEVNULL).returncode
-    if function in ("enable", "disable"):
-        result = sp.run(('sudo', '-n', 'systemctl', function, '--now', '--', application), stdout=sp.DEVNULL).returncode
-    else:
-        result = sp.run(('sudo', '-n', 'systemctl', function, '--', application), stdout=sp.DEVNULL).returncode
-    return result
+    try:
+        if _use_wrapper():
+            return sp.run(('sudo', '-n', PANEL_CTL, function, application), stdout=sp.DEVNULL, timeout=60).returncode
+        if function in ("enable", "disable"):
+            result = sp.run(('sudo', '-n', 'systemctl', function, '--now', '--', application), stdout=sp.DEVNULL, timeout=60).returncode
+        else:
+            result = sp.run(('sudo', '-n', 'systemctl', function, '--', application), stdout=sp.DEVNULL, timeout=60).returncode
+        return result
+    except sp.TimeoutExpired:
+        return 124
+    except (OSError, sp.SubprocessError, sp.TimeoutExpired):
+        return 1
 
 def vnstat_data(interface, mode, begin=False):
     if begin is not False:
-        vnstat = sp.run(('vnstat', '-i', interface, '-b', begin, "--json", mode), stdout=sp.PIPE)
+        vnstat = sp.run(('vnstat', '-i', interface, '-b', begin, "--json", mode), stdout=sp.PIPE, timeout=10)
     else:
-        vnstat = sp.run(('vnstat', '-i', interface, '--json', mode), stdout=sp.PIPE)
+        vnstat = sp.run(('vnstat', '-i', interface, '--json', mode), stdout=sp.PIPE, timeout=10)
     data = json.loads(vnstat.stdout.decode('utf-8'))
     #data = vnstat.stdout.decode('utf-8')
     return data
@@ -250,15 +265,15 @@ def vnstat_data(interface, mode, begin=False):
 def vnstat_parse(interface, mode, query, read_unit, position=False):
     if position is not False:
         #result = vnstat_data(interface, mode)['interfaces'][0]['traffic'][query][position]
-        result = vnstat_data(interface, mode)['interfaces'][0]['traffic'][query]
-        for p in result:
+        rows = vnstat_data(interface, mode)['interfaces'][0]['traffic'][query]
+        for p in rows:
             if p["id"] == int(position):
-                data = {}
-                data['rx'] = read_unit(p['rx'])
-                data['tx'] = read_unit(p['tx'])
-                data['total'] = read_unit(p['tx'] + p['rx'])
-                result = data
-                break
+                return {
+                    'rx': read_unit(p['rx']),
+                    'tx': read_unit(p['tx']),
+                    'total': read_unit(p['tx'] + p['rx']),
+                }
+        return {'rx': read_unit(0), 'tx': read_unit(0), 'total': read_unit(0)}
     else:
         result = vnstat_data(interface, mode)['interfaces'][0]['traffic'][query]
         result['total'] = read_unit(result['rx'] + result['tx'])
@@ -276,20 +291,20 @@ def disk_usage(location):
         totalh = GetHumanReadableBi(total)
         usedh = GetHumanReadableBi(used)
         freeh = GetHumanReadableBi(free)
-    usage = '{0:.2f}'.format((used / total * 100))
+    usage = '{0:.2f}'.format((used / total * 100)) if total > 0 else '0.00'
     return totalh, usedh, freeh, usage
 
 def quota_usage(username):
-    quota = sp.Popen(('sudo', 'quota', '-wpu', username), stdout=sp.PIPE)
-    quota = quota.communicate()[0].decode("utf-8").split('\n')[2].split()
+    out = sp.run(('sudo', '-n', 'quota', '-wpu', username), stdout=sp.PIPE, stderr=sp.DEVNULL, timeout=10).stdout
+    quota = out.decode("utf-8", "replace").split('\n')[2].split()
     fs = quota[0]
     used = int(re.sub("[^0-9]", "", quota[1]))
     total = int(quota[2])
-    free = total - used
-    totalh = GetHumanReadableKiB(total)
+    free = max(0, total - used)
+    totalh = GetHumanReadableKiB(total) if total > 0 else "Unlimited"
     usedh = GetHumanReadableKiB(used)
-    freeh = GetHumanReadableKiB(free)
-    usage = '{0:.2f}'.format((used / total * 100))
+    freeh = GetHumanReadableKiB(free) if total > 0 else "Unlimited"
+    usage = '{0:.2f}'.format((used / total * 100)) if total > 0 else '0.00'
     return totalh, usedh, freeh, usage
 
 def network_quota_usage(username):
