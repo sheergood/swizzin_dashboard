@@ -1520,13 +1520,16 @@
   }
 
   async function loadStatus() {
+    const use = S.api.usage ? getJSON(S.api.usage).catch(() => null) : null;   // optional: never holds up the states
     try {
-      const [list, use] = await Promise.all([getJSON(S.api.status), S.api.usage ? getJSON(S.api.usage).catch(() => null) : null]);
+      const list = await getJSON(S.api.status);
       statusMap = {}; list.forEach((s) => (statusMap[s.name] = s));
-      if (use && use.apps) usageMap = use.apps;
     } catch (_) { /* keep previous */ }
     renderApps();
     sideDots();
+    if (!use) return;
+    const got = await Promise.race([use, new Promise((ok) => setTimeout(ok, 4000, null))]);
+    if (got && got.apps) { usageMap = got.apps; renderApps(); }
   }
 
   async function service(app, fn) {

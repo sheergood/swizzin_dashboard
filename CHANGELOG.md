@@ -9,7 +9,8 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 - **What each app uses.**
   - **On the Applications tiles:** a quiet line under each running app, such as `3.0% CPU · 900 MiB`, refreshed with
     the tiles. CPU is a share of the whole machine; memory leaves out the file cache the kernel keeps for the app, so
-    qBittorrent or Plex isn't charged for cached files. Each user sees figures for their own copies of per-user apps;
+    qBittorrent or Plex isn't charged for cached files. Each user sees figures for their own copies of per-user apps
+    (found in `system-<app>.slice`, where systemd runs them);
     services everyone shares (Plex, for example) show figures to the admin only. This works before `box update` too:
     the panel reads the numbers systemd keeps (`/api/apps/usage`).
   - **Under the Telemetry chart, on the CPU and Memory views:** the busiest apps over the chosen range (Live to 1 y),

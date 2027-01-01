@@ -328,8 +328,8 @@ def _read_apps(path, start, end, now):
             return None
         # minutes while they're kept, hours beyond; both sides of "everything else" from the same buckets, and
         # only from when per-app history began (a 24 h window the day of the update would divide by 24 h)
-        app, server = ("app_m1", "m1") if now - start <= APP_M1_KEEP else ("app_h1", "h1")
         start = max(start, since)
+        app, server = ("app_m1", "m1") if now - start <= APP_M1_KEEP else ("app_h1", "h1")
         n, cpu, mem = con.execute("SELECT COUNT(*), AVG(cpu_total), AVG(mem_used) FROM {} WHERE t >= ? AND t < ?"
                                   .format(server), (start, end)).fetchone()
         rows = con.execute("SELECT unit, SUM(cpu), MAX(cpu_max), SUM(mem), MAX(mem_max) FROM {} "

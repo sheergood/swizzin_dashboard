@@ -1,6 +1,7 @@
 """What each app uses now: CPU and memory per systemd unit, read from the cgroup files systemd keeps for every
 service (cgroup v2), which any user can read. The same numbers swizzin's metrics collector records as per-app
 history (sheergood-33): CPU as a share of all CPUs, memory without the file cache the kernel keeps for the app."""
+import glob
 import os
 import re
 import threading
@@ -27,8 +28,14 @@ def _read(path):
 
 def read_unit(unit, root=""):
     """(CPU time in microseconds, memory held in bytes, file cache in bytes) for a unit like
-    system.slice/sonarr.service, or None when the unit isn't running (no cgroup)."""
+    system.slice/sonarr.service, or None when the unit isn't running (no cgroup). An instance like
+    qbittorrent@alice.service runs in system.slice/system-qbittorrent.slice unless its unit sets Slice=, so it is
+    looked for there too."""
     base = root + CGROUP + "/" + unit + "/"
+    if not os.path.isdir(base) and unit.startswith("system.slice/") and "@" in unit:
+        found = glob.glob(root + CGROUP + "/system.slice/system-*.slice/" + glob.escape(unit[13:]) + "/")
+        if found:
+            base = found[0]
     cpu, cur = _read(base + "cpu.stat"), _read(base + "memory.current")
     if cpu is None and cur is None:
         return None

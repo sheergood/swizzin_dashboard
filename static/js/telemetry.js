@@ -442,14 +442,23 @@
   /* ------------------------------------------------------------ what each app used (CPU and Memory views) */
   const escH = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const APP_ROWS = 6;          // the busiest few; the rest join "Everything else"
+  const APP_FRESH = 30000;     // ms: the list is asked for again this often (Live too), and reused when switching CPU and Memory
+  let appSeq = 0;
   async function loadApps(r) {
     if (!S.api.metricsApps) return;
-    const key = r.api;
+    const key = r.api, my = ++appSeq;       // only the latest request may paint
+    clearTimeout(st.appTimer);
+    st.appsAsked = key;
     try {
       const res = await fetch(`${S.api.metricsApps}?range=${r.api}`, { credentials: "same-origin" });
       const a = await res.json();
-      if (RANGES[st.range].api === key) { st.apps = { key, data: a }; appList(); }
+      if (my === appSeq && RANGES[st.range].api === key) { st.apps = { key, data: a, fresh: Date.now() + APP_FRESH }; appList(); }
     } catch (_) { /* keep the last list */ }
+    if (my === appSeq) { st.appsAsked = null; st.appTimer = setTimeout(refreshApps, APP_FRESH); }
+  }
+  function refreshApps() {
+    if (METRICS[st.metric].apps && !document.hidden) loadApps(RANGES[st.range]);
+    else st.appTimer = setTimeout(refreshApps, APP_FRESH);
   }
   function appList() {
     const el = $("teleApps"), m = METRICS[st.metric], got = st.apps && st.apps.key === RANGES[st.range].api && st.apps.data;
@@ -462,7 +471,7 @@
     const shown = all.slice(0, APP_ROWS);
     let other = got.other && got.other[k] != null ? got.other[k] : null;
     if (other != null) for (const r of all.slice(APP_ROWS)) other += r[k];
-    if (!shown.length) { el.innerHTML = `<p class="ta-empty">No app was busy in this window.</p>`; return; }
+    if (!shown.length && !(other > 0)) { el.innerHTML = `<p class="ta-empty">No app was busy in this window.</p>`; return; }
     const top = Math.max(...shown.map((r) => r[k]), other || 0) || 1;
     const row = (name, v, peak, cls) => `<div class="ta-row${cls || ""}" role="row"><span class="ta-name" role="cell" title="${escH(name)}">${escH(name)}</span>` +
       `<span class="ta-bar" aria-hidden="true"><i style="width:${Math.max(1, (100 * v) / top).toFixed(1)}%"></i></span>` +
@@ -475,9 +484,7 @@
   async function load() {
     clearTimeout(st.timer);
     const my = ++st.seq, r = RANGES[st.range], m = METRICS[st.metric];
-    if (m.apps && !(st.apps && st.apps.key === r.api && st.apps.fresh > Date.now())) {
-      loadApps(r).then(() => { if (st.apps) st.apps.fresh = Date.now() + 25000; });
-    }
+    if (m.apps && st.appsAsked !== r.api && !(st.apps && st.apps.key === r.api && st.apps.fresh > Date.now())) loadApps(r);
     try {
       const res = await fetch(`${S.api.metrics}?range=${r.api}&series=${m.series}`, { credentials: "same-origin" });
       const h = await res.json();

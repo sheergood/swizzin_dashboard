@@ -1575,6 +1575,17 @@ class TestAppUsage(unittest.TestCase):
                 with open(os.path.join(d, name), "w") as f:
                     f.write(text)
 
+    def test_an_instance_in_its_template_slice(self):
+        # systemd runs qbittorrent@bob.service in system.slice/system-qbittorrent.slice unless the unit sets Slice=
+        self.units["system.slice/system-qbittorrent.slice/qbittorrent@bob.service"] = [0, 150 * self.MiB, 50 * self.MiB]
+        self.write()
+        bob = appusage.tile_unit("qbittorrent@", "bob", admin=False)
+        self.live.sample([bob])
+        self.t += 5
+        self.units["system.slice/system-qbittorrent.slice/qbittorrent@bob.service"][0] += 500000    # 5 %
+        self.write()
+        self.assertEqual(self.live.sample([bob]), {bob: {"cpu": 5.0, "mem": 100 * self.MiB}})
+
     def test_cpu_share_and_memory_without_cache(self):
         qb, plex = "system.slice/qbittorrent@alice.service", "system.slice/plexmediaserver.service"
         first = self.live.sample([qb, plex])
@@ -1659,6 +1670,17 @@ class TestAppHistory(unittest.TestCase):
         # what the server used that no busy unit accounts for: 20 - 10 - 2 % and 1000 - 400 - 100 MiB
         self.assertEqual(out["other"], {"cpu": 8.0, "mem": 500 * MiB})
         self.assertEqual(out["total"], {"cpu": 20.0, "mem": 1000 * MiB})
+
+    def test_a_long_window_the_day_of_the_update_reads_the_minutes(self):
+        # updated 15 minutes ago: no hour has closed yet, so a 30-day window has only minutes since then to show
+        app_db(self.db, self.NOW, since=self.NOW - 900)
+        con = sqlite3.connect(self.db)
+        con.execute("DELETE FROM app_m1 WHERE t < ?", (self.NOW - 900,))
+        con.commit()
+        con.close()
+        out = metrics.apps(self.cfg(), "30d", now=self.NOW)
+        self.assertEqual([(a["unit"], a["cpu"]) for a in out["apps"]][:1], [("system.slice/qbittorrent@alice.service", 10.0)])
+        self.assertEqual(out["tier"], "app_m1")
 
     def test_a_window_reaching_back_before_app_history_began(self):
         # updated half an hour ago: the app rows cover 30 minutes, the server's history the whole hour
