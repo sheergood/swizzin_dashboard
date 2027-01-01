@@ -1353,6 +1353,7 @@ html[data-theme="light"] .tele-tip { background: rgba(255,255,255,.97); box-shad
 /* rolling digits (arcs and slow-in/out): each digit is a column of 0-9 that glides to its value */
 .rd, .rd-c { display: inline-block; height: 1em; line-height: 1em; vertical-align: top; }
 .rd { overflow: hidden; }
+.rd-c { white-space: pre; }          /* keeps the space in "281 B/s" */
 .rd-s { display: flex; flex-direction: column; transition: transform 520ms var(--ease); will-change: transform; }
 .rd-s > span { height: 1em; line-height: 1em; }
 @media (prefers-reduced-motion: reduce) { .rd-s { transition: none; } }
