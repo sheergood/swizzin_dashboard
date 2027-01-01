@@ -63,6 +63,7 @@ _lock = threading.Lock()
 _sudo = {"checked": 0.0, "ok": False}
 _feat = {"checked": 0.0, "set": frozenset()}
 _mem = {"check_at": 0.0, "pending": {}}      # pending: app -> time we asked panel-upgrade to start it
+# rechecked: app -> finish time of the panel update we already asked a version check for
 
 
 # --------------------------------------------------------------------------- small helpers
@@ -369,6 +370,14 @@ def status(cfg):
             if app in rapps and _pending(app, job):
                 job = {"state": "running", "message": "Starting…", "started": int(_mem["pending"][app]), "finished": None,
                        "kind": _mem.setdefault("kind", {}).get(app, "upgrade")}
+            # a panel update (root job) that finished after the last check: ask for one now, once per job, so the
+            # card moves on to the new version instead of waiting up to 6 hours for the timer (the *arr jobs run
+            # by the panel itself already ask, in _progress)
+            if job and app in rapps and job["state"] in ("done", "failed") and job.get("finished") \
+                    and (a["checked"] or 0) < job["finished"] \
+                    and _mem.setdefault("rechecked", {}).get(app) != job["finished"]:
+                _mem["rechecked"][app] = job["finished"]
+                _request_check(cfg, force=True)
             # a finished upgrade stays on the card for 10 minutes once a later check confirms it (done),
             # or for a day (failed)
             if job and job["state"] == "done" and (a["checked"] or 0) > (job.get("finished") or 0) + 5 \

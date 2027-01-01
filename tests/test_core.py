@@ -788,7 +788,7 @@ class Updates(unittest.TestCase):
         import core.updates as up
         self.up = up
         self.d = tempfile.mkdtemp()
-        up._mem.update(check_at=0.0, pending={})
+        up._mem.update(check_at=0.0, pending={}, rechecked={})
         self.saved_dir = up.UPGRADES_DIR
         up.UPGRADES_DIR = os.path.join(self.d, "upgrades")
         os.makedirs(up.UPGRADES_DIR)
@@ -873,6 +873,25 @@ class Updates(unittest.TestCase):
         st = self.up.status(self.cfg)
         self.assertIsNone(st["busy"])                                         # not held up by the start grace
         self.assertEqual(st["apps"]["autobrr"]["job"]["state"], "done")
+
+    def test_a_finished_panel_update_asks_for_a_check_so_its_card_settles(self):
+        done = int(time.time()) - 20 * 60                                     # updated 20 minutes ago
+        with open(os.path.join(self.up.UPGRADES_DIR, "autobrr.json"), "w") as f:
+            json.dump({"state": "done", "message": "autobrr upgraded", "started": done - 60, "finished": done}, f)
+        self.write("updates.json", {"checked": done - 3600, "apps": {
+            "autobrr": {"installed": "1.48.0", "latest": "1.50.0", "available": True, "checked": done - 3600}}})
+        st = self.up.status(self.cfg)
+        self.assertEqual(st["apps"]["autobrr"]["job"]["state"], "done")      # not confirmed by a check yet
+        checks = lambda: [c for c in self.calls_made() if c == "check"]
+        self.assertEqual(checks(), ["check"])                                 # so it asks for one
+        self.up.status(self.cfg)
+        self.assertEqual(checks(), ["check"])                                 # once
+        now = int(time.time())
+        self.write("updates.json", {"checked": now, "apps": {
+            "autobrr": {"installed": "1.50.0", "latest": "1.50.0", "available": False, "checked": now}}})
+        a = self.up.status(self.cfg)["apps"]["autobrr"]
+        self.assertIsNone(a["job"])                                           # back to plain "Up to date"
+        self.assertFalse(a["available"])
 
     def test_root_job_progress_and_stale(self):
         path = os.path.join(self.up.UPGRADES_DIR, "autobrr.json")
