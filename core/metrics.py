@@ -63,7 +63,8 @@ def parse_range(value):
     v = str(value).strip().lower()
     if v in PRESETS:
         return PRESETS[v]
-    if len(v) < 2 or len(v) > 8 or v[-1] not in "smhd" or not v[:-1].isdigit():
+    if len(v) < 2 or len(v) > 8 or v[-1] not in "smhd" \
+            or not all("0" <= c <= "9" for c in v[:-1]):     # ASCII digits only: "²m" passes isdigit()
         return None
     n = int(v[:-1]) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[v[-1]]
     return n if MIN_SPAN <= n <= MAX_SPAN else None
@@ -159,7 +160,7 @@ def window(span, end_arg, now, max_span=MAX_SPAN):
     if end_arg is not None:
         try:
             e = int(float(end_arg))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):     # junk, nan, inf, 1e309
             e = None
         if e is not None and e < now - 5:
             end = max(e, int(now) - max_span)
@@ -274,10 +275,10 @@ def get(config, range_arg, series_arg=None, end_arg=None, now=None, retries=3):
             break
     if got is None:
         if _busy(err):
-            with _cache_lock:                      # the last good answer for this window, marked stale
-                stale = [v[1] for k, v in _cache.items() if k[:2] == key[:2] and k[3] == key[3]]
-            if stale:
-                out = dict(stale[-1])
+            with _cache_lock:                      # the last good answer for this same window, marked stale
+                hit = _cache.get(key)
+            if hit:
+                out = dict(hit[1])
                 out["stale"] = True
                 return out
             base.update(reason="busy", message="The metrics history is busy; the chart tries again in a moment.")

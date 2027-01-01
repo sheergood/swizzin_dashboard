@@ -1313,6 +1313,9 @@ html[data-theme="light"] .seg button[aria-selected="true"], html[data-theme="lig
   transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
 /* anticipation: a press squashes a control a little before it acts */
 .pill:active, .seg button:active, .icon-btn:active, .side-item:active { transform: scale(.97); }
+@media (prefers-reduced-motion: reduce) { .pill:active, .seg button:active, .icon-btn:active, .side-item:active { transform: none; } }
+html[data-motion="off"] .pill:active, html[data-motion="off"] .seg button:active,
+html[data-motion="off"] .icon-btn:active, html[data-motion="off"] .side-item:active { transform: none; }
 
 /* type: hierarchy from size and colour, weights 400 to 600 */
 h2 { font-size: 14px; font-weight: 600; }
@@ -1421,3 +1424,11 @@ html[data-motion="off"].enter .grid > .glass:not(.pop) { animation: none; }
 }
 .caret { display: inline-flex; vertical-align: middle; color: var(--ink-2); }
 .caret svg { width: 12px; height: 12px; }
+
+/* 8K (7680 px at 1x, or 3840 px at 2x): live blur over every card is too much for many GPUs, so the glass is
+   pre-blended there. After the layers above, so their blur doesn't come back. */
+@media (min-width: 6000px), (min-width: 3200px) and (min-resolution: 1.75dppx) {
+  .glass, html[data-theme="light"] .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass { background: linear-gradient(180deg, rgba(38, 40, 46, .9) 0%, rgba(28, 30, 35, .92) 100%); }
+  html[data-theme="light"] .glass { background: linear-gradient(180deg, rgba(255, 255, 255, .95) 0%, rgba(248, 249, 251, .93) 100%); }
+}

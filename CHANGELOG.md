@@ -48,6 +48,15 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 - **Sign-in page:** the same glass, a flat logo, and a plain Sign in button. The nebula, the light sweep and the
   3D tilt are gone.
 
+### Fixed (review)
+- `/api/metrics` answers a range with non-ASCII digits (like `²m`) or an `end` of `inf` or `1e309` with its usual
+  "invalid" answer instead of an error 500.
+- While the history is busy, a saved answer is served only for the same window, never one from another time.
+- On Live, Now, Average, Peak and the network scale count only the last 5 minutes, not readings that have left the
+  chart.
+- A figure written while motion was off rolls to the right value once motion is back on.
+- The press scale stays still with reduced motion, and 8K screens keep their glass without live blur.
+
 ### Credits
 - The design pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (@heydamir),
   CC BY 4.0. The chart's motion is modelled on [bklit UI](https://github.com/bklit/bklit-ui) (MIT) and rebuilt

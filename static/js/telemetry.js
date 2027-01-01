@@ -37,7 +37,8 @@
     if (still() || el.dataset.roll === undefined && el.textContent === text) { el.textContent = text; el.dataset.roll = text; return; }
     const prev = el.dataset.roll;
     const shape = (t) => t.replace(/\d/g, "0");
-    if (prev == null || shape(prev) !== shape(text)) {
+    // rebuild for a new shape, and when the columns aren't there (the value was written as plain text)
+    if (prev == null || shape(prev) !== shape(text) || /\d/.test(text) && !el.querySelector(".rd-s")) {
       // a different shape (more digits, a new unit): rebuild, with each digit column starting at 0 and rolling in
       el.textContent = "";
       for (const ch of text) {
@@ -137,11 +138,17 @@
     for (const s of [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]) if (s * p >= v * 1.06) return s * p;
     return 1024 * p;
   }
+  // the points inside the window: on Live the window moves with the clock, past the history fetched at the start
+  function inView(pts) {
+    if (st.range !== "live") return pts;
+    const from = Date.now() / 1000 - RANGES.live.span;
+    return pts.filter((q) => q.t >= from);
+  }
   function topFor(pts) {
     const m = METRICS[st.metric], fixed = m.max && m.max(st.hist, st.lastLive);
     if (fixed) return fixed;                           // a known total (100%, the RAM size) is the top
     let top = 0;
-    for (const q of pts) { if (q.p > top) top = q.p; if (q.b > top) top = q.b; }
+    for (const q of inView(pts)) { if (q.p > top) top = q.p; if (q.b > top) top = q.b; }
     return niceBytes(top);
   }
 
@@ -349,7 +356,7 @@
   }
   function figures(pts) {
     const m = METRICS[st.metric], el = $("teleFigs");
-    const vals = pts.filter((q) => q.a != null);
+    const vals = inView(pts).filter((q) => q.a != null);
     const nowV = st.lastLive ? m.live(st.lastLive)[0] : vals.length ? vals[vals.length - 1].a : null;
     const avg = vals.length ? vals.reduce((s, q) => s + q.a, 0) / vals.length : null;
     const peak = vals.length ? Math.max(...vals.map((q) => q.p != null ? q.p : q.a)) : null;

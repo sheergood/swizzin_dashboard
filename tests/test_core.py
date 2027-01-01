@@ -1544,7 +1544,8 @@ class TestMetrics(unittest.TestCase):
                          [300, 900, 3600, 21600, 86400, 604800, 2592000])
         self.assertEqual(metrics.parse_range("90m"), 5400)              # zoom halves / doubles freely
         self.assertEqual(metrics.parse_range("2h"), 7200)
-        for bad in ("", None, "0m", "30s", "999d", "1y", "-5m", "5 m", "1e3s", "../x", "x" * 50):
+        for bad in ("", None, "0m", "30s", "999d", "1y", "-5m", "5 m", "1e3s", "../x", "x" * 50,
+                    "\u00b2m", "\u0661\u0665m", "\uff11h"):           # superscript, Arabic-Indic, full-width digits
             self.assertIsNone(metrics.parse_range(bad), bad)
 
     def test_series(self):
@@ -1603,6 +1604,8 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual(metrics.window(3600, "5000", 10000), (1400, 5000, False))
         self.assertEqual(metrics.window(3600, "99999", 10000), (6400, 10000, True))   # the future is now
         self.assertEqual(metrics.window(3600, "junk", 10000), (6400, 10000, True))
+        for huge in ("inf", "-inf", "nan", "1e309"):                           # no OverflowError, no 500
+            self.assertEqual(metrics.window(3600, huge, 10000), (6400, 10000, True), huge)
 
     def test_missing_db(self):
         out = metrics.get(self.cfg(), "1h", now=self.NOW)
@@ -1611,8 +1614,9 @@ class TestMetrics(unittest.TestCase):
         self.assertIn("box update", out["message"])
 
     def test_bad_range_is_400(self):
-        body, status = metrics.get(self.cfg(), "forever", now=self.NOW)
-        self.assertEqual(status, 400)
+        for bad in ("forever", "\u00b2m"):
+            body, status = metrics.get(self.cfg(), bad, now=self.NOW)
+            self.assertEqual(status, 400, bad)
 
     def test_not_a_database(self):
         with open(self.db, "w") as f:
@@ -1689,6 +1693,24 @@ class TestMetrics(unittest.TestCase):
             w.rollback()
             w.close()
         self.assertTrue(metrics.get(self.cfg(), "15m", "cpu", now=now)["available"])
+
+    def test_locked_database_never_serves_another_window(self):
+        now = self.NOW
+        metrics_db(self.db, now, {"raw": (5, 3600)})
+        past = metrics.get(self.cfg(), "15m", "cpu", end_arg=now - 600, now=now)
+        self.assertFalse(past["live"])
+        w = sqlite3.connect(self.db, timeout=0)
+        w.execute("BEGIN EXCLUSIVE")
+        try:
+            with mock.patch.object(metrics, "_connect", lambda p, timeout=1.0: sqlite3.connect(
+                    "file:{}?mode=ro".format(p), uri=True, timeout=0.05)), mock.patch.object(metrics.time, "sleep"):
+                live = metrics.get(self.cfg(), "15m", "cpu", now=now)
+                self.assertFalse(live["available"])                         # not the earlier window, marked stale
+                self.assertEqual(live["reason"], "busy")
+                self.assertTrue(live["live"])
+        finally:
+            w.rollback()
+            w.close()
 
     def test_read_only(self):
         now = self.NOW
