@@ -1,5 +1,5 @@
 """Metrics history for the Telemetry charts: reads the SQLite file swizzin's metrics collector writes
-(swizzin-metrics.service, /etc/swizzin/scripts/panel-metrics-collect) and serves one window of it.
+(swizzin-metrics.service, /usr/local/libexec/swizzin/panel-metrics-collect) and serves one window of it.
 
 The collector samples every 5 s and keeps four tables with the same columns:
     raw  every sample, 48 hours        m1  1-minute buckets, 30 days

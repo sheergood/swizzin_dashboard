@@ -44,6 +44,7 @@
       transition: background-color var(--t-fast, 160ms) var(--ease), transform var(--t-fast, 160ms) var(--ease); }
     .go:hover { background: #ffffff; }
     .go:active { transform: scale(.98); }
+    @media (prefers-reduced-motion: reduce) { .go:active { transform: none; } }
     .go:focus-visible { outline: 2px solid var(--s1); outline-offset: 3px; }
     .go:disabled { opacity: .65; cursor: progress; }
     html[data-theme="light"] .go { color: #fff; background: #171717; box-shadow: none; }

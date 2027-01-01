@@ -101,10 +101,10 @@ p { margin: 2px 0 0; font-size: 12px; }
 /* ---------------------------------------------------------------- sidebar */
 :root { --edge: clamp(12px, 2.4vw, 32px); --side-w: 232px; }
 html[data-side="mini"] { --side-w: 70px; }
-body { padding-left: calc(var(--edge) + var(--side-w) + 16px); transition: padding-left .28s cubic-bezier(.2,.8,.2,1); }
+body { padding-left: calc(var(--edge) + var(--side-w) + 16px); transition: padding-left .28s var(--ease); }
 .side { position: fixed; z-index: 30; top: max(18px, env(safe-area-inset-top)); bottom: 18px; left: var(--edge); width: var(--side-w);
   display: flex; flex-direction: column; padding: 12px 12px; border-radius: 20px; overflow: hidden;
-  transition: width .28s cubic-bezier(.2,.8,.2,1), transform .28s cubic-bezier(.2,.8,.2,1); }
+  transition: width .28s var(--ease), transform .28s var(--ease); }
 .side-head { display: flex; align-items: center; gap: 12px; padding: 8px 8px 16px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .side-logo { width: 30px; height: 30px; border-radius: 10px; flex: none; }
 .side-title { font-weight: 600; font-size: 14px; letter-spacing: 0; }
@@ -204,7 +204,7 @@ main section.glass { scroll-margin-top: 86px; }
 .ring circle { fill: none; stroke-width: 9; }
 .ring .track { stroke: rgba(var(--hl), .08); }
 .ring .arc { stroke: var(--s1); stroke-linecap: round; stroke-dasharray: 314.16; stroke-dashoffset: 314.16;
-  transition: stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1), stroke .4s; }
+  transition: stroke-dashoffset .8s var(--ease), stroke .4s; }
 .ring-val { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .ring-val b { font-size: 32px; line-height: 1; letter-spacing: 0; }
 .ring-val small { color: var(--ink-2); font-size: 12px; margin-top: 4px; }
@@ -239,7 +239,7 @@ main section.glass { scroll-margin-top: 86px; }
 .sb .wxi, .pop .wxi { color: rgba(226, 232, 245, .88); }
 .wx-hero { display: flex; align-items: center; gap: 16px; }
 .wx-big { width: 64px; height: 64px; flex: none; display: grid; place-items: center; }
-.wx-hero b { display: block; font-size: 32px; letter-spacing: 0; line-height: 1.05; }
+.wx-hero b { display: block; font-size: 32px; font-weight: 400; letter-spacing: 0; line-height: 1.05; }
 .wx-hero span { color: var(--ink-2); font-size: 14px; }
 .ip-ver { font-size: 12px; font-weight: 600; letter-spacing: 0; color: var(--ink-2); padding: 2px 8px; border-radius: 6px; background: rgba(var(--hl), .08); flex: none; pointer-events: none; }
 .flag { display: inline-block; width: 18px; height: 13px; border-radius: 6px; margin-right: 8px; vertical-align: -2px; object-fit: cover;
@@ -349,7 +349,7 @@ small .flag { width: 15px; height: 11px; margin-right: 4px; vertical-align: -1px
 
 /* bars */
 .bar { height: 8px; border-radius: 999px; background: rgba(var(--hl), .07); overflow: hidden; display: flex; gap: 2px; }
-.bar > i { display: block; height: 100%; border-radius: 6px; transition: width .8s cubic-bezier(.2,.8,.2,1); }
+.bar > i { display: block; height: 100%; border-radius: 6px; transition: width .8s var(--ease); }
 .bar > i:first-child { border-radius: 999px 4px 4px 999px; }
 .row { display: grid; grid-template-columns: minmax(110px, 1.2fr) 3fr auto; align-items: center; gap: 16px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .row:first-child { border-top: 0; }
@@ -393,7 +393,7 @@ small .flag { width: 15px; height: 11px; margin-right: 4px; vertical-align: -1px
 .bars.hours .col .xl { white-space: nowrap; font-size: 12px; }
 .bars .col { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding: 0 18%; cursor: default; border-radius: 10px; }
 .bars .col:hover { background: rgba(var(--hl), .04); }
-.bars .col i { flex: 1; max-width: 22px; border-radius: 6px 4px 0 0; min-height: 0; transition: height .8s cubic-bezier(.2,.8,.2,1); }
+.bars .col i { flex: 1; max-width: 22px; border-radius: 6px 4px 0 0; min-height: 0; transition: height .8s var(--ease); }
 .bars .col .up { background: var(--s2); box-shadow: 0 0 12px rgba(231,102,36,.35); }
 .bars .col .down { background: var(--s1); }
 .bars .col .xl { position: absolute; bottom: -22px; left: 0; right: 0; text-align: center; font-size: 12px; color: var(--ink-2); }
@@ -524,7 +524,7 @@ small .flag { width: 15px; height: 11px; margin-right: 4px; vertical-align: -1px
 .wear, .smart { display: flex; flex-direction: column; gap: 8px; }
 .wear-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 12px; }
 .wear-num { display: flex; align-items: baseline; gap: 8px; }
-.wear-num b { font-size: 32px; letter-spacing: 0; line-height: 1; }
+.wear-num b { font-size: 32px; font-weight: 400; letter-spacing: 0; line-height: 1; }
 .wear-num span { color: var(--ink-2); }
 .wear-num em { margin-left: auto; font-style: normal; color: var(--ink-2); font-size: 12px; }
 .wear-bar { height: 10px; }
@@ -1429,6 +1429,15 @@ html[data-motion="off"].enter .grid > .glass:not(.pop) { animation: none; }
    pre-blended there. After the layers above, so their blur doesn't come back. */
 @media (min-width: 6000px), (min-width: 3200px) and (min-resolution: 1.75dppx) {
   .glass, html[data-theme="light"] .glass { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass::before { content: none; }
   .glass { background: linear-gradient(180deg, rgba(38, 40, 46, .9) 0%, rgba(28, 30, 35, .92) 100%); }
   html[data-theme="light"] .glass { background: linear-gradient(180deg, rgba(255, 255, 255, .95) 0%, rgba(248, 249, 251, .93) 100%); }
 }
+
+/* Reduce motion (the system setting, or Motion off in the panel): nothing glides. Changes still happen, at once:
+   rings, bars, the sidebar, the sky's colour, a press. Looping animations have their own rules above. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+}
+html[data-motion="off"], html[data-motion="off"] *, html[data-motion="off"] *::before, html[data-motion="off"] *::after {
+  transition-duration: 0s !important; transition-delay: 0s !important; }

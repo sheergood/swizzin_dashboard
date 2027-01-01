@@ -72,6 +72,14 @@
     return n.toFixed(dp != null ? dp : n >= 100 || i === 0 ? 0 : n >= 10 ? 1 : 2) + " " + UNITS[i];
   }
   const rate = (n) => (n == null ? "–" : bytes(n) + "/s");
+  // axis labels: as few decimals as tell the lines apart (512 KiB, 1 MiB, 1.5 MiB, 2 MiB; a 7.75 GiB top stays 7.75)
+  function axisBytes(n) {
+    if (!n) return "0";
+    let i = 0;
+    while (n >= 1024 && i < UNITS.length - 1) { n /= 1024; i++; }
+    const dp = Math.abs(n - Math.round(n)) < .005 ? 0 : Math.abs(n * 10 - Math.round(n * 10)) < .05 ? 1 : 2;
+    return Number(n.toFixed(dp)) + " " + UNITS[i];
+  }
   const pct = (n) => (n == null || !isFinite(n) ? "–" : (n >= 10 ? n.toFixed(0) : n.toFixed(1)) + "%");
   const HM = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
   const DAYHM = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -84,11 +92,12 @@
     cpu: { title: "CPU", label: "CPU use over time", series: "cpu", fmt: pct, axis: (v) => v.toFixed(0) + "%",
       lead: { col: "cpu_total", peak: "cpu_total_max", name: "CPU used" }, second: { col: "cpu_iowait", name: "Waiting on disk" },
       max: () => 100, live: (d) => [d.cpu.total, d.cpu.iowait] },
-    mem: { title: "Memory", label: "Memory use over time", series: "mem", fmt: (v) => bytes(v), axis: (v) => bytes(v, 0),
-      lead: { col: "mem_used", name: "Used by apps" }, second: { col: "mem_cached", name: "File cache" },
+    mem: { title: "Memory", label: "Memory use over time", series: "mem", roundTop: true, fmt: (v) => bytes(v), axis: axisBytes,
+      // file cache as the live reading counts it: page cache (less shared memory) plus buffers
+      lead: { col: "mem_used", name: "Used by apps" }, second: { col: "mem_cached", plus: "mem_buffers", name: "File cache" },
       max: (h, live) => (live && live.mem && live.mem.total) || lastOf(h, "mem_total"),
       live: (d) => [d.mem.used, d.mem.cache] },
-    net: { title: "Network", label: "Network traffic over time", series: "net", fmt: rate, axis: (v) => (v ? bytes(v, 0) + "/s" : "0"),
+    net: { title: "Network", label: "Network traffic over time", series: "net", fmt: rate, axis: (v) => (v ? axisBytes(v) + "/s" : "0"),
       lead: { col: "net_rx", peak: "net_rx_max", name: "Download" }, second: { col: "net_tx", name: "Upload" },
       max: null, live: (d) => { const i = d.net.ifaces[d.net.iface] || Object.values(d.net.ifaces)[0] || {}; return [i.rx, i.tx]; } },
   };
@@ -117,7 +126,11 @@
     const h = st.hist;
     if (h && h.available && h.t && h.data) {
       const A = h.data[m.lead.col] || [], B = h.data[m.second.col] || [], P = m.lead.peak ? h.data[m.lead.peak] || A : A;
-      for (let i = 0; i < h.t.length; i++) out.push({ t: h.t[i], a: A[i], b: B[i], p: P[i] != null ? P[i] : A[i] });
+      const B2 = m.second.plus ? h.data[m.second.plus] || [] : [];
+      for (let i = 0; i < h.t.length; i++) {
+        const b = B[i] != null ? B[i] + (B2[i] || 0) : B[i];
+        out.push({ t: h.t[i], a: A[i], b, p: P[i] != null ? P[i] : A[i] });
+      }
     }
     if (st.range === "live") {
       const L = st.live, t0 = out.length ? out[out.length - 1].t : 0;
@@ -132,10 +145,10 @@
     return h && h.start ? [h.start, h.end] : [Date.now() / 1000 - span, Date.now() / 1000];
   }
   // bytes divide into four clean quarters in binary units (128 MiB, not 143 MiB)
-  function niceBytes(v) {
+  function niceBytes(v, headroom = 1.06) {
     if (!(v > 0)) return 1024;
     const p = Math.pow(1024, Math.floor(Math.log(v) / Math.log(1024)));
-    for (const s of [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]) if (s * p >= v * 1.06) return s * p;
+    for (const s of [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]) if (s * p >= v * headroom) return s * p;
     return 1024 * p;
   }
   // the points inside the window: on Live the window moves with the clock, past the history fetched at the start
@@ -146,7 +159,9 @@
   }
   function topFor(pts) {
     const m = METRICS[st.metric], fixed = m.max && m.max(st.hist, st.lastLive);
-    if (fixed) return fixed;                           // a known total (100%, the RAM size) is the top
+    // a known total is the top: 100%, or the RAM size rounded up to the next binary size, so the lines fall on
+    // round figures (15.7 GiB of RAM: 0, 4, 8, 12, 16 GiB)
+    if (fixed) return m.roundTop ? niceBytes(fixed, 1) : fixed;
     let top = 0;
     for (const q of inView(pts)) { if (q.p > top) top = q.p; if (q.b > top) top = q.b; }
     return niceBytes(top);
