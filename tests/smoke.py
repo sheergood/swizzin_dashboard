@@ -105,6 +105,22 @@ checks.append(("GET /api/metrics answers with available + span", ("available" in
 checks.append(("GET /api/metrics without its database explains", bool(m.get("available") or m.get("message")), True))
 checks.append(("GET /api/metrics bad range", client.get("/api/metrics?range=../../etc", headers=auth).status_code, 400))
 checks.append(("GET /api/metrics without auth", client.get("/api/metrics").status_code in (401, 302), True))
+# per-app use (swizzin sheergood-33): the list is the admin's; tile figures are for everyone, their own apps only
+a = client.get("/api/metrics/apps?range=24h", headers=auth)
+checks.append(("GET /api/metrics/apps answers (a message without the database)",
+               (a.status_code, "available" in (a.get_json() or {})), (200, True)))
+checks.append(("GET /api/metrics/apps bad range", client.get("/api/metrics/apps?range=../x", headers=auth).status_code, 400))
+u = client.get("/api/apps/usage", headers=auth)
+checks.append(("GET /api/apps/usage gives figures per app", (u.status_code, isinstance((u.get_json() or {}).get("apps"), dict)),
+               (200, True)))
+checks.append(("GET /api/apps/usage without auth", client.get("/api/apps/usage").status_code in (401, 302), True))
+is_admin = swizzin._is_admin
+swizzin._is_admin = lambda user: False             # as another user of a shared server
+try:
+    checks.append(("GET /api/metrics/apps as a non-admin", client.get("/api/metrics/apps?range=24h", headers=auth).status_code, 403))
+    checks.append(("GET /api/apps/usage as a non-admin", client.get("/api/apps/usage", headers=auth).status_code, 200))
+finally:
+    swizzin._is_admin = is_admin
 for name, got, want in checks:
     print("{!s:>5} {} (expect {})".format(got if not isinstance(got, dict) else "ok" if got == want else got, name, want if not isinstance(want, dict) else "ok"))
     bad += got != want

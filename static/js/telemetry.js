@@ -91,10 +91,10 @@
   /* ------------------------------------------------------------ what each view shows */
   // lead: the one series in the accent, with the fill; second: a quiet neutral line for context
   const METRICS = {
-    cpu: { title: "CPU", label: "CPU use over time", series: "cpu", fmt: pct, axis: (v) => v.toFixed(0) + "%",
+    cpu: { title: "CPU", label: "CPU use over time", series: "cpu", fmt: pct, apps: "cpu", axis: (v) => v.toFixed(0) + "%",
       lead: { col: "cpu_total", peak: "cpu_total_max", name: "CPU used" }, second: { col: "cpu_iowait", name: "Waiting on disk" },
       max: () => 100, live: (d) => [d.cpu.total, d.cpu.iowait] },
-    mem: { title: "Memory", label: "Memory use over time", series: "mem", roundTop: true, fmt: (v) => bytes(v), axis: axisBytes,
+    mem: { title: "Memory", label: "Memory use over time", series: "mem", roundTop: true, apps: "mem", fmt: (v) => bytes(v), axis: axisBytes,
       // file cache as the live reading counts it: page cache (less shared memory) plus buffers
       lead: { col: "mem_used", name: "Used by apps" }, second: { col: "mem_cached", plus: "mem_buffers", name: "File cache" },
       max: (h, live) => (live && live.mem && live.mem.total) || lastOf(h, "mem_total"),
@@ -404,6 +404,7 @@
     st.shown = next;
     figures(pts);
     note();
+    appList();
     wake();
   }
   function figures(pts) {
@@ -438,9 +439,45 @@
     empty.textContent = blank; empty.hidden = !blank;
   }
 
+  /* ------------------------------------------------------------ what each app used (CPU and Memory views) */
+  const escH = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const APP_ROWS = 6;          // the busiest few; the rest join "Everything else"
+  async function loadApps(r) {
+    if (!S.api.metricsApps) return;
+    const key = r.api;
+    try {
+      const res = await fetch(`${S.api.metricsApps}?range=${r.api}`, { credentials: "same-origin" });
+      const a = await res.json();
+      if (RANGES[st.range].api === key) { st.apps = { key, data: a }; appList(); }
+    } catch (_) { /* keep the last list */ }
+  }
+  function appList() {
+    const el = $("teleApps"), m = METRICS[st.metric], got = st.apps && st.apps.key === RANGES[st.range].api && st.apps.data;
+    if (!el) return;
+    if (!m.apps || !got) { el.hidden = true; return; }
+    el.hidden = false;
+    if (!got.available) { el.innerHTML = `<p class="ta-empty">${escH(got.message || "Per-app history isn't available.")}</p>`; return; }
+    const k = m.apps, fmt = k === "cpu" ? pct : (v) => bytes(v);
+    const all = (got.apps || []).filter((r) => r[k] > 0).sort((x, y) => y[k] - x[k]);
+    const shown = all.slice(0, APP_ROWS);
+    let other = got.other && got.other[k] != null ? got.other[k] : null;
+    if (other != null) for (const r of all.slice(APP_ROWS)) other += r[k];
+    if (!shown.length) { el.innerHTML = `<p class="ta-empty">No app was busy in this window.</p>`; return; }
+    const top = Math.max(...shown.map((r) => r[k]), other || 0) || 1;
+    const row = (name, v, peak, cls) => `<div class="ta-row${cls || ""}" role="row"><span class="ta-name" role="cell" title="${escH(name)}">${escH(name)}</span>` +
+      `<span class="ta-bar" aria-hidden="true"><i style="width:${Math.max(1, (100 * v) / top).toFixed(1)}%"></i></span>` +
+      `<span class="ta-v" role="cell">${fmt(v)}</span><span class="ta-peak" role="cell">${peak == null ? "" : "peak " + fmt(peak)}</span></div>`;
+    el.innerHTML = `<div class="ta-head"><span>By app</span><span>Average and peak</span></div><div role="table" aria-label="${k === "cpu" ? "CPU" : "Memory"} by app">` +
+      shown.map((r) => row(r.name || r.unit, r[k], r[k + "_peak"])).join("") +
+      (other != null && other > 0 ? row("Everything else", other, null, " ta-other") : "") + `</div>`;
+  }
+
   async function load() {
     clearTimeout(st.timer);
     const my = ++st.seq, r = RANGES[st.range], m = METRICS[st.metric];
+    if (m.apps && !(st.apps && st.apps.key === r.api && st.apps.fresh > Date.now())) {
+      loadApps(r).then(() => { if (st.apps) st.apps.fresh = Date.now() + 25000; });
+    }
     try {
       const res = await fetch(`${S.api.metrics}?range=${r.api}&series=${m.series}`, { credentials: "same-origin" });
       const h = await res.json();

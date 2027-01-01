@@ -1469,7 +1469,7 @@
   }
 
   /* ============================================================ apps */
-  let statusMap = {}, updReady = false;
+  let statusMap = {}, usageMap = {}, updReady = false;
   const apps = S.pages.slice().sort((a, b) => a.pretty_name.localeCompare(b.pretty_name));
 
   const cardCache = new Map();
@@ -1479,7 +1479,7 @@
     card = document.createElement("div");
     card.className = "app"; card.dataset.app = a.name;
     const name = a.url ? `<a class="app-name" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.pretty_name)}</a>` : `<span class="app-name">${esc(a.pretty_name)}</span>`;
-    card.innerHTML = `${iconHTML("app-icon", a)}<div style="min-width:0">${name}<span class="app-state"></span></div><div class="app-actions"></div>`;
+    card.innerHTML = `${iconHTML("app-icon", a)}<div style="min-width:0">${name}<span class="app-state"></span></div><div class="app-actions"></div><span class="app-use" hidden></span>`;
     cardCache.set(a.name, card);
     return card;
   }
@@ -1488,6 +1488,11 @@
     const stEl = card.querySelector(".app-state"), act = card.querySelector(".app-actions");
     stEl.className = "app-state " + (!st ? "" : st.active ? "on" : "off");
     stEl.textContent = !st ? (a.systemd ? "Checking…" : "Web app") : st.active ? "Running" : "Stopped";
+    // what it uses now (the user's own copy; shared services for the admin only): quiet, beside the state
+    const u = st && st.active ? usageMap[a.name] : null, useEl = card.querySelector(".app-use");
+    const useTxt = u ? [u.cpu != null ? (u.cpu >= 10 ? u.cpu.toFixed(0) : u.cpu.toFixed(1)) + "% CPU" : "", u.mem != null ? bytes(u.mem) : ""].filter(Boolean).join(" · ") : "";
+    if (useEl.textContent !== useTxt) useEl.textContent = useTxt;
+    useEl.hidden = !useTxt;
     const sig = ctrl ? `c${st.enabled ? 1 : 0}` : "-";
     if (act.dataset.sig === sig || act.contains(document.activeElement)) return;   // unchanged, or user is interacting
     act.dataset.sig = sig;
@@ -1516,8 +1521,9 @@
 
   async function loadStatus() {
     try {
-      const list = await getJSON(S.api.status);
+      const [list, use] = await Promise.all([getJSON(S.api.status), S.api.usage ? getJSON(S.api.usage).catch(() => null) : null]);
       statusMap = {}; list.forEach((s) => (statusMap[s.name] = s));
+      if (use && use.apps) usageMap = use.apps;
     } catch (_) { /* keep previous */ }
     renderApps();
     sideDots();

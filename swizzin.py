@@ -117,6 +117,7 @@ import core.specs as specs
 import core.plex as plex
 import core.speedtest as speedtest
 import core.prefs as prefs
+import core.appusage as appusage
 import core.ipcountry as ipcountry
 import core.uptime as uptime
 import core.arr as arr
@@ -510,6 +511,61 @@ def api_metrics(user):
     ?range=5m|15m|1h|6h|24h|7d|30d (or e.g. 90m) &series=cpu,load,mem,swap,net,disk,procs &end=<unix time>"""
     a = flask.request.args
     return metrics.get(app.config, a.get("range"), a.get("series"), a.get("end"))
+
+@app.route('/api/metrics/apps')
+@htpasswd.required
+@_api
+def api_metrics_apps(user):
+    """Per-app CPU and memory over ?range= (core/metrics.py apps()), each unit named the way the panel names it."""
+    a = flask.request.args
+    out = metrics.apps(app.config, a.get("range"), a.get("end"))
+    if isinstance(out, dict) and out.get("apps"):
+        names = appusage.labels([r["unit"] for r in out["apps"]], _app_names(), _getpwuid)
+        for r in out["apps"]:
+            r["name"] = names.get(r["unit"], r["unit"])
+    return out
+
+
+_usage = appusage.Rates()
+
+
+def _getpwuid(uid):
+    import pwd
+    return pwd.getpwuid(uid)
+
+
+def _app_names():
+    """{a profile's systemd name: the app's name}, e.g. {'qbittorrent@': 'qBittorrent', 'plexmediaserver': 'Plex'}."""
+    import core.util as util
+    out = {}
+    for attr in dir(util):
+        cls = getattr(util, attr)
+        if not attr.endswith("_meta") or not isinstance(cls, type):
+            continue
+        unit = getattr(cls, "systemd", getattr(cls, "name", None))
+        if isinstance(unit, str) and unit and getattr(cls, "pretty_name", None):
+            out.setdefault(unit, cls.pretty_name)
+    return out
+
+
+@app.route('/api/apps/usage')
+@htpasswd.required
+def api_apps_usage(user):
+    """CPU and memory now for the Applications tiles: each user's own copies of per-user apps, and for the admin
+    the services everyone shares too (core/appusage.py tile_unit)."""
+    try:
+        admin = _is_admin(user)
+        units = {}
+        for page in generate_page_list(user):
+            unit = appusage.tile_unit(page.get("systemd"), user, admin)
+            if unit:
+                units[page["name"]] = unit
+        now = _usage.sample(sorted(set(units.values())))
+        return flask.jsonify({"apps": {name: now[unit] for name, unit in units.items() if unit in now}})
+    except Exception as e:                           # never take the tiles down
+        app.logger.warning("app usage: %s", e)
+        return flask.jsonify({"apps": {}, "error": "unavailable"})
+
 
 @app.route('/api/uptime')
 @htpasswd.required
