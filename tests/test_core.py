@@ -893,6 +893,44 @@ class Updates(unittest.TestCase):
         self.assertIsNone(a["job"])                                           # back to plain "Up to date"
         self.assertFalse(a["available"])
 
+    def done_job(self, finished, checked):
+        with open(os.path.join(self.up.UPGRADES_DIR, "autobrr.json"), "w") as f:
+            json.dump({"state": "done", "message": "autobrr upgraded", "started": finished - 60, "finished": finished}, f)
+        self.write("updates.json", {"checked": checked, "apps": {"autobrr": {
+            "installed": "1.50.0" if checked > finished else "1.48.0", "latest": "1.50.0",
+            "available": checked <= finished, "checked": checked}}})
+
+    def test_a_check_started_just_after_a_panel_update_settles_its_card(self):
+        done = int(time.time()) - 20 * 60
+        self.done_job(done, done + 2)                                         # the automatic check, 2 s later
+        a = self.up.status(self.cfg)["apps"]["autobrr"]
+        self.assertIsNone(a["job"])
+        self.assertEqual([c for c in self.calls_made() if c == "check"], [])
+
+    def test_a_check_request_that_fails_is_tried_again_later(self):
+        done = int(time.time()) - 20 * 60
+        self.done_job(done, done - 3600)
+        with open(self.rc, "w") as f:
+            f.write("1")                                                      # the helper can't start a check
+        checks = lambda: [c for c in self.calls_made() if c == "check"]
+        now = time.time()
+        with mock.patch.object(self.up.time, "time", return_value=now):
+            self.up.status(self.cfg)
+            self.up.status(self.cfg)
+        self.assertEqual(checks(), ["check"])                                 # not on every poll
+        os.remove(self.rc)
+        with mock.patch.object(self.up.time, "time", return_value=now + self.up.CHECK_COOLDOWN + 1):
+            st = self.up.status(self.cfg)
+        self.assertEqual(checks(), ["check", "check"])                        # but again after the cool-down
+        self.assertTrue(st["checking"])
+
+    def test_the_answer_that_asks_for_a_check_says_it_is_checking(self):
+        done = int(time.time()) - 20 * 60
+        self.done_job(done, done - 3600)
+        st = self.up.status(self.cfg)
+        self.assertEqual([c for c in self.calls_made() if c == "check"], ["check"])
+        self.assertTrue(st["checking"])                                       # so the page polls fast right away
+
     def test_root_job_progress_and_stale(self):
         path = os.path.join(self.up.UPGRADES_DIR, "autobrr.json")
         with open(path, "w") as f:

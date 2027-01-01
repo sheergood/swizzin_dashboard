@@ -50,6 +50,7 @@ KNOWN = ROOT_APPS + tuple(ARR_APPS) + NOTIFY_ONLY
 
 CHECK_COOLDOWN = 300        # GitHub allows ~60 anonymous lookups an hour per server
 CHECK_WAIT = 300            # how long "Checking…" may show before we give up waiting
+RECHECK_TRIES = 3           # checks asked for after one panel update, one per cool-down, until one confirms it
 ROOT_STALE = 75 * 60        # a root job "running" longer than its 60-minute limit was interrupted
 ARR_TIMEOUT = 15 * 60
 START_GRACE = 45            # after starting a root job, before its progress file appears
@@ -63,7 +64,7 @@ _lock = threading.Lock()
 _sudo = {"checked": 0.0, "ok": False}
 _feat = {"checked": 0.0, "set": frozenset()}
 _mem = {"check_at": 0.0, "pending": {}}      # pending: app -> time we asked panel-upgrade to start it
-# rechecked: app -> finish time of the panel update we already asked a version check for
+# rechecked: app -> [finish time of a panel update, checks asked for after it, when the last one was asked]
 
 
 # --------------------------------------------------------------------------- small helpers
@@ -318,8 +319,6 @@ def status(cfg):
             data = {}
         jobs = _progress(cfg)
         checked = data.get("checked") if isinstance(data.get("checked"), (int, float)) else None
-        checking = bool(_mem["check_at"]) and time.time() - _mem["check_at"] < CHECK_WAIT and \
-            (checked or 0) < _mem["check_at"] - 2
         sup = supported(cfg)
         feats = features(cfg)
         root_arr = "arr" in feats
@@ -370,23 +369,32 @@ def status(cfg):
             if app in rapps and _pending(app, job):
                 job = {"state": "running", "message": "Starting…", "started": int(_mem["pending"][app]), "finished": None,
                        "kind": _mem.setdefault("kind", {}).get(app, "upgrade")}
-            # a panel update (root job) that finished after the last check: ask for one now, once per job, so the
-            # card moves on to the new version instead of waiting up to 6 hours for the timer (the *arr jobs run
-            # by the panel itself already ask, in _progress)
-            if job and app in rapps and job["state"] in ("done", "failed") and job.get("finished") \
-                    and (a["checked"] or 0) < job["finished"] \
-                    and _mem.setdefault("rechecked", {}).get(app) != job["finished"]:
-                _mem["rechecked"][app] = job["finished"]
-                _request_check(cfg, force=True)
+            # a check confirms a finished job only if it started after the job ended: the helper stamps `checked`
+            # when it starts, before it reads any version
+            confirmed = bool(job) and (a["checked"] or 0) > (job.get("finished") or 0)
+            # a panel update (root job) that no check has confirmed yet: ask for one, so the card moves on to the new
+            # version instead of waiting up to 6 hours for the timer (the *arr jobs run by the panel itself already
+            # ask, in _progress). Once right away, then once per cool-down while a request fails or a check still
+            # doesn't confirm it, a few times at most
+            if job and app in rapps and job["state"] in ("done", "failed") and job.get("finished") and not confirmed:
+                r = _mem.setdefault("rechecked", {}).get(app)
+                if not r or r[0] != job["finished"]:
+                    r = [job["finished"], 0, 0.0]
+                if r[1] < RECHECK_TRIES and (not r[1] or time.time() - r[2] > CHECK_COOLDOWN):
+                    r[1], r[2] = r[1] + 1, time.time()
+                    _request_check(cfg, force=True)
+                _mem["rechecked"][app] = r
             # a finished upgrade stays on the card for 10 minutes once a later check confirms it (done),
             # or for a day (failed)
-            if job and job["state"] == "done" and (a["checked"] or 0) > (job.get("finished") or 0) + 5 \
-                    and time.time() - (job.get("finished") or 0) > 600:
+            if job and job["state"] == "done" and confirmed and time.time() - (job.get("finished") or 0) > 600:
                 job = None
             elif job and job["state"] == "failed" and time.time() - (job.get("finished") or 0) > 86400:
                 job = None
             a["job"] = job
             apps[app] = a
+        # after the loop, which may have just asked for a check, so the page starts polling fast straight away
+        checking = bool(_mem["check_at"]) and time.time() - _mem["check_at"] < CHECK_WAIT and \
+            (checked or 0) < _mem["check_at"] - 2
         return {"checked": checked, "checking": checking, "supported": sup, "apps": apps, "features": sorted(feats),
                 "busy": _busy(cfg, jobs), "cooldown": max(0, int(CHECK_COOLDOWN - (time.time() - _mem["check_at"])))}
 
