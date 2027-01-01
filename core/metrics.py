@@ -330,10 +330,13 @@ def _read_apps(path, start, end, now):
         # only from when per-app history began (a 24 h window the day of the update would divide by 24 h)
         start = max(start, since)
         app, server = ("app_m1", "m1") if now - start <= APP_M1_KEEP else ("app_h1", "h1")
+        # one look for both, so a minute the collector commits in between can't count on one side only
+        con.execute("BEGIN")
         n, cpu, mem = con.execute("SELECT COUNT(*), AVG(cpu_total), AVG(mem_used) FROM {} WHERE t >= ? AND t < ?"
                                   .format(server), (start, end)).fetchone()
         rows = con.execute("SELECT unit, SUM(cpu), MAX(cpu_max), SUM(mem), MAX(mem_max) FROM {} "
                            "WHERE t >= ? AND t < ? GROUP BY unit".format(app), (start, end)).fetchall()
+        con.execute("COMMIT")
         return since, app, n, cpu, mem, rows
     finally:
         con.close()

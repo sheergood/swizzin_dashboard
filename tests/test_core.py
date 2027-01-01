@@ -1671,6 +1671,40 @@ class TestAppHistory(unittest.TestCase):
         self.assertEqual(out["other"], {"cpu": 8.0, "mem": 500 * MiB})
         self.assertEqual(out["total"], {"cpu": 20.0, "mem": 1000 * MiB})
 
+    def test_the_count_and_the_sums_come_from_one_look(self):
+        # the collector commits a minute between the server count and the per-app sums: they must not mix
+        app_db(self.db, self.NOW, minutes=30)
+        t = self.NOW - 3000                        # a minute inside the hour the fixture left empty
+        db, real = self.db, metrics._connect
+
+        class Con:
+            def __init__(self, con):
+                self.con = con
+
+            def execute(self, sql, *a):
+                if "GROUP BY unit" in sql:         # after the count, before the sums
+                    w = sqlite3.connect(db, timeout=0)
+                    try:
+                        w.execute("INSERT INTO m1 (t, cpu_total, mem_used) VALUES (?, 20, 0)", (t,))
+                        w.execute("INSERT INTO app_m1 VALUES (?, 'system.slice/qbittorrent@alice.service', "
+                                  "1000, 1000, 0, 0)", (t,))
+                        w.commit()
+                    except sqlite3.OperationalError:
+                        pass                       # held off until the reads are done
+                    finally:
+                        w.close()
+                return self.con.execute(sql, *a)
+
+            def close(self):
+                self.con.close()
+
+        metrics._connect = lambda *a, **k: Con(real(*a, **k))
+        try:
+            out = metrics.apps(self.cfg(), "1h", now=self.NOW)
+        finally:
+            metrics._connect = real
+        self.assertEqual(out["apps"][0]["cpu"], 10.0)
+
     def test_a_long_window_the_day_of_the_update_reads_the_minutes(self):
         # updated 15 minutes ago: no hour has closed yet, so a 30-day window has only minutes since then to show
         app_db(self.db, self.NOW, since=self.NOW - 900)
