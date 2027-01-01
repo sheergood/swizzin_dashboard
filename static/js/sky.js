@@ -3,8 +3,7 @@
  * The sky follows the real sun: its elevation is computed for a location (this device's, the server's,
  * or a guess from the browser's time zone) and mapped onto a palette that runs night → dawn → golden
  * hour → day → dusk. It is re-evaluated every minute and the colours glide between states (CSS @property).
- * A constellation (drifting stars linked to neighbours and to the pointer) is always there: bright at
- * night, a faint line drawing by day and on the Light and Dark themes.
+ * At night the sky has still stars that only twinkle; by day, and on the Light theme, none.
  *
  * window.SWZ_SKY.init({ canvas, fps, interactive })   start (once per page)
  * window.SWZ_SKY.setLocation(lat, lon, source)         'device' | 'server'  (remembered per browser)
@@ -72,7 +71,7 @@
   const mix = (a, b, t) => { const A = hex(a), B = hex(b); return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join(""); };
   const P7 = (top, mid, low, g1, g2, g3, g4) => ({ top, mid, low, g1, g2, g3, g4 });
   const SKIES = {
-    obsidian: { name: "Obsidian & Porcelain", note: "black glass at night · white frost by day", accent: ["#b69cff", "#2563eb"], lightDay: true,
+    obsidian: { name: "Obsidian & Porcelain", note: "black glass at night · white frost by day", accent: ["#5aa6f5", "#1f66c2"], lightDay: true,
       night: P7("#030305", "#06060a", "#0a0912", "#3a1c96", "#0b6d78", "#6a1752", "#18308f"),
       twi: P7("#1b1636", "#4a3a6e", "#e8b9a6", "#6b4fc0", "#e0937a", "#3f8f9a", "#ffd2a8"),
       day: P7("#f5f2ee", "#eef0f6", "#e8edf6", "#ffc9a8", "#cfc4ff", "#b4ead8", "#ffe2a0") },
@@ -201,49 +200,17 @@
       const k = current.starAlpha, night = current.stars, rgb = current.starRgb, light = current.light, still = isStill();
       ctx.clearRect(0, 0, W, H);
       if (k < .01) return;
-      const speed = opts.speed || 1;
-      for (const a of stars) {
-        if (!still) {
-          a.x += a.vx * dt * speed; a.y += a.vy * dt * speed; a.t += .02 * a.ts * dt;
-          if (opts.interactive && mouse.on) { const dx = mouse.x - a.x, dy = mouse.y - a.y, d = dx * dx + dy * dy;
-            if (d < 40000 && d > 400) { a.x += dx * .0009 * dt; a.y += dy * .0009 * dt; } }
-          if (a.x < -20) a.x = W + 20; else if (a.x > W + 20) a.x = -20;
-          if (a.y < -20) a.y = H + 20; else if (a.y > H + 20) a.y = -20;
-        }
-      }
-      ctx.lineWidth = 1;
-      for (let i = 0; i < stars.length; i++) {
-        const a = stars[i];
-        for (let j = i + 1; j < stars.length; j++) {
-          const b = stars[j], dx = a.x - b.x, dy = a.y - b.y;
-          if (dx > link || dx < -link || dy > link || dy < -link) continue;
-          const d = Math.sqrt(dx * dx + dy * dy); if (d > link) continue;
-          ctx.strokeStyle = "rgba(" + rgb + "," + ((1 - d / link) * (light ? .3 : .42) * k).toFixed(3) + ")";
-          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        }
-        if (opts.interactive && mouse.on && !still) { const dx = a.x - mouse.x, dy = a.y - mouse.y, d = Math.sqrt(dx * dx + dy * dy);
-          if (d < link * 1.4) { ctx.strokeStyle = "rgba(" + rgb + "," + ((1 - d / (link * 1.4)) * (light ? .4 : .6) * k).toFixed(3) + ")";
-            ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(mouse.x, mouse.y); ctx.stroke(); } }
-      }
+      // (unslop) a still night sky: the stars stay where they are and only twinkle, with no lines between them
+      // or to the pointer, no drift and no shooting stars, so the sky is ambient light, not something to watch
+      if (!still) for (const a of stars) a.t += .02 * a.ts * dt;
       for (const a of stars) {
         const al = (.55 + .45 * Math.sin(a.t)) * k;
-        if (light) { ctx.fillStyle = "rgba(" + rgb + "," + ((.35 + .3 * (al / Math.max(k, .01))) * k).toFixed(3) + ")";
-          ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 1.1, 0, 6.283); ctx.fill(); continue; }
+        if (light) continue;                             // the light themes have no stars
         if (a.r > 1.4 && night > .2) { const g = ctx.createRadialGradient(a.x, a.y, 0, a.x, a.y, a.r * 5);
           g.addColorStop(0, "hsla(" + a.hue + ",90%,80%," + (.35 * al).toFixed(3) + ")"); g.addColorStop(1, "hsla(" + a.hue + ",90%,70%,0)");
           ctx.fillStyle = g; ctx.beginPath(); ctx.arc(a.x, a.y, a.r * 5, 0, 6.283); ctx.fill(); }
         ctx.fillStyle = "hsla(" + a.hue + ",80%,92%," + ((.5 + .5 * (al / Math.max(k, .01))) * k).toFixed(3) + ")";
         ctx.beginPath(); ctx.arc(a.x, a.y, a.r, 0, 6.283); ctx.fill();
-      }
-      if (!still && opts.shooting !== false && night > .5) {
-        if (!shoot && Math.random() < .0025 * dt) shoot = { x: rnd(W * .1, W * .9), y: rnd(0, H * .4), vx: rnd(7, 11) * (Math.random() < .5 ? -1 : 1), vy: rnd(3, 5), life: 1 };
-        if (shoot) {
-          const tx = shoot.x - shoot.vx * 9, ty = shoot.y - shoot.vy * 9, sg = ctx.createLinearGradient(shoot.x, shoot.y, tx, ty);
-          sg.addColorStop(0, "rgba(255,255,255," + (shoot.life * k).toFixed(2) + ")"); sg.addColorStop(1, "rgba(160,190,255,0)");
-          ctx.strokeStyle = sg; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(shoot.x, shoot.y); ctx.lineTo(tx, ty); ctx.stroke();
-          shoot.x += shoot.vx * dt; shoot.y += shoot.vy * dt; shoot.life -= .018 * dt;
-          if (shoot.life <= 0 || shoot.y > H) shoot = null;
-        }
       }
     }
     function frame(now) {

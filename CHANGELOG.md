@@ -3,6 +3,41 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-48] — Jan 1 2027
+
+### Added (with swizzin's sheergood-32)
+- **Telemetry.** One main chart on the Dashboard for CPU, memory or network over Live, 1 h, 24 h, 7 d or 30 d,
+  drawn from the history swizzin's metrics collector records every 5 seconds (`/api/metrics`). It shows the figures
+  Now, Average and Peak. The line is smooth and never overshoots a reading. Hover or touch shows the exact readings
+  at that time, and the pointer line follows with a spring. On Live, the newest reading slides in at the right
+  edge. With no history yet, the chart says how to install the collector, and Live keeps working.
+- **Right now.** The Processor card now also shows the link's live rates and its totals since boot, with a thin bar
+  for each core.
+
+### Changed
+- **Redesign, one material.** The glass stays, as three layers. The sky is the one light source. The panels are
+  frosted, with a soft light from above, a hairline edge and one soft shadow. The wells inside them are one step
+  lighter.
+- **Removed:**
+  - the drifting colour blobs, the grain, the liquid refraction (and its setting), the specular rim and the
+    pointer sheen;
+  - the glossy logo drop and its breathing glow;
+  - the card lift on hover and the glows on status dots;
+  - the star-map lines and the shooting stars. The stars only twinkle now.
+- **Type and spacing:** four sizes (12, 14, 20, 32), weights 400 to 600, sentence case with no tracked capitals,
+  and spacing on an 8-point grid with 4 px half-steps.
+- **Accent and navigation:** one accent, the sky blue, in every theme. The current page in the sidebar is a surface
+  step with a hairline, and its rows are 36 px.
+- **Motion:** one easing curve. Presses scale down a little. Big figures roll digit by digit to their new value.
+  "Reduce motion" turns all of it off.
+- **Sign-in page:** the same glass, a flat logo, and a plain Sign in button. The nebula, the light sweep and the
+  3D tilt are gone.
+
+### Credits
+- The design pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (@heydamir),
+  CC BY 4.0. The chart's motion is modelled on [bklit UI](https://github.com/bklit/bklit-ui) (MIT) and rebuilt
+  without a framework.
+
 ## [sheergood-47] — Dec 2 2026
 
 ### Rolled back
