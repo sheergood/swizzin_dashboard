@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1526,6 +1527,233 @@ def metrics_db(path, now, tiers=None, started=None, cols=M_COLS):
         con.executemany("INSERT INTO {} (t, {}) VALUES (?, {})".format(tb, ", ".join(cols), ", ".join("?" * len(cols))), rows)
     con.commit()
     con.close()
+
+
+def app_db(path, now, since=None, minutes=60):
+    """metrics_db plus the per-app tables swizzin's collector adds (sheergood-33): the server at 20 % CPU and
+    1000 MiB used every minute; qBittorrent at 10 % and 400 MiB every minute; Plex at 4 % (peak 30 %) and 200 MiB
+    in every other minute only (a quiet minute has no row)."""
+    MiB = 1024 * 1024
+    metrics_db(path, now, {"m1": (60, minutes * 60)})
+    con = sqlite3.connect(path)
+    con.execute("UPDATE m1 SET cpu_total = 20, mem_used = ?", (1000 * MiB,))
+    for tb in ("app_m1", "app_h1", "app_d1"):
+        con.execute("CREATE TABLE {} (t INTEGER, unit TEXT, cpu REAL, cpu_max REAL, mem INTEGER, mem_max INTEGER, "
+                    "PRIMARY KEY (t, unit)) WITHOUT ROWID".format(tb))
+    con.execute("INSERT INTO meta VALUES ('apps_since', ?)", (str(since or now - 86400),))
+    for i, (t,) in enumerate(con.execute("SELECT t FROM m1 ORDER BY t").fetchall()):
+        con.execute("INSERT INTO app_m1 VALUES (?, 'system.slice/qbittorrent@alice.service', 10, 12, ?, ?)",
+                    (t, 400 * MiB, 410 * MiB))
+        if i % 2 == 0:
+            con.execute("INSERT INTO app_m1 VALUES (?, 'system.slice/plexmediaserver.service', 4, ?, ?, ?)",
+                        (t, 30 if i == 0 else 4, 200 * MiB, 200 * MiB))
+    con.commit()
+    con.close()
+
+
+import core.appusage as appusage  # noqa: E402
+
+
+class TestAppUsage(unittest.TestCase):
+    MiB = 1024 * 1024
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp()
+        self.t = 1000.0
+        self.units = {"system.slice/qbittorrent@alice.service": [5000000, 300 * self.MiB, 100 * self.MiB],
+                      "system.slice/plexmediaserver.service": [0, 900 * self.MiB, 100 * self.MiB]}
+        self.write()
+        self.live = appusage.Rates(root=self.root, clock=lambda: self.t, ncpu=lambda: 2)
+
+    def write(self):
+        for rel, (usec, cur, cache) in self.units.items():
+            d = os.path.join(self.root, "sys/fs/cgroup", rel)
+            os.makedirs(d, exist_ok=True)
+            for name, text in (("cpu.stat", "usage_usec {}\nuser_usec 0\n".format(usec)),
+                               ("memory.current", "{}\n".format(cur)),
+                               ("memory.stat", "anon {}\nfile {}\n".format(cur - cache, cache))):
+                with open(os.path.join(d, name), "w") as f:
+                    f.write(text)
+
+    def test_an_instance_in_its_template_slice(self):
+        # systemd runs qbittorrent@bob.service in system.slice/system-qbittorrent.slice unless the unit sets Slice=
+        self.units["system.slice/system-qbittorrent.slice/qbittorrent@bob.service"] = [0, 150 * self.MiB, 50 * self.MiB]
+        self.write()
+        bob = appusage.tile_unit("qbittorrent@", "bob", admin=False)
+        self.live.sample([bob])
+        self.t += 5
+        self.units["system.slice/system-qbittorrent.slice/qbittorrent@bob.service"][0] += 500000    # 5 %
+        self.write()
+        self.assertEqual(self.live.sample([bob]), {bob: {"cpu": 5.0, "mem": 100 * self.MiB}})
+
+    def test_cpu_share_and_memory_without_cache(self):
+        qb, plex = "system.slice/qbittorrent@alice.service", "system.slice/plexmediaserver.service"
+        first = self.live.sample([qb, plex])
+        self.assertEqual(first[qb], {"cpu": None, "mem": 200 * self.MiB})     # no rate from one reading
+        self.t += 5
+        self.units[qb][0] += 1000000                  # 1 s of CPU in 5 s on 2 CPUs = 10 %
+        self.units[plex][0] += 4000000                # 40 %
+        self.write()
+        self.assertEqual(self.live.sample([qb, plex, "system.slice/gone.service"]),
+                         {qb: {"cpu": 10.0, "mem": 200 * self.MiB}, plex: {"cpu": 40.0, "mem": 800 * self.MiB}})
+
+    def test_two_pollers_at_once_share_the_rate(self):
+        qb = "system.slice/qbittorrent@alice.service"
+        self.live.sample([qb])
+        self.t += 5
+        self.units[qb][0] += 1000000
+        self.write()
+        self.assertEqual(self.live.sample([qb])[qb]["cpu"], 10.0)
+        self.t += 0.2                                  # another tab asks straight after: too short to measure
+        self.assertEqual(self.live.sample([qb])[qb]["cpu"], 10.0)
+        self.t += 4.8
+        self.units[qb][0] += 500000                    # the next full interval is measured from the last real one
+        self.write()
+        self.assertEqual(self.live.sample([qb])[qb]["cpu"], 5.0)
+
+    def test_labels(self):
+        names = {"qbittorrent@": "qBittorrent", "plexmediaserver": "Plex", "sonarr@": "Sonarr"}
+        users = {1000: "alice", 1001: "bob"}
+
+        def getpwuid(uid):
+            if uid not in users:
+                raise KeyError(uid)
+            return types.SimpleNamespace(pw_name=users[uid])
+        units = ["system.slice/qbittorrent@alice.service", "system.slice/qbittorrent@bob.service",
+                 "system.slice/sonarr@alice.service", "system.slice/plexmediaserver.service",
+                 "user.slice/user-1000.slice", "user.slice/user-4242.slice",
+                 "system.slice/docker-0123456789abcdef0123456789abcdef.scope", "system.slice/nginx.service",
+                 "system.slice/emby-server.service"]                      # removed since: no profile any more
+        self.assertEqual(appusage.labels(units, names, getpwuid), {
+            "system.slice/qbittorrent@alice.service": "qBittorrent · alice",   # two users run it
+            "system.slice/qbittorrent@bob.service": "qBittorrent · bob",
+            "system.slice/sonarr@alice.service": "Sonarr",                    # only alice does
+            "system.slice/plexmediaserver.service": "Plex",
+            "user.slice/user-1000.slice": "alice · SSH",
+            "user.slice/user-4242.slice": "user 4242 · SSH",
+            "system.slice/docker-0123456789abcdef0123456789abcdef.scope": "Docker 0123456789ab",
+            "system.slice/nginx.service": "nginx",
+            "system.slice/emby-server.service": "emby-server"})
+
+    def test_a_tile_reads_its_own_unit(self):
+        self.assertEqual(appusage.tile_unit("qbittorrent@", "alice", admin=False), "system.slice/qbittorrent@alice.service")
+        self.assertEqual(appusage.tile_unit("qbittorrent@", "admin", admin=True), "system.slice/qbittorrent@admin.service")
+        self.assertEqual(appusage.tile_unit("plexmediaserver", "admin", admin=True), "system.slice/plexmediaserver.service")
+        # a service shared by everyone is the admin's to see; other users see figures only for their own copies
+        self.assertIsNone(appusage.tile_unit("plexmediaserver", "alice", admin=False))
+        for bad in (False, None, "", "../x@", "a b", "x@"):
+            self.assertIsNone(appusage.tile_unit(bad, "../root" if bad == "x@" else "alice", admin=True), bad)
+
+
+class TestAppHistory(unittest.TestCase):
+    NOW = 1_800_000_000 - 1_800_000_000 % 86400 + 43200        # on a minute: the hour holds 60 whole minutes
+    MiB = 1024 * 1024
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.db = os.path.join(self.d, "metrics.sqlite3")
+        metrics._cache.clear()
+
+    def cfg(self):
+        return {"METRICS_DB": self.db}
+
+    def test_averages_peaks_and_everything_else(self):
+        app_db(self.db, self.NOW)
+        out = metrics.apps(self.cfg(), "1h", now=self.NOW)
+        self.assertTrue(out["available"])
+        MiB = self.MiB
+        self.assertEqual(out["apps"], [
+            {"unit": "system.slice/qbittorrent@alice.service", "cpu": 10.0, "cpu_peak": 12.0,
+             "mem": 400 * MiB, "mem_peak": 410 * MiB},
+            {"unit": "system.slice/plexmediaserver.service", "cpu": 2.0, "cpu_peak": 30.0,     # quiet half counts as 0
+             "mem": 100 * MiB, "mem_peak": 200 * MiB}])
+        # what the server used that no busy unit accounts for: 20 - 10 - 2 % and 1000 - 400 - 100 MiB
+        self.assertEqual(out["other"], {"cpu": 8.0, "mem": 500 * MiB})
+        self.assertEqual(out["total"], {"cpu": 20.0, "mem": 1000 * MiB})
+
+    def test_the_count_and_the_sums_come_from_one_look(self):
+        # the collector commits a minute between the server count and the per-app sums: they must not mix
+        app_db(self.db, self.NOW, minutes=30)
+        t = self.NOW - 3000                        # a minute inside the hour the fixture left empty
+        db, real = self.db, metrics._connect
+
+        class Con:
+            def __init__(self, con):
+                self.con = con
+
+            def execute(self, sql, *a):
+                if "GROUP BY unit" in sql:         # after the count, before the sums
+                    w = sqlite3.connect(db, timeout=0)
+                    try:
+                        w.execute("INSERT INTO m1 (t, cpu_total, mem_used) VALUES (?, 20, 0)", (t,))
+                        w.execute("INSERT INTO app_m1 VALUES (?, 'system.slice/qbittorrent@alice.service', "
+                                  "1000, 1000, 0, 0)", (t,))
+                        w.commit()
+                    except sqlite3.OperationalError:
+                        pass                       # held off until the reads are done
+                    finally:
+                        w.close()
+                return self.con.execute(sql, *a)
+
+            def close(self):
+                self.con.close()
+
+        metrics._connect = lambda *a, **k: Con(real(*a, **k))
+        try:
+            out = metrics.apps(self.cfg(), "1h", now=self.NOW)
+        finally:
+            metrics._connect = real
+        self.assertEqual(out["apps"][0]["cpu"], 10.0)
+
+    def test_a_long_window_the_day_of_the_update_reads_the_minutes(self):
+        # updated 15 minutes ago: no hour has closed yet, so a 30-day window has only minutes since then to show
+        app_db(self.db, self.NOW, since=self.NOW - 900)
+        con = sqlite3.connect(self.db)
+        con.execute("DELETE FROM app_m1 WHERE t < ?", (self.NOW - 900,))
+        con.commit()
+        con.close()
+        out = metrics.apps(self.cfg(), "30d", now=self.NOW)
+        self.assertEqual([(a["unit"], a["cpu"]) for a in out["apps"]][:1], [("system.slice/qbittorrent@alice.service", 10.0)])
+        self.assertEqual(out["tier"], "app_m1")
+
+    def test_a_window_reaching_back_before_app_history_began(self):
+        # updated half an hour ago: the app rows cover 30 minutes, the server's history the whole hour
+        app_db(self.db, self.NOW, since=self.NOW - 1800)
+        con = sqlite3.connect(self.db)
+        con.execute("DELETE FROM app_m1 WHERE t < ?", (self.NOW - 1800,))
+        con.commit()
+        con.close()
+        out = metrics.apps(self.cfg(), "1h", now=self.NOW)
+        qb = out["apps"][0]
+        self.assertEqual((qb["unit"], qb["cpu"]), ("system.slice/qbittorrent@alice.service", 10.0))   # not 5.0
+        self.assertEqual(out["since"], self.NOW - 1800)
+        self.assertEqual(out["other"]["cpu"], 8.0)
+
+    def test_long_windows_read_the_hours(self):
+        now = self.NOW
+        metrics_db(self.db, now, {"h1": (3600, 30 * 86400)})
+        con = sqlite3.connect(self.db)
+        con.execute("UPDATE h1 SET cpu_total = 20, mem_used = 1000")
+        for tb in ("app_m1", "app_h1", "app_d1"):
+            con.execute("CREATE TABLE {} (t INTEGER, unit TEXT, cpu REAL, cpu_max REAL, mem INTEGER, mem_max INTEGER, "
+                        "PRIMARY KEY (t, unit)) WITHOUT ROWID".format(tb))
+        con.execute("INSERT INTO meta VALUES ('apps_since', ?)", (str(now - 60 * 86400),))
+        con.execute("INSERT INTO app_h1 SELECT t, 'system.slice/sonarr.service', 3, 50, 300, 900 FROM h1")
+        con.commit()
+        con.close()
+        out = metrics.apps(self.cfg(), "30d", now=now)
+        self.assertEqual(out["tier"], "app_h1")
+        self.assertEqual(out["apps"], [{"unit": "system.slice/sonarr.service", "cpu": 3.0, "cpu_peak": 50.0,
+                                        "mem": 300, "mem_peak": 900}])
+        self.assertEqual(out["other"], {"cpu": 17.0, "mem": 700})
+
+    def test_before_box_update(self):
+        metrics_db(self.db, self.NOW, {"m1": (60, 3600)})           # a collector from before per-app history
+        out = metrics.apps(self.cfg(), "24h", now=self.NOW)
+        self.assertEqual((out["available"], out["reason"]), (False, "no_apps"))
+        self.assertIn("box update", out["message"])
+        self.assertEqual(metrics.apps({"METRICS_DB": self.db + ".gone"}, "24h", now=self.NOW)["reason"], "missing")
+        self.assertEqual(metrics.apps(self.cfg(), "forever", now=self.NOW)[1], 400)
 
 
 class TestMetrics(unittest.TestCase):

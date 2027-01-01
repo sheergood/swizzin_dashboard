@@ -311,5 +311,75 @@ def get(config, range_arg, series_arg=None, end_arg=None, now=None, retries=3):
     return out
 
 
+# ----------------------------------------------------------------------------- per app (swizzin sheergood-33)
+APPS_MISSING = "Per-app history starts after box update on the server."
+APP_M1_KEEP = 8 * 86400      # the collector keeps per-app minutes this long, hours 400 days
+
+
+def _read_apps(path, start, end, now):
+    con = _connect(path)
+    try:
+        tables = set(r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'"))
+        since = None
+        if "meta" in tables:
+            r = con.execute("SELECT v FROM meta WHERE k = 'apps_since'").fetchone()
+            since = _meta_out({"started": r[0]})["started"] if r else None
+        if since is None or not {"app_m1", "app_h1", "m1", "h1"} <= tables:
+            return None
+        # minutes while they're kept, hours beyond; both sides of "everything else" from the same buckets, and
+        # only from when per-app history began (a 24 h window the day of the update would divide by 24 h)
+        start = max(start, since)
+        app, server = ("app_m1", "m1") if now - start <= APP_M1_KEEP else ("app_h1", "h1")
+        # one look for both, so a minute the collector commits in between can't count on one side only
+        con.execute("BEGIN")
+        n, cpu, mem = con.execute("SELECT COUNT(*), AVG(cpu_total), AVG(mem_used) FROM {} WHERE t >= ? AND t < ?"
+                                  .format(server), (start, end)).fetchone()
+        rows = con.execute("SELECT unit, SUM(cpu), MAX(cpu_max), SUM(mem), MAX(mem_max) FROM {} "
+                           "WHERE t >= ? AND t < ? GROUP BY unit".format(app), (start, end)).fetchall()
+        con.execute("COMMIT")
+        return since, app, n, cpu, mem, rows
+    finally:
+        con.close()
+
+
+def apps(config, range_arg, end_arg=None, now=None):
+    """The /api/metrics/apps answer: each busy unit's average and peak CPU (% of all CPUs) and memory (bytes, less
+    file cache) over the window, busiest first, and what the server used beyond them. A unit's average counts every
+    bucket the collector ran, so the minutes it was quiet (no row) count as nothing."""
+    span = parse_range(range_arg or "1h")
+    if span is None:
+        return {"error": "range must be a duration like 1h, 24h or 7d"}, 400
+    path = config.get("METRICS_DB") or DB_PATH
+    now = time.time() if now is None else now
+    start, end, live = window(span, end_arg, int(now))
+    base = {"available": False, "range": range_arg or "1h", "span": span, "start": start, "end": end, "live": live}
+    if not os.path.exists(path):
+        base.update(reason="missing", message=MISSING)
+        return base
+    try:
+        got = _read_apps(path, start, end, now)
+    except sqlite3.DatabaseError as e:
+        base.update(reason="busy" if _busy(e) else "unreadable",
+                    message="The per-app history couldn't be read ({}).".format(e))
+        return base
+    if got is None:
+        base.update(reason="no_apps", message=APPS_MISSING)
+        return base
+    since, tier, n, cpu, mem, rows = got
+    out = []
+    for unit, c, c_max, m, m_max in rows:
+        out.append({"unit": unit, "cpu": round((c or 0) / n, 2) if n else 0.0, "cpu_peak": c_max,
+                    "mem": int(round((m or 0) / n)) if n else 0, "mem_peak": m_max})
+    out.sort(key=lambda r: (-r["cpu"], -r["mem"], r["unit"]))
+    total = {"cpu": round(cpu, 2) if cpu is not None else None, "mem": int(round(mem)) if mem is not None else None}
+    other = {"cpu": None, "mem": None}
+    if total["cpu"] is not None:
+        other["cpu"] = round(max(0.0, total["cpu"] - sum(r["cpu"] for r in out)), 2)
+    if total["mem"] is not None:
+        other["mem"] = max(0, total["mem"] - sum(r["mem"] for r in out))
+    base.update(available=True, since=since, tier=tier, buckets=n, apps=out, total=total, other=other)
+    return base
+
+
 def _busy(err):
     return err is not None and ("locked" in str(err) or "busy" in str(err))

@@ -576,6 +576,10 @@ a.app-name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .app-state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
 .app-state.on::before { background: var(--good); }
 .app-state.off::before { background: var(--crit); }
+/* what the app uses now: its own row under the name, across the buttons' column so it never gets squeezed */
+.app-use { grid-column: 2 / -1; margin-top: -8px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-use[hidden] { display: none; }
 .app-actions { display: flex; align-items: center; gap: 8px; }
 .icon-btn { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: rgba(var(--hl), .06); color: var(--ink);
   cursor: pointer; display: grid; place-items: center; font-size: 14px; padding: 0; }
@@ -1374,6 +1378,23 @@ html[data-theme="light"] .tele-tip { background: rgba(255,255,255,.97); box-shad
   background: rgba(var(--hl), .02); }
 .tele-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
 .tele-note { margin: 0; font-size: 12px; }
+/* what each app used over the window (CPU and Memory views): a ranked list with thin bars, under the chart */
+.tele-apps { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 8px; }
+.ta-head { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--ink-2); margin-bottom: 4px; }
+.ta-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(64px, 2fr) 84px 96px; gap: 16px; align-items: center;
+  font-size: 13px; min-height: 28px; }
+.ta-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ta-bar { height: 4px; border-radius: 4px; background: rgba(var(--hl), .06); overflow: hidden; }
+.ta-bar i { display: block; height: 100%; border-radius: 4px; background: var(--ink-3); }
+.ta-row:first-of-type .ta-bar i { background: var(--accent); }
+.ta-v { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ta-peak { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+.ta-row.ta-other .ta-name, .ta-row.ta-other .ta-v { color: var(--ink-2); }
+.ta-empty { font-size: 12px; color: var(--ink-2); margin: 0; }
+@media (max-width: 640px) {
+  .ta-row { grid-template-columns: minmax(0, 1fr) 72px 76px; }
+  .ta-bar { display: none; }
+}
 @media (max-width: 640px) {
   .tele-ctl { justify-content: flex-start; width: 100%; }
   /* both controls take the full width and share it, so all seven ranges fit on a phone without scrolling */

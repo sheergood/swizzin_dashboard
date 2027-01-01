@@ -196,6 +196,7 @@
       <div class="tele-figs" id="teleFigs" aria-live="off"></div>
       <div class="tele-chart" id="teleChart" role="img" aria-label="CPU use over time"></div>
       <div class="tele-foot"><div class="legend" id="teleLegend"></div><p class="muted tele-note" id="teleNote"></p></div>
+      <div class="tele-apps" id="teleApps" hidden></div>
     </section>
 
     <!-- Right now: the processor and the network link -->
@@ -420,6 +421,8 @@
         media: {{ url_for('api_media')|tojson }},
         updates: {{ url_for('api_updates')|tojson }},
         status: {{ url_for('app_status')|tojson }},
+        usage: {{ url_for('api_apps_usage')|tojson }},
+        metricsApps: {{ url_for('api_metrics_apps')|tojson }},
         service: {{ url_for('service')|tojson }},
         quota: {{ url_for('quota_free')|tojson }}
       }
