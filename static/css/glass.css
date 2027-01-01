@@ -1376,6 +1376,9 @@ html[data-theme="light"] .tele-tip { background: rgba(255,255,255,.97); box-shad
 .tele-note { margin: 0; font-size: 12px; }
 @media (max-width: 640px) {
   .tele-ctl { justify-content: flex-start; width: 100%; }
+  /* both controls take the full width and share it, so all seven ranges fit on a phone without scrolling */
+  .tele-ctl .seg { display: flex; width: 100%; }
+  .tele-ctl .seg button { flex: 1 1 auto; padding: 8px 4px; }
   .tele-figs { gap: 24px; } .fig-span { margin-left: 0; width: 100%; }
   .tele-chart { min-height: 240px; }
 }

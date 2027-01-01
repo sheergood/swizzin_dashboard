@@ -81,6 +81,7 @@
     const dp = Math.abs(n - Math.round(n)) < .005 ? 0 : Math.abs(n * 10 - Math.round(n * 10)) < .05 ? 1 : 2;
     return Number(n.toFixed(dp)) + " " + UNITS[i];
   }
+  const num2 = (n) => (n == null || !isFinite(n) ? "–" : n.toFixed(2));
   const pct = (n) => (n == null || !isFinite(n) ? "–" : (n >= 10 ? n.toFixed(0) : n.toFixed(1)) + "%");
   const HM = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
   const DAYHM = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
@@ -101,9 +102,24 @@
     net: { title: "Network", label: "Network traffic over time", series: "net", fmt: rate, axis: (v) => (v ? axisBytes(v) + "/s" : "0"),
       lead: { col: "net_rx", peak: "net_rx_max", name: "Download" }, second: { col: "net_tx", name: "Upload" },
       max: null, live: (d) => { const i = d.net.ifaces[d.net.iface] || Object.values(d.net.ifaces)[0] || {}; return [i.rx, i.tx]; } },
+    // whole physical disks together, as the collector counts them (no partitions, md arrays or LVM volumes)
+    disk: { title: "Disk", label: "Disk throughput over time", series: "disk", fmt: rate, axis: (v) => (v ? axisBytes(v) + "/s" : "0"),
+      lead: { col: "disk_read", peak: "disk_read_max", name: "Read" }, second: { col: "disk_write", name: "Write" },
+      max: null, live: (d) => {
+        let r = null, w = null;
+        for (const x of Object.values(d.disk_io || {})) { if (x.read != null) r = (r || 0) + x.read; if (x.write != null) w = (w || 0) + x.write; }
+        return [r, w];
+      } },
+    // the scale reaches at least the number of CPUs, so a load near it reads as a busy server at a glance
+    load: { title: "Load", label: "Load average over time", series: "load", fmt: num2, axis: (v) => String(Number(v.toFixed(2))),
+      lead: { col: "load1", name: "1 minute" }, second: { col: "load15", name: "15 minutes" },
+      max: null, nice: niceNum,
+      floor: (h, live) => (live && live.cpu && live.cpu.cores && live.cpu.cores.length) || (h && h.meta && h.meta.ncpu) || 0,
+      live: (d) => [d.load[0], d.load[2]] },
   };
   const RANGES = { live: { api: "5m", span: 300, refresh: 0 }, "1h": { api: "1h", span: 3600, refresh: 30 },
-    "24h": { api: "24h", span: 86400, refresh: 120 }, "7d": { api: "7d", span: 604800, refresh: 600 }, "30d": { api: "30d", span: 2592000, refresh: 1800 } };
+    "24h": { api: "24h", span: 86400, refresh: 120 }, "7d": { api: "7d", span: 604800, refresh: 600 }, "30d": { api: "30d", span: 2592000, refresh: 1800 },
+    "90d": { api: "90d", span: 7776000, refresh: 3600 }, "1y": { api: "365d", span: 31536000, refresh: 3600 } };
   const lastOf = (h, col) => { const a = h && h.data && h.data[col]; if (!a) return null; for (let i = a.length - 1; i >= 0; i--) if (a[i] != null) return a[i]; return null; };
 
   const st = {
@@ -154,6 +170,13 @@
     for (const s of [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024]) if (s * p >= v * headroom) return s * p;
     return 1024 * p;
   }
+  // plain numbers (load) divide into four clean quarters too: 1, 1.2, 1.6, 2, 4, 8 times a power of ten
+  function niceNum(v) {
+    if (!(v > 0)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    for (const s of [1, 1.2, 1.6, 2, 4, 8, 10]) if (s * p >= v * 1.06) return s * p;
+    return 10 * p;
+  }
   // the points inside the window: on Live the window moves with the clock, past the history fetched at the start
   function inView(pts) {
     if (st.range !== "live") return pts;
@@ -172,9 +195,9 @@
     // a known total is the top: 100%, or the RAM size rounded up to the next binary size, so the lines fall on
     // round figures (15.7 GiB of RAM: 0, 4, 8, 12, 16 GiB)
     if (fixed) return m.roundTop ? niceBytes(fixed, 1) : fixed;
-    let top = 0;
+    let top = m.floor ? m.floor(st.hist, st.lastLive) : 0;
     for (const q of inView(pts)) { if (q.p > top) top = q.p; if (q.b > top) top = q.b; }
-    return niceBytes(top);
+    return (m.nice || niceBytes)(top);
   }
 
   /* ------------------------------------------------------------ geometry */
@@ -275,10 +298,11 @@
     }
     // time labels on round times (every minute, every 6 hours, every 2 days...), in local time
     const [t0, t1] = dom, span = t1 - t0, fmt = span <= 86400 ? HM : span <= 8 * 86400 ? DAYHM : DAY;
-    const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 345600, 604800];
+    const STEPS = [60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 345600, 604800,
+      1209600, 2592000, 5184000, 7776000];
     // the smallest round step whose labels keep a 24px gap between them at this width
     const room = ctx.measureText(fmt.format(new Date(t1 * 1000))).width + 24;
-    const stepT = STEPS.find((x) => span / x <= 6 && (pw * x) / span >= room) || 604800, off = -new Date(t1 * 1000).getTimezoneOffset() * 60;
+    const stepT = STEPS.find((x) => span / x <= 6 && (pw * x) / span >= room) || STEPS[STEPS.length - 1], off = -new Date(t1 * 1000).getTimezoneOffset() * 60;
     ctx.textBaseline = "alphabetic"; ctx.textAlign = "center";
     const X = (t) => PAD.l + ((t - t0) / span) * pw;
     for (let t = Math.ceil((t0 + off) / stepT) * stepT - off; t <= t1; t += stepT) {
@@ -385,7 +409,8 @@
     const nowV = st.lastLive ? m.live(st.lastLive)[0] : vals.length ? vals[vals.length - 1].a : null;
     const avg = vals.length ? vals.reduce((s, q) => s + q.a, 0) / vals.length : null;
     const peak = vals.length ? Math.max(...vals.map((q) => q.p != null ? q.p : q.a)) : null;
-    const span = { live: "the last 5 minutes", "1h": "the last hour", "24h": "the last 24 hours", "7d": "the last 7 days", "30d": "the last 30 days" }[st.range];
+    const span = { live: "the last 5 minutes", "1h": "the last hour", "24h": "the last 24 hours", "7d": "the last 7 days", "30d": "the last 30 days",
+      "90d": "the last 90 days", "1y": "the last year" }[st.range];
     if (!el.dataset.built) {
       el.innerHTML = `<div class="fig fig-now"><span class="fig-k">Now</span><b class="fig-v" id="tfNow">–</b></div>
         <div class="fig"><span class="fig-k">Average</span><b class="fig-v" id="tfAvg">–</b></div>
