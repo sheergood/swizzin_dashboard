@@ -3,6 +3,15 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-52] — Jan 1 2027
+
+### Fixed
+- **The "Updated to …" strip clears in the rare cases sheergood-51 missed.** A version check counts as confirming an
+  update when it started after the update finished; a check that ran within 5 seconds of it used to count for
+  neither, so the strip waited for the 6-hourly check. A check request that fails (the server helper busy or
+  erroring) is now asked for again after 5 minutes, up to three times, instead of never. And the answer that asks for
+  the check already says it's checking, so the page polls every 3 seconds straight away instead of once a minute.
+
 ## [sheergood-51] — Jan 1 2027
 
 ### Fixed
