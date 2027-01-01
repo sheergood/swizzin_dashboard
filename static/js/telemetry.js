@@ -34,7 +34,8 @@
   function roll(el, text) {
     if (!el) return;
     text = String(text);
-    if (still() || el.dataset.roll === undefined && el.textContent === text) { el.textContent = text; el.dataset.roll = text; return; }
+    // plain text names itself: drop a label left from a roll, or a screen reader keeps the old value
+    if (still() || el.dataset.roll === undefined && el.textContent === text) { el.textContent = text; el.dataset.roll = text; el.removeAttribute("aria-label"); return; }
     const prev = el.dataset.roll;
     const shape = (t) => t.replace(/\d/g, "0");
     // rebuild for a new shape, and when the columns aren't there (the value was written as plain text)
@@ -156,6 +157,13 @@
     if (st.range !== "live") return pts;
     const from = Date.now() / 1000 - RANGES.live.span;
     return pts.filter((q) => q.t >= from);
+  }
+  // the figures count only the chosen window: the history starts at a bucket edge, so its first point can be a
+  // reading from just before the range, which the line keeps so it enters from the left edge
+  function inWindow(pts) {
+    const h = st.hist;
+    if (st.range === "live" || !h || !h.start) return inView(pts);
+    return pts.filter((q) => q.t >= h.start);
   }
   function topFor(pts) {
     const m = METRICS[st.metric], fixed = m.max && m.max(st.hist, st.lastLive);
@@ -371,7 +379,7 @@
   }
   function figures(pts) {
     const m = METRICS[st.metric], el = $("teleFigs");
-    const vals = inView(pts).filter((q) => q.a != null);
+    const vals = inWindow(pts).filter((q) => q.a != null);
     const nowV = st.lastLive ? m.live(st.lastLive)[0] : vals.length ? vals[vals.length - 1].a : null;
     const avg = vals.length ? vals.reduce((s, q) => s + q.a, 0) / vals.length : null;
     const peak = vals.length ? Math.max(...vals.map((q) => q.p != null ? q.p : q.a)) : null;

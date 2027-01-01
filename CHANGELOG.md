@@ -63,6 +63,8 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
   15.7 GiB) instead of a rounded total labelled as if it were exact.
 - File cache is the same figure in history and Live (page cache plus buffers), so the line no longer steps where
   they meet.
+- Average and Peak count only readings inside the range, not the one just before it that the line starts from.
+- A figure updated with motion off is read out with its new value, not the one it last rolled to.
 - With swizzin's sheergood-32, long ranges (90 to 400 days) still read the hourly history after the collector
   restarts.
 
