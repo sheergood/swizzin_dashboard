@@ -3,6 +3,14 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-51] — Jan 1 2027
+
+### Fixed
+- **An app's card moves on after a panel update.** After Update (or Roll back) finished, the green "Updated to …"
+  strip stayed on the card until the next update check, which runs every 6 hours. The panel now asks for a check as
+  soon as the update finishes, as it already did for Sonarr, Radarr, Prowlarr and Lidarr when it updates them itself,
+  so the strip gives way to the plain "Up to date" line about 10 minutes later.
+
 ## [sheergood-50] — Jan 1 2027
 
 ### Added (with swizzin's sheergood-33)
