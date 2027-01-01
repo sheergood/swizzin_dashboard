@@ -3,6 +3,15 @@
   "use strict";
   const S = window.SWZ;
   const $ = (id) => document.getElementById(id);
+
+  // one entrance on first load: the cards fade and rise in order, 40ms apart (glass.css: html.enter)
+  (function enter() {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off";
+    if (still) return;
+    document.querySelectorAll(".grid > .glass:not(.pop)").forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
+    document.documentElement.classList.add("enter");
+    setTimeout(() => document.documentElement.classList.remove("enter"), 1400);
+  })();
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   /* Country flag as a bundled SVG (static/img/flags, from flag-icons, MIT): Windows shows flag emoji
@@ -84,7 +93,7 @@
     const el = $(id); if (!el) return;
     el.style.strokeDashoffset = CIRC * (1 - Math.max(0, Math.min(100, value || 0)) / 100);
     const c = level && level !== "good" ? levelColor(level) : css("--s1");
-    el.style.stroke = c; el.style.filter = `drop-shadow(0 0 6px ${c}88)`;
+    el.style.stroke = c;                                   // colour carries the level; no glow
   }
 
   /* ------------------------------------------------------------ glass sheen + prefs */
@@ -707,7 +716,7 @@
       } else if (dr.kind === "HDD" && dr.smart) {
         const bad = (dr.realloc || 0) + (dr.pending || 0) + (dr.uncorrectable || 0);
         key = `<span class="dr-wear"><b class="${bad ? "s-warn" : "s-good"}">${bad ? bad + " bad" : "0 bad"}</b><small>sectors</small></span>`;
-      } else key = `<span class="dr-wear"><small>no SMART</small></span>`;
+      } else key = anySmart ? `<span class="dr-wear"><small>no SMART</small></span>` : `<span class="dr-wear"></span>`;   // the header says it once
       return `<button class="drive-row" data-pop="popDrive" data-drive="${i}" aria-haspopup="dialog" aria-expanded="false" data-dev="${esc(dr.name)}">
         <span class="kind">${esc(dr.kind)}</span>
         <span class="dr-name"><b>${esc(dr.model)}</b><small>${esc(dr.name)} · ${bytes(dr.capacity, 1)}${dr.behind_controller ? " · behind RAID controller" : ""}${dr.hw_raid ? " · RAID volume" : ""}</small>${(dr.arrays || []).length ? `<span class="dr-arrays">${dr.arrays.map((a) => `<em class="${a.includes("✗") ? "bad" : ""}">${esc(a)}</em>`).join("")}</span>` : ""}</span>
@@ -716,7 +725,7 @@
         <span class="dr-io" title="Read"><span class="dr-io-head"><i class="dot s1"></i><b data-io="read">–</b></span><span class="spark" data-spark="read"></span></span>
         <span class="dr-io" title="Write"><span class="dr-io-head"><i class="dot s2"></i><b data-io="write">–</b></span><span class="spark" data-spark="write"></span></span>
         <span class="dr-temp ${tl && tl !== "good" ? "s-" + tl : ""}">${dr.temp != null ? dr.temp + "°" : "–"}</span>
-        <span class="badge ${h.cls}">${h.text}</span>
+        ${anySmart ? `<span class="badge ${h.cls}">${h.text}</span>` : `<span class="badge" aria-hidden="true"></span>`}
       </button>`;
     }).join("") || `<div class="empty">No physical drives found</div>`;
     // the rows were rebuilt: point an open drive popover (and focus) at the new row for the same disk

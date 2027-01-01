@@ -30,6 +30,27 @@
     const ha = (gmst * 15 + lon) * rad - ra;
     return Math.asin(Math.sin(lat * rad) * Math.sin(dec) + Math.cos(lat * rad) * Math.cos(dec) * Math.cos(ha)) / rad;
   }
+  // the sun's hour angle in degrees (-180..180): negative before solar noon (east), positive after (west)
+  function sunHourAngle(date, lon) {
+    const rad = Math.PI / 180, d = date.getTime() / 86400000 - 10957.5;
+    const g = (357.529 + 0.98560028 * d) * rad, q = 280.459 + 0.98564736 * d;
+    const L = (q + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad, e = (23.439 - 0.00000036 * d) * rad;
+    const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / rad;
+    const gmst = (((18.697374558 + 24.06570982441908 * d) % 24) + 24) % 24;
+    return ((((gmst * 15 + lon - ra) % 360) + 540) % 360) - 180;
+  }
+  /* The light behind the glass: one soft glow where the sun is, facing the equator-side horizon (east on
+     the left, west on the right). It sits on the horizon while the sun is low and climbs with it, warm at
+     dawn and dusk, pale by day, a faint cool indigo at night. Subtle on purpose: it tints the frost and
+     never out-shines the content. */
+  function sunLight(el, ha, p, light) {
+    const x = Math.max(8, Math.min(92, 50 + (ha / 180) * 50));
+    const y = el <= 0 ? 104 : 104 - (Math.min(el, 60) / 60) * 96;
+    const twi = Math.max(0, 1 - Math.abs(el - 1) / 13);               // 1 around sunrise/sunset, 0 at night and midday
+    const col = el < -12 ? p.g1 : twi > .2 ? mix(p.g4, p.low, .35) : mix(p.g4, "#ffffff", .45);
+    const a = light ? .42 + .2 * twi : el < -12 ? .14 : .16 + .16 * twi;
+    return { x, y, rgb: hex(col).join(", "), a };
+  }
   // rising (morning) or setting (evening): compare with the elevation 10 minutes later
   const rising = (date, lat, lon) => sunElevation(new Date(date.getTime() + 600000), lat, lon) > sunElevation(date, lat, lon);
 
@@ -151,6 +172,10 @@
     s.setProperty("--glow-1", p.g1); s.setProperty("--glow-2", p.g2); s.setProperty("--glow-3", p.g3); s.setProperty("--glow-4", p.g4);
     s.setProperty("--glass-tint", (themed || lightInk ? 0 : legibleTint(p)).toFixed(3)); s.setProperty("--stars", p.stars.toFixed(3));
     s.setProperty("--glass-tint-rgb", tintRgb(p).join(", "));
+    const sl = mode === "auto" ? sunLight(el, sunHourAngle(now, loc.lon), p, lightInk)
+      : { x: 24, y: mode === "day" ? -8 : 0, rgb: hex(mode === "day" ? p.g4 : p.g1).join(", "), a: mode === "day" ? .5 : .16 };
+    s.setProperty("--sun-x", sl.x.toFixed(1) + "%"); s.setProperty("--sun-y", sl.y.toFixed(1) + "%");
+    s.setProperty("--sun-rgb", sl.rgb); s.setProperty("--sun-a", sl.a.toFixed(3));
     // Auto carries the theme's accent (bright step on dark glass, deep step on light glass)
     if (mode === "auto") {
       const acc = lightInk ? th.accent[1] : th.accent[0];

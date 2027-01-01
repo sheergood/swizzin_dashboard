@@ -48,7 +48,7 @@
     {% if admin %}
     <button class="brand brand-btn" data-pop="popSpecs" aria-haspopup="dialog" aria-expanded="false" title="Server specifications">
       <span class="host" id="host">swizzin</span>
-      <span class="specs-hint">Specs <span class="caret">▾</span></span>
+      <span class="specs-hint">Specs <span class="caret"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span></span>
     </button>
     {% else %}
     <div class="brand">
@@ -62,7 +62,7 @@
       <button class="pill cmd-btn" id="cmdOpen" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Search apps and commands (Ctrl+K)">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span class="cmd-label">Search</span><kbd class="cmd-kbd" id="cmdKbd">Ctrl K</kbd></button>
-      <button class="pill" id="menuBtn" aria-haspopup="true" aria-expanded="false">{{ user }} <span class="caret">▾</span></button>
+      <button class="pill" id="menuBtn" aria-haspopup="true" aria-expanded="false">{{ user }} <span class="caret"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span></button>
       <div class="dropdown glass" id="menu" hidden>
         <div class="menu-sky">
           <div class="menu-sky-head"><span>Sky</span><span class="muted" id="skyPhase"></span></div>

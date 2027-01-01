@@ -18,7 +18,10 @@
 @property --glow-4 { syntax: "<color>"; inherits: true; initial-value: #2b1a45; }
 @property --glass-tint { syntax: "<number>"; inherits: true; initial-value: 0; }
 @property --stars { syntax: "<number>"; inherits: true; initial-value: 1; }
-html { transition: --sky-top 6s ease, --sky-mid 6s ease, --sky-low 6s ease, --glow-1 6s ease, --glow-2 6s ease, --glow-3 6s ease,
+@property --sun-x { syntax: "<percentage>"; inherits: true; initial-value: 24%; }
+@property --sun-y { syntax: "<percentage>"; inherits: true; initial-value: 0%; }
+@property --sun-a { syntax: "<number>"; inherits: true; initial-value: .14; }
+html { transition: --sun-x 6s ease, --sun-y 6s ease, --sun-a 6s ease, --sky-top 6s ease, --sky-mid 6s ease, --sky-low 6s ease, --glow-1 6s ease, --glow-2 6s ease, --glow-3 6s ease,
   --glow-4 6s ease, --glass-tint 6s ease, --stars 6s ease; }
 html.sky-instant { transition: none !important; }
 /* brighter skies: lift secondary text so it keeps its contrast against the lighter glass */
@@ -201,7 +204,7 @@ main section.glass { scroll-margin-top: 86px; }
 .ring circle { fill: none; stroke-width: 9; }
 .ring .track { stroke: rgba(var(--hl), .08); }
 .ring .arc { stroke: var(--s1); stroke-linecap: round; stroke-dasharray: 314.16; stroke-dashoffset: 314.16;
-  transition: stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1), stroke .4s; filter: drop-shadow(0 0 6px rgba(51,140,237,.55)); }
+  transition: stroke-dashoffset .8s cubic-bezier(.2,.8,.2,1), stroke .4s; }
 .ring-val { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
 .ring-val b { font-size: 32px; line-height: 1; letter-spacing: 0; }
 .ring-val small { color: var(--ink-2); font-size: 12px; margin-top: 4px; }
@@ -683,10 +686,6 @@ html[data-theme="dark"] .glass, html[data-auto="obsidian"][data-theme="sky"] .gl
   box-shadow: inset 0 1px 0 rgba(255,255,255,.16), inset 0 0 0 1px rgba(255,255,255,.035),
     0 2px 3px rgba(0,0,0,.4), 0 40px 90px -36px rgba(0,0,0,.95);
 }
-html[data-theme="dark"] .glass::before, html[data-auto="obsidian"][data-theme="sky"] .glass::before {
-  background: linear-gradient(130deg, rgba(255,255,255,.55), rgba(182,156,255,.28) 22%, rgba(255,255,255,.03) 48%,
-    rgba(56,214,238,.22) 82%, rgba(255,255,255,.3));
-}
 html[data-theme="dark"] .side-item.active, html[data-auto="obsidian"][data-theme="sky"] .side-item.active {
   background: linear-gradient(120deg, rgba(150,120,255,.26), rgba(40,200,230,.12)); box-shadow: inset 0 0 0 1px rgba(190,170,255,.28); color: var(--ink); }
 html[data-theme="dark"] .side-item.active .side-ico, html[data-auto="obsidian"][data-theme="sky"] .side-item.active .side-ico {
@@ -696,8 +695,6 @@ html[data-theme="light"] .glass {
   box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(255,255,255,.55), 0 1px 1px rgba(15,23,42,.04),
     0 12px 24px -16px rgba(30,41,80,.14), 0 36px 70px -36px rgba(30,41,80,.3);
 }
-html[data-theme="light"] .glass::before { background: linear-gradient(140deg, #fff, rgba(255,255,255,.55) 30%, rgba(255,255,255,.15) 60%, rgba(255,255,255,.85)); }
-html[data-theme="light"] .glass::after { background: radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), rgba(255,255,255,.55), transparent 45%); }
 /* backdrop: pastel glows sit softly on the light page instead of screening into white */
 html[data-theme="light"] .side-item.active { background: #fff; box-shadow: 0 6px 16px -8px rgba(30,41,80,.25), inset 0 0 0 1px rgba(15,23,42,.05); color: var(--ink); }
 html[data-theme="light"] .side-item.active .side-ico { background: var(--accent); color: #fff; }
@@ -1259,16 +1256,32 @@ html[data-theme="light"] { --radius: var(--r-card); --glass-blur: 24px;
 html[data-theme="dark"] { --radius: var(--r-card); --glass-blur: 24px;
   --glass-fill: linear-gradient(180deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.026) 40%, rgba(255,255,255,.02) 100%); }
 
-/* layer 0: ambient light, a soft neutral glow from above where the sky is brightest (static, no colour) */
+/* layer 0: the sky, and the one light in it. sky.js puts a soft glow where the server's sun is (--sun-x/-y),
+   in the colour of the hour (--sun-rgb), faint (--sun-a). The frost picks it up, so the glass reads as glass. */
+.ambient { background:
+    radial-gradient(60% 55% at var(--sun-x, 24%) var(--sun-y, 0%), rgba(var(--sun-rgb, 80, 90, 180), var(--sun-a, .14)), transparent 72%),
+    radial-gradient(120% 90% at var(--sun-x, 24%) var(--sun-y, 0%), rgba(var(--sun-rgb, 80, 90, 180), calc(var(--sun-a, .14) * .45)), transparent 70%),
+    linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 55%, var(--sky-low) 100%); }
 .ambient::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(120% 70% at 50% -12%, rgba(255,255,255,.07), transparent 62%); }
-html[data-theme="light"] .ambient::after { background: radial-gradient(120% 70% at 50% -12%, rgba(255,255,255,.75), transparent 62%); }
+  background: radial-gradient(120% 70% at 50% -12%, rgba(255,255,255,.05), transparent 62%); }
+html[data-theme="light"] .ambient::after { background: radial-gradient(120% 70% at 50% -12%, rgba(255,255,255,.7), transparent 62%); }
 
-/* layer 1: the glass */
+/* layer 1: the glass. Deep frost that lets the sky's colour through, a fill that fades as it falls,
+   one neutral highlight along the top edge (light from above), a hairline and one soft, deep shadow. */
+:root, html[data-theme="dark"], html[data-theme="sky"] {
+  --glass-blur: 30px;
+  --glass-fill: linear-gradient(180deg, rgba(255,255,255,.07) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.018) 100%); }
+html[data-theme="light"] { --glass-blur: 32px;
+  --glass-fill: linear-gradient(180deg, rgba(255,255,255,.78) 0%, rgba(255,255,255,.56) 46%, rgba(255,255,255,.5) 100%); }
 .glass { border: 1px solid var(--glass-line);
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(125%); backdrop-filter: blur(var(--glass-blur)) saturate(125%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 8px 24px -8px rgba(0,0,0,.35); }
-html[data-theme="light"] .glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.9), 0 1px 2px rgba(15,23,42,.05), 0 8px 24px -12px rgba(15,23,42,.12); }
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%); backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 2px rgba(0,0,0,.22), 0 24px 56px -28px rgba(0,0,0,.72); }
+.glass::before { content: ""; position: absolute; top: -1px; left: 12%; right: 12%; height: 1px; pointer-events: none; z-index: 1;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.26) 28%, rgba(255,255,255,.26) 72%, transparent); }
+html[data-theme="light"] .glass { -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%); backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  border-color: rgba(255,255,255,.7);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(15,23,42,.05), 0 20px 44px -24px rgba(30,41,80,.26); }
+html[data-theme="light"] .glass::before { background: linear-gradient(90deg, transparent, #fff 28%, #fff 72%, transparent); }
 .side { border-radius: var(--r-panel); padding: 12px 8px; }
 .topbar, .statusbar { border-radius: var(--r-panel); }
 .card, .tile { border-radius: var(--radius); }
@@ -1276,13 +1289,27 @@ html[data-theme="light"] .glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.9)
 .tile { padding: 20px; gap: 12px; }
 .grid { gap: 16px; }
 
-/* layer 2: wells */
-.seg { border-radius: var(--r-ctl); background: rgba(var(--hl), .04); border: 1px solid var(--glass-line); padding: 2px; }
+/* layer 2: wells, pressed into the glass: a darker fill, a soft inner shadow and a faint hairline */
+.seg, .sb, .search, .drive-row, .empty, .tele-empty, .pill:not(.glass) {
+  background: rgba(0,0,0,.16); border: 1px solid rgba(var(--hl), .06);
+  box-shadow: inset 0 1px 2px rgba(0,0,0,.22), inset 0 -1px 0 rgba(255,255,255,.03); }
+.empty, .tele-empty { border-style: solid; }
+.sb:hover, .sb:focus-within, .drive-row:hover, .drive-row[aria-expanded="true"] { background: rgba(0,0,0,.08); }
+html[data-theme="light"] .seg, html[data-theme="light"] .sb, html[data-theme="light"] .search, html[data-theme="light"] .drive-row,
+html[data-theme="light"] .empty, html[data-theme="light"] .tele-empty, html[data-theme="light"] .pill:not(.glass) {
+  background: rgba(15,23,42,.035); border-color: rgba(15,23,42,.06);
+  box-shadow: inset 0 1px 2px rgba(15,23,42,.06), inset 0 -1px 0 rgba(255,255,255,.7); }
+html[data-theme="light"] .sb:hover, html[data-theme="light"] .drive-row:hover { background: rgba(15,23,42,.055); }
+.seg { border-radius: var(--r-ctl); padding: 2px; }
 .seg button { border-radius: 8px; padding: 8px 12px; font-size: 12px;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
 .seg button:hover { color: var(--ink); }
-.seg button[aria-selected="true"], .seg button[aria-checked="true"] { color: var(--ink); background: rgba(var(--hl), .12); box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
-.pill { border-radius: var(--r-ctl); border-color: var(--glass-line);
+/* the selected segment is a small raised piece of glass inside the well */
+.seg button[aria-selected="true"], .seg button[aria-checked="true"] { color: var(--ink); background: rgba(255,255,255,.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 1px 2px rgba(0,0,0,.3); }
+html[data-theme="light"] .seg button[aria-selected="true"], html[data-theme="light"] .seg button[aria-checked="true"] {
+  background: #fff; box-shadow: 0 1px 2px rgba(15,23,42,.12), 0 0 0 1px rgba(15,23,42,.04); }
+.pill { border-radius: var(--r-ctl);
   transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
 /* anticipation: a press squashes a control a little before it acts */
 .pill:active, .seg button:active, .icon-btn:active, .side-item:active { transform: scale(.97); }
@@ -1290,9 +1317,9 @@ html[data-theme="light"] .glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.9)
 /* type: hierarchy from size and colour, weights 400 to 600 */
 h2 { font-size: 14px; font-weight: 600; }
 .label, .sub-head, .sub-head > span:first-child { font-size: 12px; font-weight: 500; color: var(--ink-2); letter-spacing: 0; }
-.ring-val b { font-size: 32px; font-weight: 500; line-height: 1; }
+.ring-val b { font-size: 32px; font-weight: 400; line-height: 1; letter-spacing: -.01em; }
 .ring-val small, .tile-foot { font-size: 12px; }
-.net-now b, .load b, .stat b { font-size: 20px; font-weight: 500; }
+.net-now b, .load b, .stat b, .sb-main b { font-size: 20px; font-weight: 400; }
 .side-title, .host { font-size: 14px; font-weight: 600; }
 
 /* navigation: 36px rows, one surface step for the current page */
@@ -1321,8 +1348,8 @@ html[data-theme="light"] .glass-logo svg { filter: none; }
 .tele-figs { display: flex; align-items: flex-end; gap: 32px; flex-wrap: wrap; min-height: 56px; }
 .fig { display: flex; flex-direction: column; gap: 8px; }
 .fig-k { font-size: 12px; color: var(--ink-2); }
-.fig-v { font-size: 20px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fig-now .fig-v { font-size: 32px; }
+.fig-v { font-size: 20px; font-weight: 400; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fig-now .fig-v { font-size: 32px; letter-spacing: -.01em; }
 .fig-span { margin-left: auto; font-size: 12px; }
 .tele { min-height: 100%; }
 .tele-chart { position: relative; flex: 1 1 auto; height: auto; min-height: 320px; touch-action: pan-y; }
@@ -1380,3 +1407,17 @@ html[data-motion="off"] .core-bar i { transition: none; }
 /* drives: the type is quiet mono text, the health a small dot and a word, not pills */
 .drive-row .kind { background: none; padding: 0; color: var(--ink-3); font-family: var(--mono); font-weight: 400; }
 .drive-row .badge { background: none; padding: 0; border: 0; color: var(--ink-2); font-weight: 400; box-shadow: none; }
+
+/* one entrance: on first load the cards fade and rise 8px, 40ms apart (glass.js sets --i and .enter) */
+@keyframes swz-rise { from { opacity: 0; transform: translateY(8px); } }
+html.enter .grid > .glass:not(.pop) { animation: swz-rise 520ms var(--ease) both; animation-delay: calc(var(--i, 0) * 40ms); }
+@media (prefers-reduced-motion: reduce) { html.enter .grid > .glass:not(.pop) { animation: none; } }
+html[data-motion="off"].enter .grid > .glass:not(.pop) { animation: none; }
+
+/* the sidebar holds as much glass as it has links, not a full-height slab */
+@media (min-width: 901px) {
+  .side { bottom: auto; max-height: calc(100dvh - 36px); }
+  .side-list { flex: 0 1 auto; }
+}
+.caret { display: inline-flex; vertical-align: middle; color: var(--ink-2); }
+.caret svg { width: 12px; height: 12px; }

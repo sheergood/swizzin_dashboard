@@ -24,11 +24,26 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
   - the glossy logo drop and its breathing glow;
   - the card lift on hover and the glows on status dots;
   - the star-map lines and the shooting stars. The stars only twinkle now.
+- **The light behind the glass:**
+  - the sky now has one soft glow where the server's sun is: on the horizon while the sun is low, climbing
+    with it, warm at dawn and dusk, pale by day and a faint indigo at night;
+  - the panels use a deeper frost (30 px blur) that lets the glow through, with a fill that fades towards the
+    bottom and a neutral highlight along the top edge;
+  - controls, status chips, drive rows and empty states are pressed into the glass, and the selected segment is a
+    small raised piece of glass inside them;
+  - the light theme is frosted porcelain over morning light.
+- **Figures and details:**
+  - big figures are set at weight 400;
+  - the rings lost their glow;
+  - the sidebar is only as tall as its links;
+  - the menus use a line chevron instead of "▾";
+  - with no SMART data on any drive, the Drives card says so once in its header instead of on every row.
 - **Type and spacing:** four sizes (12, 14, 20, 32), weights 400 to 600, sentence case with no tracked capitals,
   and spacing on an 8-point grid with 4 px half-steps.
 - **Accent and navigation:** one accent, the sky blue, in every theme. The current page in the sidebar is a surface
   step with a hairline, and its rows are 36 px.
-- **Motion:** one easing curve. Presses scale down a little. Big figures roll digit by digit to their new value.
+- **Motion:** one easing curve. On first load the cards fade and rise 8 px in order, 40 ms apart. Presses scale
+  down a little. Big figures roll digit by digit to their new value.
   "Reduce motion" turns all of it off.
 - **Sign-in page:** the same glass, a flat logo, and a plain Sign in button. The nebula, the light sweep and the
   3D tilt are gone.
