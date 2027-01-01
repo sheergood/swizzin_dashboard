@@ -1562,6 +1562,7 @@ class TestMetrics(unittest.TestCase):
         self.assertEqual([tier(r) for r in ("5m", "15m", "1h", "6h", "24h", "7d", "30d")],
                          ["raw", "raw", "raw", "m1", "m1", "m1", "h1"])
         self.assertEqual(tier("90d"), "h1")
+        self.assertEqual(tier("365d"), "h1")                             # the chart's 1 y
         self.assertEqual(tier("400d"), "h1")
         # only the part the collector has been running for counts: 30 days of a two-hour-old install
         self.assertEqual(tier("30d", started=now - 7200), "m1")

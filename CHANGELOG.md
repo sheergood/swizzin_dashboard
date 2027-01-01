@@ -3,6 +3,22 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-49] — Jan 1 2027
+
+### Added
+- **Telemetry shows the rest of what's recorded.** swizzin's metrics collector has always stored disk throughput and
+  load, and kept hourly history for 400 days; the chart now shows them:
+  - **Disk:** read and write across the physical disks (no partitions, md arrays or LVM volumes counted twice),
+    with the busiest moment as Peak;
+  - **Load:** the 1-minute and 15-minute load averages, on a scale that reaches at least the number of CPUs, so a
+    load close to it reads as a busy server at a glance;
+  - **90 d and 1 y ranges,** read from the hourly history, with the time labels spaced for months.
+  Both new views work on Live too, from the live readings. No change on the server: an existing history shows
+  straight away.
+
+### Fixed
+- On a phone, the chart's two controls share the card's width, so every range fits without sideways scrolling.
+
 ## [sheergood-48] — Jan 1 2027
 
 ### Added (with swizzin's sheergood-32)
