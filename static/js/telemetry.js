@@ -107,7 +107,10 @@
       lead: { col: "disk_read", peak: "disk_read_max", name: "Read" }, second: { col: "disk_write", name: "Write" },
       max: null, live: (d) => {
         let r = null, w = null;
-        for (const x of Object.values(d.disk_io || {})) { if (x.read != null) r = (r || 0) + x.read; if (x.write != null) w = (w || 0) + x.write; }
+        // the live feed adds md arrays for their own cards; their bytes are already their member disks' bytes
+        for (const [dev, x] of Object.entries(d.disk_io || {})) {
+          if (dev.startsWith("md")) continue;
+          if (x.read != null) r = (r || 0) + x.read; if (x.write != null) w = (w || 0) + x.write; }
         return [r, w];
       } },
     // the scale reaches at least the number of CPUs, so a load near it reads as a busy server at a glance
