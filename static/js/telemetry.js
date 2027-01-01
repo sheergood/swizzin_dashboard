@@ -109,8 +109,10 @@
   const st = {
     metric: "cpu", range: "live", hist: null, live: { t: [], a: [], b: [] }, lastLive: null, missing: null,
     shown: null, prev: null, fade: 1, fadeAt: 0, yTop: null, yFrom: null, yTo: null, yAt: 0, reveal: still() ? 1 : 0, revealAt: 0,
-    hover: null, spring: { x: null, v: 0 }, raf: 0, timer: 0, w: 0, h: 0, seq: 0,
+    hover: null, spring: { x: null, v: 0 }, raf: 0, timer: 0, w: 0, h: 0, seq: 0, skew: 0,
   };
+  // the server's clock, as its readings are stamped: the viewer's clock may be minutes off
+  const serverNow = () => Date.now() / 1000 + st.skew;
   try { st.metric = localStorage.getItem("swz.tele.metric") || "cpu"; st.range = localStorage.getItem("swz.tele.range") || "live"; } catch (_) { /* storage off */ }
   if (!METRICS[st.metric]) st.metric = "cpu";
   if (!RANGES[st.range]) st.range = "live";
@@ -141,7 +143,7 @@
   }
   function domain() {
     const span = RANGES[st.range].span;
-    if (st.range === "live") { const now = Date.now() / 1000; return [now - span, now]; }
+    if (st.range === "live") { const now = serverNow(); return [now - span, now]; }
     const h = st.hist;
     return h && h.start ? [h.start, h.end] : [Date.now() / 1000 - span, Date.now() / 1000];
   }
@@ -155,7 +157,7 @@
   // the points inside the window: on Live the window moves with the clock, past the history fetched at the start
   function inView(pts) {
     if (st.range !== "live") return pts;
-    const from = Date.now() / 1000 - RANGES.live.span;
+    const from = serverNow() - RANGES.live.span;
     return pts.filter((q) => q.t >= from);
   }
   // the figures count only the chosen window: the history starts at a bucket edge, so its first point can be a
@@ -416,6 +418,7 @@
       const h = await res.json();
       if (my !== st.seq) return;
       st.hist = h;
+      if (h && h.now) st.skew = h.now - Date.now() / 1000;
     } catch (e) {
       if (my !== st.seq) return;
       st.hist = { available: false, message: "Couldn't load the history: " + e.message };
@@ -443,6 +446,7 @@
     L.t.push(t); L.a.push(v[0]); L.b.push(v[1]);
     while (L.t.length && L.t[0] < t - 330) { L.t.shift(); L.a.shift(); L.b.shift(); }
     if (quiet) return;
+    if (d.ts) st.skew = d.ts - Date.now() / 1000;    // a fresh reading: how far the server's clock is from ours
     st.lastLive = d;
     if (st.range === "live") show();
     else { const el = $("tfNow"); if (el) roll(el, m.fmt(v[0])); }

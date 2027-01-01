@@ -64,6 +64,8 @@ seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en
 - File cache is the same figure in history and Live (page cache plus buffers), so the line no longer steps where
   they meet.
 - Average and Peak count only readings inside the range, not the one just before it that the line starts from.
+- Live follows the server's clock, so a viewer whose clock is minutes off still sees the last 5 minutes instead of
+  an empty chart.
 - A figure updated with motion off is read out with its new value, not the one it last rolled to.
 - With swizzin's sheergood-32, long ranges (90 to 400 days) still read the hourly history after the collector
   restarts.
