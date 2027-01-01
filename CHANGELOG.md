@@ -3,6 +3,78 @@
 Fork of [liaralabs/swizzin_dashboard](https://github.com/liaralabs/swizzin_dashboard), tuned for
 seedbox servers. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [sheergood-48] — Jan 1 2027
+
+### Added (with swizzin's sheergood-32)
+- **Telemetry.** One main chart on the Dashboard for CPU, memory or network over Live, 1 h, 24 h, 7 d or 30 d,
+  drawn from the history swizzin's metrics collector records every 5 seconds (`/api/metrics`). It shows the figures
+  Now, Average and Peak. The line is smooth and never overshoots a reading. Hover or touch shows the exact readings
+  at that time, and the pointer line follows with a spring. On Live, the newest reading slides in at the right
+  edge. With no history yet, the chart says how to install the collector, and Live keeps working.
+- **Right now.** The Processor card now also shows the link's live rates and its totals since boot, with a thin bar
+  for each core.
+
+### Changed
+- **Redesign, one material.** The glass stays, as three layers. The sky is the one light source. The panels are
+  frosted, with a soft light from above, a hairline edge and a soft shadow beneath. The wells inside them are one step
+  lighter.
+- **Removed:**
+  - the drifting colour blobs, the grain, the liquid refraction (and its setting), the specular rim and the
+    pointer sheen;
+  - the glossy logo drop and its breathing glow;
+  - the card lift on hover and the glows on status dots;
+  - the star-map lines and the shooting stars. The stars only twinkle now.
+- **The light behind the glass:**
+  - the sky now has one soft glow where the server's sun is: on the horizon while the sun is low, climbing
+    with it, warm at dawn and dusk, pale by day and a faint indigo at night;
+  - the panels use a deeper frost (30 px blur) that lets the glow through, with a fill that fades towards the
+    bottom and a neutral highlight along the top edge;
+  - controls, status chips, drive rows and empty states are pressed into the glass, and the selected segment is a
+    small raised piece of glass inside them;
+  - the light theme is frosted porcelain over morning light.
+- **Figures and details:**
+  - big figures (telemetry, tiles, weather, drive wear) are set at weight 400;
+  - the rings lost their glow;
+  - the sidebar is only as tall as its links;
+  - the menus use a line chevron instead of "▾";
+  - with no SMART data on any drive, the Drives card says so once in its header instead of on every row.
+- **Type and spacing:** four text sizes (12, 14, 20, 32; keycaps are smaller), weights 400 to 600, sentence case with no tracked capitals,
+  and spacing on an 8-point grid with 4 px half-steps.
+- **Accent and navigation:** one accent, the sky blue, in every theme. The current page in the sidebar is a surface
+  step with a hairline, and its rows are 36 px.
+- **Motion:** one easing curve. On first load the cards fade and rise 8 px in order, 40 ms apart, and the chart
+  draws in from the left. Presses scale down a little. Big figures roll digit by digit to their new value.
+  "Reduce motion" (the system setting, or Motion off in the panel) turns all of it off: rings, bars, the sidebar and
+  the sky's colour change at once instead of gliding.
+- **Sign-in page:** the same glass, a flat logo, and a plain Sign in button. The nebula, the light sweep and the
+  3D tilt are gone.
+
+### Fixed (review)
+- `/api/metrics` answers a range with non-ASCII digits (like `²m`) or an `end` of `inf` or `1e309` with its usual
+  "invalid" answer instead of an error 500.
+- While the history is busy, a saved answer is served only for the same window, never one from another time.
+- On Live, Now, Average, Peak and the network scale count only the last 5 minutes, not readings that have left the
+  chart.
+- A figure written while motion was off rolls to the right value once motion is back on.
+- The press scale stays still with reduced motion, and 8K screens keep their glass without live blur (or the top
+  highlight).
+- Axis labels keep enough decimals to tell their lines apart (1.5 MiB/s, not a second 2 MiB/s), and the memory
+  axis tops out at the next binary size above the RAM, so its lines fall on round figures (0, 4, 8, 12, 16 GiB for
+  15.7 GiB) instead of a rounded total labelled as if it were exact.
+- File cache is the same figure in history and Live (page cache plus buffers), so the line no longer steps where
+  they meet.
+- Average and Peak count only readings inside the range, not the one just before it that the line starts from.
+- Live follows the server's clock, so a viewer whose clock is minutes off still sees the last 5 minutes instead of
+  an empty chart.
+- A figure updated with motion off is read out with its new value, not the one it last rolled to.
+- With swizzin's sheergood-32, long ranges (90 to 400 days) still read the hourly history after the collector
+  restarts.
+
+### Credits
+- The design pass followed [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (@heydamir),
+  CC BY 4.0. The chart's motion is modelled on [bklit UI](https://github.com/bklit/bklit-ui) (MIT) and rebuilt
+  without a framework.
+
 ## [sheergood-47] — Dec 2 2026
 
 ### Rolled back

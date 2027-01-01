@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-refraction="on">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -21,21 +21,9 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/glass.css') }}">
 </head>
 <body>
-  <!-- Ambient light field the glass refracts -->
-  <div class="ambient" aria-hidden="true">
-    <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
-    <div class="grain"></div>
-  </div>
+  <!-- Layer 0: the sky, the page's one light source (sky.js follows the sun at the server) -->
+  <div class="ambient" aria-hidden="true"></div>
   <canvas id="sky" aria-hidden="true"></canvas>
-
-  <!-- Liquid-glass displacement filter (Chromium applies it to backdrop-filter; others fall back to blur) -->
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-    <filter id="liquid" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-      <feTurbulence type="fractalNoise" baseFrequency="0.008 0.012" numOctaves="2" seed="7" result="noise"/>
-      <feGaussianBlur in="noise" stdDeviation="2" result="soft"/>
-      <feDisplacementMap in="SourceGraphic" in2="soft" scale="28" xChannelSelector="R" yChannelSelector="G"/>
-    </filter>
-  </svg>
 
   <aside class="side glass" id="side" aria-label="Applications">
     <div class="side-head">
@@ -60,7 +48,7 @@
     {% if admin %}
     <button class="brand brand-btn" data-pop="popSpecs" aria-haspopup="dialog" aria-expanded="false" title="Server specifications">
       <span class="host" id="host">swizzin</span>
-      <span class="specs-hint">Specs <span class="caret">▾</span></span>
+      <span class="specs-hint">Specs <span class="caret"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span></span>
     </button>
     {% else %}
     <div class="brand">
@@ -74,7 +62,7 @@
       <button class="pill cmd-btn" id="cmdOpen" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" title="Search apps and commands (Ctrl+K)">
         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         <span class="cmd-label">Search</span><kbd class="cmd-kbd" id="cmdKbd">Ctrl K</kbd></button>
-      <button class="pill" id="menuBtn" aria-haspopup="true" aria-expanded="false">{{ user }} <span class="caret">▾</span></button>
+      <button class="pill" id="menuBtn" aria-haspopup="true" aria-expanded="false">{{ user }} <span class="caret"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg></span></button>
       <div class="dropdown glass" id="menu" hidden>
         <div class="menu-sky">
           <div class="menu-sky-head"><span>Sky</span><span class="muted" id="skyPhase"></span></div>
@@ -86,7 +74,6 @@
           <div class="muted menu-sky-src" id="skySrc"></div>
         </div>
         <hr>
-        <label class="row-toggle"><span>Liquid refraction</span><input type="checkbox" id="optRefraction" checked><i></i></label>
         <label class="row-toggle"><span>Ambient motion</span><input type="checkbox" id="optMotion" checked><i></i></label>
         <hr>
         {% if admin and 'netdata' in pages|map(attribute='name') %}<a href="{{ url_for('stats') }}">Netdata stats</a>{% endif %}
@@ -142,7 +129,7 @@
       <div class="wx-hero"><span class="wx-big" id="wxIconBig" aria-hidden="true"></span><div><b id="wxTempBig">–</b><span id="wxFeels">–</span></div></div>
       <div class="wx-foot" id="wxFoot"></div>
       <div class="moon-row" id="wxMoon"></div>
-      <p class="muted pop-note">📍 switches between the server's location and this device's.</p>
+      <p class="muted pop-note">The pin switches between the server's location and this device's</p>
     </div>
 
     <!-- Hero tiles -->
@@ -183,24 +170,39 @@
       <div class="tile-foot"><span id="uptime">up –</span><span id="loadPct">–</span></div>
     </section>
 
-    <!-- CPU detail -->
-    <section class="glass card" data-span="7">
-      <div class="card-head">
-        <div><h2>Processor</h2><p class="muted" id="cpuModel">–</p></div>
-        <div class="stat-row" id="cpuStats"></div>
+    <!-- Telemetry: the one main chart (telemetry.js), history from swizzin's metrics collector -->
+    <section class="glass card tele" data-span="8" id="teleCard" aria-labelledby="teleTitle">
+      <div class="card-head tele-head">
+        <div><h2 id="teleTitle">Telemetry</h2><p class="muted" id="teleSub">Recorded on the server every 5 seconds</p></div>
+        <div class="tele-ctl">
+          <div class="seg" role="tablist" aria-label="What to show" id="teleMetric">
+            <button role="tab" data-metric="cpu" aria-selected="true">CPU</button>
+            <button role="tab" data-metric="mem" aria-selected="false">Memory</button>
+            <button role="tab" data-metric="net" aria-selected="false">Network</button>
+          </div>
+          <div class="seg" role="radiogroup" aria-label="Time range" id="teleRange">
+            <button role="radio" data-range="live" aria-checked="true">Live</button>
+            <button role="radio" data-range="1h" aria-checked="false">1 h</button>
+            <button role="radio" data-range="24h" aria-checked="false">24 h</button>
+            <button role="radio" data-range="7d" aria-checked="false">7 d</button>
+            <button role="radio" data-range="30d" aria-checked="false">30 d</button>
+          </div>
+        </div>
       </div>
-      <div class="chart" id="cpuChart" role="img" aria-label="CPU usage over the last 3 minutes"></div>
-      <div class="sub-head"><span>Per-core load · last 2 min</span><span class="muted" id="coreTempsLine"></span></div>
-      <div class="cores" id="cores"></div>
+      <div class="tele-figs" id="teleFigs" aria-live="off"></div>
+      <div class="tele-chart" id="teleChart" role="img" aria-label="CPU use over time"></div>
+      <div class="tele-foot"><div class="legend" id="teleLegend"></div><p class="muted tele-note" id="teleNote"></p></div>
     </section>
 
-    <!-- Network detail -->
-    <section class="glass card" data-span="5">
+    <!-- Right now: the processor and the network link -->
+    <section class="glass card now" data-span="4" id="nowCard">
       <div class="card-head">
-        <div><h2>Throughput</h2><p class="muted">Last 3 minutes · <span id="netIface2">–</span></p></div>
-        <div class="legend"><span><i class="dot s1"></i>Download</span><span><i class="dot s2"></i>Upload</span></div>
+        <div><h2>Processor</h2><p class="muted" id="cpuModel">–</p></div>
       </div>
-      <div class="chart" id="netChart" role="img" aria-label="Network throughput over the last 3 minutes"></div>
+      <div class="stat-row" id="cpuStats"></div>
+      <div class="sub-head"><span>Per-core load</span><span class="muted" id="coreTempsLine"></span></div>
+      <div class="cores" id="cores"></div>
+      <div class="sub-head"><span>Network</span><span class="muted" id="netIface2">–</span></div>
       <div class="kv" id="netTotals"></div>
     </section>
 
@@ -396,6 +398,7 @@
       flags: {{ url_for('static', filename='img/flags/')|tojson }},
       api: {
         live: {{ url_for('api_live')|tojson }},
+        metrics: {{ url_for('api_metrics')|tojson }},
         system: {{ url_for('api_system')|tojson }},
         storage: {{ url_for('api_storage')|tojson }},
         diskuse: {{ url_for('api_diskuse')|tojson }},
@@ -421,5 +424,6 @@
   <script src="{{ url_for('static', filename='js/sky.js') }}"></script>
   <script src="{{ url_for('static', filename='js/wxicons.js') }}"></script>
   <script src="{{ url_for('static', filename='js/glass.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/telemetry.js') }}"></script>
 </body>
 </html>

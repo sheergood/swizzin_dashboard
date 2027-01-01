@@ -3,6 +3,15 @@
   "use strict";
   const S = window.SWZ;
   const $ = (id) => document.getElementById(id);
+
+  // one entrance on first load: the cards fade and rise in order, 40ms apart (glass.css: html.enter)
+  (function enter() {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.dataset.motion === "off";
+    if (still) return;
+    document.querySelectorAll(".grid > .glass:not(.pop)").forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
+    document.documentElement.classList.add("enter");
+    setTimeout(() => document.documentElement.classList.remove("enter"), 1400);
+  })();
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   /* Country flag as a bundled SVG (static/img/flags, from flag-icons, MIT): Windows shows flag emoji
@@ -76,101 +85,7 @@
   }
 
   /* ------------------------------------------------------------ chart */
-  class LineChart {
-    constructor(el, opts) {
-      this.el = el; this.o = opts; this.data = opts.series.map(() => []);
-      this.c = document.createElement("canvas"); el.appendChild(this.c);
-      this.ctx = this.c.getContext("2d"); this.hover = null;
-      new ResizeObserver(() => this.resize()).observe(el);
-      el.addEventListener("pointermove", (e) => this.onMove(e));
-      el.addEventListener("pointerleave", () => { this.hover = null; hideTip(); this.draw(); });
-      this.resize();
-    }
-    push(values) {
-      values.forEach((v, i) => { const d = this.data[i]; d.push(v); if (d.length > HISTORY) d.shift(); });
-      this.draw();
-      if (this.hover != null) this.tooltipAt(this.hover.i, this.hover.x, this.hover.y);
-    }
-    resize() {
-      const dpr = devicePixelRatio || 1, z = zoom(), r = this.el.getBoundingClientRect();
-      this.w = r.width / z; this.h = r.height / z;            // drawing units = layout px (match the page's text size)
-      this.c.width = Math.round(r.width * dpr); this.c.height = Math.round(r.height * dpr);
-      this.ctx.setTransform(dpr * z, 0, 0, dpr * z, 0, 0); this.draw();
-    }
-    max() {
-      if (this.o.max) return this.o.max;
-      let m = 0; this.data.forEach((d) => d.forEach((v) => { if (v > m) m = v; }));
-      if (m <= 0) return 1;
-      const p = Math.pow(1024, Math.floor(Math.log(m) / Math.log(1024)));   // nice ceiling in binary units
-      const steps = [1, 2, 4, 8, 10, 20, 40, 80, 100, 200, 400, 800, 1000];   // divide cleanly into 4
-      for (const s of steps) if (s * p >= m * 1.1) return s * p;
-      return m * 1.2;
-    }
-    geom() { return { l: this.o.axisW || 48, r: 8, t: 10, b: 20 }; }
-    draw() {
-      const { ctx, w, h } = this; if (!w) return;
-      const g = this.geom(), pw = w - g.l - g.r, ph = h - g.t - g.b, max = this.max();
-      ctx.clearRect(0, 0, w, h);
-      // recessive grid + axis labels (text in text inks)
-      ctx.font = "11px " + css("--sans"); ctx.textBaseline = "middle"; ctx.textAlign = "right";
-      for (let k = 0; k <= 4; k++) {
-        const y = g.t + ph - (ph * k) / 4;
-        ctx.strokeStyle = k === 0 ? css("--grid-strong") : css("--grid");
-        ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(g.l, Math.round(y) + .5); ctx.lineTo(w - g.r, Math.round(y) + .5); ctx.stroke();
-        ctx.fillStyle = css("--ink-3"); ctx.fillText(this.o.fmtAxis((max * k) / 4), g.l - 8, y);
-      }
-      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
-      ctx.fillText("3 min ago", g.l, h - 4); ctx.textAlign = "right"; ctx.fillText("now", w - g.r, h - 4);
-      const X = (i) => g.l + (pw * i) / (HISTORY - 1);
-      const Y = (v) => g.t + ph - (Math.min(v, max) / max) * ph;
-      this.data.forEach((d, si) => {
-        if (d.length < 2) return;
-        const off = HISTORY - d.length, color = this.o.series[si].color();
-        const path = new Path2D();
-        d.forEach((v, i) => (i ? path.lineTo(X(i + off), Y(v ?? 0)) : path.moveTo(X(i + off), Y(v ?? 0))));
-        if (this.o.fill) {
-          const area = new Path2D(path); area.lineTo(X(HISTORY - 1), g.t + ph); area.lineTo(X(off), g.t + ph); area.closePath();
-          const grad = ctx.createLinearGradient(0, g.t, 0, g.t + ph);
-          grad.addColorStop(0, color + (this.data.length > 1 ? "33" : "55")); grad.addColorStop(1, color + "00");
-          ctx.fillStyle = grad; ctx.fill(area);
-        }
-        ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round";
-        ctx.shadowColor = color + "99"; ctx.shadowBlur = 8; ctx.stroke(path); ctx.shadowBlur = 0;
-        // end marker with surface ring
-        const lx = X(HISTORY - 1), ly = Y(d[d.length - 1] ?? 0), ring = css("--knob-ring") || "rgba(10,12,20,.9)";
-        ctx.beginPath(); ctx.arc(lx, ly, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
-        ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
-      });
-      if (this.hover != null) {
-        const x = X(this.hover.i), ring = css("--knob-ring") || "rgba(10,12,20,.9)";
-        ctx.strokeStyle = css("--cursor"); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(Math.round(x) + .5, g.t); ctx.lineTo(Math.round(x) + .5, g.t + ph); ctx.stroke();
-        this.data.forEach((d, si) => {
-          const v = d[this.hover.i - (HISTORY - d.length)]; if (v == null) return;
-          ctx.beginPath(); ctx.arc(x, Y(v), 4.5, 0, Math.PI * 2); ctx.fillStyle = this.o.series[si].color(); ctx.fill();
-          ctx.lineWidth = 2; ctx.strokeStyle = ring; ctx.stroke();
-        });
-      }
-    }
-    onMove(e) {
-      const z = zoom(), r = this.el.getBoundingClientRect(), g = this.geom();
-      const pw = r.width / z - g.l - g.r;
-      let i = Math.round((((e.clientX - r.left) / z - g.l) / pw) * (HISTORY - 1));
-      const len = Math.max(...this.data.map((d) => d.length));
-      i = Math.max(HISTORY - len, Math.min(HISTORY - 1, i));
-      if (!len) return;
-      this.hover = { i, x: e.clientX, y: e.clientY }; this.draw(); this.tooltipAt(i, e.clientX, e.clientY);
-    }
-    tooltipAt(i, x, y) {
-      const ago = (HISTORY - 1 - i) * (LIVE_MS / 1000);
-      let html = `<div class="t-title">${ago ? ago + " s ago" : "now"}</div>`;
-      this.data.forEach((d, si) => {
-        const v = d[i - (HISTORY - d.length)], s = this.o.series[si];
-        html += `<div class="t-row"><span><i class="dot" style="background:${s.color()}"></i>${s.name}</span><b>${this.o.fmtTip(v)}</b></div>`;
-      });
-      showTip(html, x, y);
-    }
-  }
+
 
   /* ------------------------------------------------------------ ring */
   const CIRC = 2 * Math.PI * 50;
@@ -178,7 +93,7 @@
     const el = $(id); if (!el) return;
     el.style.strokeDashoffset = CIRC * (1 - Math.max(0, Math.min(100, value || 0)) / 100);
     const c = level && level !== "good" ? levelColor(level) : css("--s1");
-    el.style.stroke = c; el.style.filter = `drop-shadow(0 0 6px ${c}88)`;
+    el.style.stroke = c;                                   // colour carries the level; no glow
   }
 
   /* ------------------------------------------------------------ glass sheen + prefs */
@@ -193,13 +108,10 @@
     set(k, v) { try { localStorage.setItem("swz." + k, v); } catch (_) { /* storage unavailable */ } },
   };
   function applyPrefs() {
-    document.documentElement.dataset.refraction = store.get("refraction", "on");
     document.documentElement.dataset.motion = store.get("motion", "on");
-    $("optRefraction").checked = store.get("refraction", "on") === "on";
     $("optMotion").checked = store.get("motion", "on") === "on";
     if (window.SWZ_SKY && window.SWZ_SKY.refreshMotion) window.SWZ_SKY.refreshMotion();
   }
-  $("optRefraction").addEventListener("change", (e) => { store.set("refraction", e.target.checked ? "on" : "off"); applyPrefs(); });
   $("optMotion").addEventListener("change", (e) => { store.set("motion", e.target.checked ? "on" : "off"); applyPrefs(); });
   applyPrefs();
 
@@ -227,8 +139,7 @@
     document.addEventListener("swz-sky", (e) => {
       paintSkyMenu(e.detail);
       requestAnimationFrame(() => {
-        if (cpuChart) cpuChart.draw();
-        if (netChart) netChart.draw();
+        document.dispatchEvent(new CustomEvent("swz-redraw"));
         if (lastLive) { renderMem(lastLive.mem); renderDriveIO(lastLive.disk_io); }
       });
     });
@@ -247,17 +158,6 @@
 
   /* ============================================================ ADMIN: system + live */
   let sys = null, threads = 1, drivesCache = [], lastLive = null;
-  const cpuChart = S.admin ? new LineChart($("cpuChart"), {
-    max: 100, fill: true,
-    series: [{ name: "CPU", color: () => css("--s1") }],
-    fmtAxis: (v) => v.toFixed(0) + "%", fmtTip: (v) => pct(v, 1),
-  }) : null;
-  const netChart = S.admin ? new LineChart($("netChart"), {
-    fill: true, axisW: 72,
-    series: [{ name: "Download", color: () => css("--s1") }, { name: "Upload", color: () => css("--s2") }],
-    fmtAxis: (v) => (v ? bytes(v, 0) + "/s" : "0"), fmtTip: (v) => (v == null ? "–" : `${rate(v)} · ${mbps(v)}`),
-  }) : null;
-
   async function loadSystem() {
     sys = await getJSON(S.api.system);
     threads = sys.cpu_threads || 1;
@@ -271,20 +171,21 @@
     $("netCc").textContent = [sys.tcp_cc, sys.qdisc].filter(Boolean).join(" · ") || "–";
   }
 
+  // the tiles' big figures roll digit by digit to their new value (telemetry.js: SWZ_ROLL)
+  const num = (id, t) => (window.SWZ_ROLL ? window.SWZ_ROLL($(id), t) : ($(id).textContent = t));
   let liveAt = 0;
   function renderLive(d) {
     // the charts and sparklines assume one point every LIVE_MS; after a gap (hidden tab, sleep, outage)
     // start them again rather than drawing minutes of history as seconds
     const now = Date.now();
     if (liveAt && now - liveAt > LIVE_MS * 4) {
-      [cpuChart, netChart].forEach((ch) => { if (ch) ch.data = ch.data.map(() => []); });
       coreHist.length = 0; Object.keys(diskHist).forEach((k) => delete diskHist[k]);
     }
     liveAt = now;
     lastLive = d;
     const c = d.cpu;
     // CPU tile
-    $("cpuPct").textContent = c.total == null ? "–" : Math.round(c.total);
+    num("cpuPct", c.total == null ? "–" : String(Math.round(c.total)));
     setRing("cpuArc", c.total, lvl(c.total, 75, 92));
     $("cpuFreq").textContent = c.freq_avg ? `${(c.freq_avg / 1000).toFixed(2)} GHz avg` : "– GHz";
     $("cpuIowait").textContent = `iowait ${pct(c.iowait, 1)}`;
@@ -292,13 +193,13 @@
     tb.className = "badge " + tl; tb.textContent = c.temp != null ? `${Math.round(c.temp)}°C · ${LVL_TEXT[tl]}` : "";
     // memory tile
     const m = d.mem, mp = m.total ? (m.used / m.total) * 100 : 0;
-    $("memPct").textContent = Math.round(mp); setRing("memArc", mp, lvl(mp, 85, 95));
+    num("memPct", String(Math.round(mp))); setRing("memArc", mp, lvl(mp, 85, 95));
     $("memTotal").textContent = bytes(m.total, 0);
     $("memUsed").textContent = `${bytes(m.used)} used`;
     $("swapUsed").textContent = m.swap_total ? `swap ${bytes(m.swap_used)}` : "no swap";
     // network tile
     const ifc = d.net.ifaces[d.net.iface] || Object.values(d.net.ifaces)[0] || {};
-    $("netRx").textContent = rate(ifc.rx); $("netTx").textContent = rate(ifc.tx);
+    num("netRx", rate(ifc.rx)); num("netTx", rate(ifc.tx));
     $("netIface").textContent = d.net.iface || ""; $("netIface2").textContent = d.net.iface || "–";
     $("netTotals").innerHTML = [
       ["Down now", mbps(ifc.rx)], ["Up now", mbps(ifc.tx)],
@@ -306,7 +207,7 @@
       ["Ratio (up / down)", ifc.rx_total ? (ifc.tx_total / ifc.rx_total).toFixed(2) : "–"], ["Uptime", dur(d.uptime)],
     ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
     // load tile
-    $("load1").textContent = d.load[0].toFixed(2); $("load5").textContent = d.load[1].toFixed(2); $("load15").textContent = d.load[2].toFixed(2);
+    num("load1", d.load[0].toFixed(2)); num("load5", d.load[1].toFixed(2)); num("load15", d.load[2].toFixed(2));
     $("loadPct").textContent = `${Math.round((d.load[0] / threads) * 100)}% of capacity`;
     $("uptime").textContent = `up ${dur(d.uptime)}`;
     // cpu card stats + cores
@@ -317,16 +218,15 @@
     ].map(([v, k]) => `<div class="stat"><b>${v}</b><small>${k}</small></div>`).join("");
     const coresEl = $("cores");
     if (coresEl.children.length !== c.cores.length) {
-      coresEl.innerHTML = c.cores.map((_, i) => `<div class="core" data-i="${i}"><span class="core-id">C${i}<span class="core-t"></span></span><b class="core-v">–</b><svg class="core-g" viewBox="0 0 ${CORE_HIST - 1} 100" preserveAspectRatio="none" aria-hidden="true"><path class="core-a"/><path class="core-l"/></svg></div>`).join("");
+      coresEl.innerHTML = c.cores.map((_, i) => `<div class="core" data-i="${i}"><span class="core-id">Core ${i}<span class="core-t"></span></span><span class="core-bar" aria-hidden="true"><i></i></span><b class="core-v">–</b></div>`).join("");
     }
     const tt = c.thread_temps || [];   // temperature of the physical core under each logical CPU
     c.cores.forEach((v, i) => {
       const h = coreHist[i] || (coreHist[i] = []);
       h.push(v == null ? 0 : v); if (h.length > CORE_HIST) h.shift();
-      const el = coresEl.children[i], off = CORE_HIST - h.length;
-      const pts = h.map((x, j) => `${j + off},${(100 - Math.min(100, x)).toFixed(1)}`).join(" L");
-      el.querySelector(".core-l").setAttribute("d", "M" + pts);
-      el.querySelector(".core-a").setAttribute("d", `M${off},100 L${pts} L${CORE_HIST - 1},100 Z`);
+      const el = coresEl.children[i];
+      // the bar eases to its new length (transform only, so it stays smooth on a weak device)
+      el.querySelector(".core-bar i").style.transform = `scaleX(${Math.max(0, Math.min(100, v || 0)) / 100})`;
       el.querySelector(".core-v").textContent = v == null ? "–" : Math.round(v) + "%";
       const t = tt[i], te = el.querySelector(".core-t");
       el.dataset.t = t ? t.c : "";
@@ -341,8 +241,7 @@
       el.classList.toggle("hot", v >= 90); el.classList.toggle("busy", v >= 60 && v < 90);
     });
     $("coreTempsLine").textContent = c.core_temps.length ? `core temps ${Math.min(...c.core_temps)}–${Math.max(...c.core_temps)}°C` : "";
-    cpuChart.push([c.total]);
-    netChart.push([ifc.rx, ifc.tx]);
+    document.dispatchEvent(new CustomEvent("swz-live", { detail: d }));   // telemetry.js extends its live line
     renderGpus(d.gpus);
     renderMem(m);
     renderSensors(d.sensors, c.temp);
@@ -817,7 +716,7 @@
       } else if (dr.kind === "HDD" && dr.smart) {
         const bad = (dr.realloc || 0) + (dr.pending || 0) + (dr.uncorrectable || 0);
         key = `<span class="dr-wear"><b class="${bad ? "s-warn" : "s-good"}">${bad ? bad + " bad" : "0 bad"}</b><small>sectors</small></span>`;
-      } else key = `<span class="dr-wear"><small>no SMART</small></span>`;
+      } else key = anySmart ? `<span class="dr-wear"><small>no SMART</small></span>` : `<span class="dr-wear"></span>`;   // the header says it once
       return `<button class="drive-row" data-pop="popDrive" data-drive="${i}" aria-haspopup="dialog" aria-expanded="false" data-dev="${esc(dr.name)}">
         <span class="kind">${esc(dr.kind)}</span>
         <span class="dr-name"><b>${esc(dr.model)}</b><small>${esc(dr.name)} · ${bytes(dr.capacity, 1)}${dr.behind_controller ? " · behind RAID controller" : ""}${dr.hw_raid ? " · RAID volume" : ""}</small>${(dr.arrays || []).length ? `<span class="dr-arrays">${dr.arrays.map((a) => `<em class="${a.includes("✗") ? "bad" : ""}">${esc(a)}</em>`).join("")}</span>` : ""}</span>
@@ -826,7 +725,7 @@
         <span class="dr-io" title="Read"><span class="dr-io-head"><i class="dot s1"></i><b data-io="read">–</b></span><span class="spark" data-spark="read"></span></span>
         <span class="dr-io" title="Write"><span class="dr-io-head"><i class="dot s2"></i><b data-io="write">–</b></span><span class="spark" data-spark="write"></span></span>
         <span class="dr-temp ${tl && tl !== "good" ? "s-" + tl : ""}">${dr.temp != null ? dr.temp + "°" : "–"}</span>
-        <span class="badge ${h.cls}">${h.text}</span>
+        ${anySmart ? `<span class="badge ${h.cls}">${h.text}</span>` : `<span class="badge" aria-hidden="true"></span>`}
       </button>`;
     }).join("") || `<div class="empty">No physical drives found</div>`;
     // the rows were rebuilt: point an open drive popover (and focus) at the new row for the same disk
